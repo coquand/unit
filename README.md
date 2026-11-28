@@ -75,7 +75,20 @@ The [new gluing argument](doc/gabber-recollement.pdf) uses elementary weak cance
 
 ### The book *Symmetry*
 
-[`symmetry/`](symmetry) formalises chapters 1–8 of [*Symmetry*](https://github.com/UniMath/SymmetryBook) (Bezem, Buchholtz, Cagne, Dundas, Grayson), following the book's [Rocq formalisation](https://github.com/UniMath/SymmetryBook/tree/cdc1dc873dda4ddc0373ca8696be7a299a1ca4cf/Formalization) as a blueprint. It covers univalent foundations and the circle, concrete groups as pointed connected groupoids, actions, Burnside's lemma and the orbit–stabilizer theorem, Cayley's theorem, Lagrange's theorem, categories with the Rezk completion, the equivalence between concrete and abstract groups with their homomorphisms and actions, heaps, and semidirect and wreath products. [Per-chapter indexes](symmetry/README.md) map the book's numbered items to declarations and list what is still open. The development assumes univalence and replacement. The three entry points have 11714, 2215 and 1270 declarations, including the imported libraries, and check in about 4 s, 0.5 s and 0.2 s on an Apple M4 Pro: `cd symmetry && python3 check.py --universe-tests`. On the same machine, the book's Rocq formalisation of chapters 2–8 builds in about 340 s with Rocq 9.1 and Coq-HoTT 9.1, one file at a time, against about 5 s for the corresponding Unit files ([comparison by chapter](symmetry/README.md#checking-time-compared-with-rocq)).
+[`symmetry/`](symmetry) formalises chapters 1–8 of [*Symmetry*](https://github.com/UniMath/SymmetryBook) (Bezem, Buchholtz, Cagne, Dundas, Grayson), following the book's [Rocq formalisation](https://github.com/UniMath/SymmetryBook/tree/cdc1dc873dda4ddc0373ca8696be7a299a1ca4cf/Formalization) as a blueprint. It covers univalent foundations and the circle, concrete groups as pointed connected groupoids, actions, Burnside's lemma and the orbit–stabilizer theorem, Cayley's theorem, Lagrange's theorem, categories with the Rezk completion, the equivalence between concrete and abstract groups with their homomorphisms and actions, heaps, and semidirect and wreath products. [Per-chapter indexes](symmetry/README.md) map the book's numbered items to declarations and list what is still open. The development assumes univalence and replacement. The three entry points have 11714, 2215 and 1270 declarations, including the imported libraries, and check in about 4 s, 0.5 s and 0.2 s on an Apple M4 Pro: `cd symmetry && python3 check.py --universe-tests`. On the same machine, the book's Rocq formalisation of chapters 2–8 builds in about 340 s with Rocq 9.1 and Coq-HoTT 9.1, one file at a time, against about 5 s for the corresponding Unit files:
+
+| Chapter of *Symmetry* | Rocq | Unit |
+| --- | ---: | ---: |
+| 2. Univalent foundations | 3.7 s | 0.31 s |
+| 3. The circle | 117.8 s | 0.74 s |
+| 4. Groups | 97.2 s | 1.49 s |
+| 5. Actions | 92.9 s | 0.81 s |
+| 6. Categories | 11.8 s | 0.94 s |
+| 7. Abstract groups | 12.6 s | 0.36 s |
+| 8. Constructing groups | 3.8 s | 0.15 s |
+| Total | 340 s | 4.8 s |
+
+Unit checks each chapter's own files with its libraries trusted, as the precompiled HoTT library is for Rocq; the two developments do not prove exactly the same items. Method, line counts and caveats: [comparison by chapter](symmetry/README.md#checking-time-compared-with-rocq).
 
 ## Developments
 
