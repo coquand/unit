@@ -14,6 +14,25 @@ The script reads the library from the Git objects of the enclosing repository at
 
 The type theory and library come from [coquand/unit at the pinned revision](https://github.com/coquand/unit/tree/0b2e95a8dda49de0e7e50ed012c64c6e0a26862d). The reference development is the [book's Rocq formalisation](https://github.com/UniMath/SymmetryBook/tree/cdc1dc873dda4ddc0373ca8696be7a299a1ca4cf/Formalization). Only Unit sources enter the check. The book writes composition in function order. In Unit `trans p q` traverses `p` first. The book points a map by an equality from the target point to its image. Unit's `PtMap` uses the inverse equality.
 
+## Checking time compared with Rocq
+
+Both developments formalise chapters 2–8 of the book. The times below were measured on one machine (Apple M4 Pro, 12 cores, macOS 27.2) on 28 November 2026.
+- Unit: the checker of `main` (8a8e2eff). Only each chapter's own files are checked (`seg All.seg --only F …`), and the imported Unit libraries are trusted, as the precompiled HoTT library is for Rocq. Each time is the best of three runs, minus the 0.5 s it takes to load the trusted context.
+- Rocq: Rocq 9.1.0 with Coq-HoTT 9.1, building the [Rocq formalisation](https://github.com/UniMath/SymmetryBook/tree/cdc1dc873dda4ddc0373ca8696be7a299a1ca4cf/Formalization) at revision cdc1dc87 one file at a time (`make -j1 TIMED=1 ConGroups/ConGroups.vo`).
+
+| Chapter | Rocq files | Rocq lines | Rocq time | Unit files | Unit lines | Unit time |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 2. Univalent foundations | 27 | 6044 | 3.7 s | 36 | 1908 | 0.31 s |
+| 3. The circle | 11 | 7514 | 117.8 s | 23 | 1848 | 0.74 s |
+| 4. Groups | 7 | 5878 | 97.2 s | 34 | 3180 | 1.49 s |
+| 5. Actions | 7 | 4200 | 92.9 s | 19 | 2158 | 0.81 s |
+| 6. Categories | 8 | 4346 | 11.8 s | 72 | 5219 | 0.94 s |
+| 7. Abstract groups | 7 | 2463 | 12.6 s | 10 | 1466 | 0.36 s |
+| 8. Constructing groups | 6 | 1417 | 3.8 s | 11 | 541 | 0.15 s |
+| Total | 73 | 31862 | 340 s | 205 | 16320 | 4.8 s |
+
+Three files account for most of the Rocq time: `Group/S05_Sign.v` (92 s), `Actions/S03_Subgroups.v` (88 s) and `Circle/S08_MthRoot.v` (59 s). The two developments do not prove exactly the same items; the chapter indexes list the differences. Line counts include comments in both. Unit files are assigned to chapters by their headers and the chapter indexes, which is approximate for files used by several chapters. The complete Unit check, libraries included, takes 4.1 s, 0.5 s and 0.2 s for the three entry points.
+
 ## Assumptions and reuse
 
 [All.seg](All.seg) takes univalence and the two fields of replacement (a small image in a locally small type, with its surjectivity principle). Function extensionality follows from univalence. The imported Unit libraries construct propositional truncation, set quotients, higher truncations and Eilenberg–Mac Lane spaces in this segment. In `EM.EMSpace[A]`, `K zero` is K(A,1) and `K n` is K(A,n+1). The chapter 3 circle uses this very K(ℤ,1). No propositional resizing or excluded middle is assumed. Chapter 2 treats excluded middle as a local hypothesis when proving its consequences.
