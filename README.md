@@ -1,25 +1,98 @@
 # Unit
 
 **Unit** is a small proof checker for a dependent type theory with
-definitions. Its module system is based on the segments of Automath: a
-module is a list of declarations (units), its parameters are the
-declarations without a body, and an instance only binds the parameters,
-without copying the body. Besides modules there are record types, types of
-tuples with named fields. A record type is written like a module, but it is
-a type, and a module is not.
+definitions. Its module system is based on the segments of Automath.
 
-Recursion is only through the eliminators of data types. A function out of
-a data type is defined by cases on the constructors; in the case of a
-constructor with arguments of the type being defined, the values of the
-function on these arguments are available as extra variables:
+See [building and checking](#building-and-checking) to run the checker,
+the [developments](#developments) and [documents](#documents-doc) for the
+mathematics, and the [language overview](#language-overview) for modules,
+records and recursion.
 
-    plus (n : N) : N -> N = split { zero -> n ; suc m | r -> suc r } ;
+## Featured developments
 
-Here `r` stands for `plus n m`. A definition is not in scope in its own body,
-so this is the only form of recursion: primitive recursion at higher types,
-as in Hilbert's *On the infinite* (1925) and Gödel's system T.
+### Initiality for Russell type theory
 
-This repository contains the checker and twelve developments written with it:
+At each fixed universe bound `N`, the term model of Ehrhard’s explicit-substitution
+calculus is initial. For every Ehrhard model at that bound, the type of morphisms
+from the term model to it is contractible. Russell judgements modulo conversion
+correspond to elements of this initial model, so the unique morphism gives their
+interpretation. The proof assumes univalence and replacement.
+
+See the [initiality theorem](russell-initiality/InitInitialObject.seg),
+[correspondence with Russell syntax](russell-initiality/RGAT.seg), and
+[mathematical account](https://github.com/coquand/domain-semantics/blob/69af74c03a563ebbb9d437967ab498b996584cb9/UNIT/gat-ehrhard.pdf).
+To check the [complete proof](russell-initiality/InitCheckInitial.seg), run
+`seg InitCheckInitial.seg` from `russell-initiality/`.
+
+### Dilators and ptykes as categories of embeddings
+
+If a category of embeddings `C` has good finite objects, then its category
+of stable functors `Stab(C)` also has good finite objects and is again a
+category of embeddings. Starting with decidable linear orders and order
+embeddings, one can iterate this construction to obtain Girard’s hierarchy
+of pre-dilators and higher-type pre-ptykes. [Closure theorem](https://github.com/coquand/domain-semantics/blob/69af74c03a563ebbb9d437967ab498b996584cb9/UNIT/StabCEF.seg) · [Linear-order instance](https://github.com/coquand/domain-semantics/blob/69af74c03a563ebbb9d437967ab498b996584cb9/UNIT/LOCEF.seg)
+
+The development proves constructively that every dilator is monotone and
+that the Bachmann–Howard collapse is a type-2 ptyx. For every dilator
+`D`, the order `ϑ(D)` is well-founded. With univalence, dilators and
+type-2 ptykes each form a set. [Monotonicity proof](https://github.com/coquand/domain-semantics/blob/69af74c03a563ebbb9d437967ab498b996584cb9/UNIT/DilMono.seg) · [Bachmann–Howard proof](https://github.com/coquand/domain-semantics/blob/69af74c03a563ebbb9d437967ab498b996584cb9/UNIT/ThetaFun2.seg) · [Mathematical account (PDF)](doc/ptykes-catemb.pdf)
+
+### Serre's equivalence: modules and quasi-coherent sheaves
+
+For a commutative ring `A`, the univalent category of `A`-modules is
+*equal* to the univalent category of quasi-coherent module sheaves on
+`Spec A` ([identification](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/SerreQCohEquivalence.seg)). The functor
+`M ↦ M~` is fully faithful, since `Γ(M~) = M`
+([proof](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/SerreTildeFaithful.seg)). It is essentially surjective because
+`Γ(F)~ ≅ F` for every quasi-coherent `F` ([proof](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/SerreTildeEssential.seg)).
+No choice is used: both categories are univalent, so a fully faithful,
+merely essentially surjective functor is already an equivalence.
+
+Structure then moves across the equality instead of being rebuilt on
+sheaves. `QCoh(Spec A)` is abelian ([transport](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/SerreQCohAbelian.seg)),
+additive, with the abelian groups of maps and bilinear composition
+([transport](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/SerreQCohPreadditive.seg)),
+and it is symmetric monoidal, with pentagon, triangle and hexagon
+([transport](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/SerreQCohMonoidal.seg)). Kernels and cokernels are
+obtained without sheafification. The transported tensor sends `M~` and `N~`
+to `(M ⊗ N)~` and has unit `A~` ([objects](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/SerreQCohObjects.seg)).
+Transport sends a map `u` to `u~`, so the cokernel of `u~` is `(coker u)~`,
+and the tensor of maps, the associator and the unitors are the images of
+those of modules ([arrows](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/SerreQCohArrows.seg)).
+The development assumes univalence and replacement, and checks with the
+checker on the `core-abstraction` branch (`segc sag/qcqs`, 535 modules).
+[Plan and status](https://github.com/coquand/unit/blob/0b2e95a8/sag/qcqs/PLAN-QCOH-UA.md)
+
+### Scott domains and definitional inversion
+
+The [revised note](https://github.com/coquand/domain-semantics/blob/main/UNIT/scott-domains-revised.pdf) and [checked development](https://github.com/coquand/domain-semantics/tree/main/UNIT) establish the [equivalence of Scott domains with embedding–projection pairs and conditional upper semilattices (CUSLs)](https://github.com/coquand/domain-semantics/blob/main/UNIT/ScottCUSLEquivalence.seg), dependent products and sums, the continuous `Fp` functor, and adequacy and definitional inversion via an independent logical relation.
+The projector proof uses [admissible fixed-point induction](https://github.com/coquand/domain-semantics/blob/main/UNIT/IndependentKleeneProjector.seg); in Theorem 4.2, the [independent Unit session](https://github.com/coquand/domain-semantics/blob/main/UNIT/CUSLFpCheck.seg) follows the mathematical passage from finitary projectors to their [compact fixed-point families](https://github.com/coquand/domain-semantics/blob/main/UNIT/ScottCUSLClosedFamilies.seg).
+
+### A synthetic proof of Gabber's theorem for the étale topology
+
+The [étale note](doc/etale-gabber.pdf), [root-topology proof](doc/gabber-h2.pdf), and [checked development](sag/etale-gabber) give an internal proof of Gabber's theorem for étale stack gerbes over affine spectra in synthetic algebraic geometry: the sheafifications are constructed, and [Hilbert 90 reduces the étale case to the root topology](sag/etale-gabber/EtaleStacks.seg).
+The [new gluing argument](doc/gabber-recollement.pdf) uses elementary weak cancellation and an explicit clutching correction, avoiding general effectiveness, Bass cancellation, and reduction to noetherian rings; the complete Unit check covers 425 modules.
+
+### The book *Symmetry*
+
+[`symmetry/`](symmetry) formalises chapters 1–8 of [*Symmetry*](https://github.com/UniMath/SymmetryBook) (Bezem, Buchholtz, Cagne, Dundas, Grayson), following the book's [Rocq formalisation](https://github.com/UniMath/SymmetryBook/tree/cdc1dc873dda4ddc0373ca8696be7a299a1ca4cf/Formalization) as a blueprint. It covers univalent foundations and the circle, concrete groups as pointed connected groupoids, actions, Burnside's lemma and the orbit–stabilizer theorem, Cayley's theorem, Lagrange's theorem, categories with the Rezk completion, the equivalence between concrete and abstract groups with their homomorphisms and actions, heaps, and semidirect and wreath products. [Per-chapter indexes](symmetry/README.md) map the book's numbered items to declarations and list what is still open. The development assumes univalence and replacement. The three entry points have 11714, 2215 and 1270 declarations, including the imported libraries, and check in about 4 s, 0.5 s and 0.2 s on an Apple M4 Pro: `cd symmetry && python3 check.py --universe-tests`. On the same machine, the book's Rocq formalisation of chapters 2–8 builds in about 340 s with Rocq 9.1 and Coq-HoTT 9.1, one file at a time, against about 5 s for the corresponding Unit files:
+
+| Chapter of *Symmetry* | Rocq | Unit |
+| --- | ---: | ---: |
+| 2. Univalent foundations | 3.7 s | 0.31 s |
+| 3. The circle | 117.8 s | 0.74 s |
+| 4. Groups | 97.2 s | 1.49 s |
+| 5. Actions | 92.9 s | 0.81 s |
+| 6. Categories | 11.8 s | 0.94 s |
+| 7. Abstract groups | 12.6 s | 0.36 s |
+| 8. Constructing groups | 3.8 s | 0.15 s |
+| Total | 340 s | 4.8 s |
+
+Unit checks each chapter's own files with its libraries trusted, as the precompiled HoTT library is for Rocq; the two developments do not prove exactly the same items. Method, line counts and caveats: [comparison by chapter](symmetry/README.md#checking-time-compared-with-rocq).
+
+## Developments
+
+This repository contains the checker and seventeen developments written with it:
 
 - a formalisation of a model of univalent type theory over a base category
   with an interval, with finite posets and simplicial sets as instances
@@ -27,6 +100,9 @@ This repository contains the checker and twelve developments written with it:
 - formalisations of results of *A foundation for synthetic algebraic
   geometry* (Cherubini, Coquand, Hutzler) over univalence and Rijke's
   axiom of replacement (`sag/`);
+- a synthetic proof of Gabber's theorem for étale stack gerbes, with
+  constructed sheafifications and a gluing argument using an explicit
+  clutching correction ([`sag/etale-gabber`](sag/etale-gabber));
 - formalisations of *A foundation for synthetic Stone duality* and
   *Cohomology in synthetic Stone duality* (Cherubini, Coquand, Geerligs,
   Moeneclaey), up to Theorem 5.16 and Theorem 3.3.2 (`sag/stone`,
@@ -61,9 +137,43 @@ This repository contains the checker and twelve developments written with it:
   function ℕ∞ → 2 is discontinuous at ∞ (`sag/searchable`);
 - a translation of Escardó's *DialogueTreesHeight*: the dialogue tree of
   every term of System T of type (ℕ → ℕ) → ℕ has height below ε₀, and ε₀
-  is the least such bound (`sag/dialogue`).
+  is the least such bound (`sag/dialogue`);
+- definitional inversion without normalisation for MLTT with η (Π, U : U,
+  β, η), after Carneiro, Coquand, Frabetti Mathieu, Lennon-Bertrand,
+  Melliès, Weirich, *Definitional inversion, without normalisation*,
+  section 2: domain semantics with the compact elements as intersection
+  types, soundness, a logical relation at compact witnesses, adequacy,
+  Π-injectivity and subject reduction (`domain/mltt`; comparison with the
+  Agda mechanisation below); on the same filters, the finitary projections
+  of Coquand and Huber, *An adequacy theorem for dependent type theory*
+  (Proposition 1, with El (U → U) as the continuous functions
+  El U → El U), and their extension of the logical relation to infinite
+  types by continuity (Definition 1, Propositions 2–3) (`domain/mltt-proj`);
+- the lazy evaluator of Henderson and Morris (*A Lazy Evaluator*, 1976),
+  with the compact elements as intersection types: invariance of the
+  observations under the rules of the evaluator, partial correctness of the
+  procedure Eval, and the run of the paper's Example 4 (`domain/lazy`);
+  the infinite elements as filters of types, and the semantics in the
+  paper's own form (`domain/ideal`). An Agda version with finite elements
+  is `LAZY/` in [coquand/domain-semantics](https://github.com/coquand/domain-semantics).
+- Novikov's consistency proof (*On the consistency of certain logical
+  calculus*, 1943; announced in a note of 1939): admissibility of the rule
+  of inference for regular formulas of an infinitary propositional
+  calculus with letters and constants, by induction on regularity proofs
+  and without induction on the cut formula, both in Novikov's own form,
+  with his operators B_τ and A_τ, and in the variant of the appendix of
+  Coquand, *A semantics of evidence for classical arithmetic*; the atomic
+  cut; consistency; induction as a regular formula; Novikov's auxiliary
+  theorem (a regular sum of finitary formulas has a regular finite part)
+  and his application to existence proofs (Markov's rule), with witnesses
+  and bounds computed through the elimination of a cut (`novikov`).
+- chapters 1–8 of the book *Symmetry* (Bezem, Buchholtz, Cagne, Dundas,
+  Grayson): concrete groups, actions, abstract groups and heaps, with an
+  index of the book's numbered items (`symmetry/`).
 
-**Mathematical attribution: all mathematical results concerning the D
+### Mathematical attribution
+
+**All mathematical results concerning the D
 modality and the D_n modalities in this repository are due to Christian
 Sattler.** This includes the constructions and proofs, the localisation
 results, the finite approximations, their truncation properties, and the
@@ -77,10 +187,73 @@ here, together with the delooping and cup-product constructions.** Our
 contribution was to develop the argument in detail and formalise it in Unit.
 Owen Milner formulated the Sính invariant in homotopy type theory.
 
+## Definitional inversion: Unit and Agda
+
+`domain/mltt` ports the Agda mechanisation of section 2 of *Definitional
+inversion, without normalisation* (the MIN development). Both prove the
+same chain, with no postulates: soundness of the domain model, adequacy
+of the logical relation, Π-injectivity (Corollary 2.37) and subject
+reduction (Theorem 2.38).
+
+|                         | Agda 2.9.0 (MIN)     | Unit (`domain/mltt`) |
+|-------------------------|----------------------|----------------------|
+| files checked           | 54 modules           | 27 files             |
+| size                    | 21,987 lines, 1.10 MB | 6,045 lines, 0.34 MB |
+| check from scratch      | 13.0 s               | 0.26 s               |
+
+Measured on the same machine; the Agda time is a check without interface
+files of `MIN/SubjectReduction.agda` and everything it imports. The Unit
+size includes its general library (Base, Prelude, Lib, 406 lines) and
+excludes the first, superseded version of the relation (LogRel, Laws); the
+Unit time is that of the whole `All.seg`, both versions included.
+
+Where the difference comes from:
+- **Compact elements.** Agda carves the stages C_n out of one nested type
+  with a rank (19 modules, 4,900 lines, of order, rank and membership
+  lemmas). In Unit
+  the compact elements are intersection types with an order given by
+  rules; transitivity and inversion are one induction on depth
+  (`Types.seg`, `Consistency.seg`, `Typing.seg`).
+- **No type witness in the relation.** The arguments of the Π clauses are
+  read off the arrow selections of the element itself, so the relation
+  needs no monotonicity in the type (Agda's `MonoTypeIncr`/`MonoTypeDecr`)
+  and stability (Corollary 2.33) is an enough-fuel lemma
+  (`RelC.seg`, `LawsC.seg`; `NOTE-4.txt` §4.14).
+- **Adequacy without stage bookkeeping.** No fuel is left in the statement
+  of adequacy, and the application needs no special case.
+- **Head reduction is a function,** so it is deterministic by
+  construction.
+- **The semantics is larger:** terms denote filters, over environments of
+  filters (infinite elements included), where Agda uses compact
+  environments.
+
+The proofs are written first as informal arguments (`NOTE-1-2.txt`,
+`NOTE-3.txt`, `NOTE-4.txt`), which the files follow step by step.
+
 ## Documents (`doc/`)
 
-- [`unit.pdf`](doc/unit.pdf): Unit, its uniform treatment of definitions
+- [`novikov.pdf`](doc/novikov.pdf): Novikov's consistency proof, with
+  letters and constants: regular sequents, Novikov's proof of the rule of
+  inference with his operators, and the variant of Coquand's appendix,
+  neither using induction on the cut formula (as Mints stressed); the
+  auxiliary theorem of 1939/1943, Markov's rule, and a remark relating
+  Novikov's operators to the operation (A) and to bar induction; as
+  checked in `novikov/`.
+- [`unit1.pdf`](doc/unit1.pdf): Unit, its uniform treatment of definitions
   and what checking the developments below opens.
+- [`scott-domains-revised.pdf`](https://github.com/coquand/domain-semantics/blob/main/UNIT/scott-domains-revised.pdf):
+  the latest Scott domains note: continuous function spaces, the EP–CUSL
+  equivalence, dependent products and sums, the continuous finitary-projector
+  functor, and adequacy via an independent logical relation. The projector
+  proof uses admissible fixed-point induction.
+- [`etale-gabber.pdf`](doc/etale-gabber.pdf): Gabber's theorem for étale
+  stack gerbes, internally, reduced by Hilbert 90 to the
+  [root-topology theorem](doc/gabber-h2.pdf); the
+  [gluing argument](doc/gabber-recollement.pdf) uses an explicit clutching
+  correction. The full checked snapshot is [`sag/etale-gabber`](sag/etale-gabber).
+- [`lazy-intersection.pdf`](doc/lazy-intersection.pdf): the lazy
+  evaluator of Henderson and Morris by intersection types, the informal
+  proof followed by `domain/lazy` and `domain/ideal`.
 - [`gcddomain.pdf`](doc/gcddomain.pdf): a reading example. Gauss's lemma
   and "if A is a gcd domain, then so is A[X]", written as an informal proof
   that follows the Unit files in [`sag/gcddomain`](sag/gcddomain)
@@ -191,6 +364,10 @@ Owen Milner formulated the Sính invariant in homotopy type theory.
   lattice, gluing, affineness, the doubled line and the projective line;
   [`functorial-schemes.pdf`](doc/functorial-schemes.pdf): the essential
   image of the functor of points.
+- [`doubled-line-not-separated.pdf`](doc/doubled-line-not-separated.pdf):
+  a constructive proof that the line with doubled origin over a ring with
+  `1 ≠ 0` is not separated, using locally ringed lattices: generation of
+  sections on the overlap would force `1/X` to be a polynomial.
 - [`etale-classical-global.pdf`](doc/etale-classical-global.pdf): the
   classical passage from primewise neighbourhoods to a finite cover, and
   its formal boundary (the segment of excluded middle and prime
@@ -338,7 +515,7 @@ parameters `univ`, `images`, `surjections`); no axiom of synthetic
 algebraic geometry and no hypothesis on the base ring.
 
 - `zmt-general`: Zariski's main theorem in the form of
-  Alain–Coquand–Lombardi, in every dimension
+  Alonzo–Coquand–Lombardi, in every dimension
   (`FinalZMTGeneral.Theorem...result`): if E = R[x₁,…,xₙ] and E/IE is
   merely finite over R/I, there is merely s with s − 1 ∈ IE such that
   B = R[s, sx₁,…,sxₙ] is finite over R and the canonical map
@@ -409,6 +586,10 @@ category theory comes last and is kept minimal (`sag/categories`,
   atlas), giving an equivalence of the univalent categories of qcqs
   schemes as locally ringed lattices and as functors, also relative to a
   base ring (`RelativeCategories.equivalence`); descent.
+- Serre's equivalence: modules over `A` and quasi-coherent sheaves on
+  `Spec A` form equal univalent categories; the abelian and symmetric
+  monoidal structures are transported to `QCoh(Spec A)` (on the
+  `core-abstraction` branch, `SerreQCohEquivalence`).
 
 See [`qcqs.pdf`](doc/qcqs.pdf), [`functorial-schemes.pdf`](doc/functorial-schemes.pdf)
 and `sag/qcqs/DESIGN.md`.
@@ -550,7 +731,31 @@ for propositions are compatible with univalence.
   (height < ε₀), `attained`, `cofinal`, `least`. Function extensionality
   is the only parameter; `README.txt` maps the files to the Agda modules.
 
-## Conversion, and what checking opens
+## Language overview
+
+### Modules and records
+
+The module system is based on the segments of Automath: a module is a list
+of declarations (units), its parameters are the declarations without a
+body, and an instance only binds the parameters, without copying the body.
+Besides modules there are record types, types of tuples with named fields.
+A record type is written like a module, but it is a type, and a module is
+not.
+
+### Recursion
+
+Recursion is only through the eliminators of data types. A function out of
+a data type is defined by cases on the constructors; in the case of a
+constructor with arguments of the type being defined, the values of the
+function on these arguments are available as extra variables:
+
+    plus (n : N) : N -> N = split { zero -> n ; suc m | r -> suc r } ;
+
+Here `r` stands for `plus n m`. A definition is not in scope in its own body,
+so this is the only form of recursion: primitive recursion at higher types,
+as in Hilbert's *On the infinite* (1925) and Gödel's system T.
+
+### Conversion, and what checking opens
 
 Conversion is uniform. Two values are first compared by their names:
 strictly, or as the same definition at convertible arguments, without
@@ -584,6 +789,8 @@ The checker is written in Haskell (GHC; the packages `base`, `containers` and
     ./segc sag/torsor all          # one of the sag/ developments (each under 10 s)
     ./segc sag/chatelet all        # Chatelet, descent, and finite projectivity
     ./segc sag/dialogue all        # DialogueTreesHeight (0.3 s)
+    ./segc novikov all             # Novikov's consistency proof (0.02 s)
+    (cd symmetry && python3 check.py --universe-tests)   # the Symmetry book (about 5 s)
 
 `segc` starts a checking server that loads the development once and keeps
 the results; `./segc core stop` stops it. Every declaration has a budget of
