@@ -120,7 +120,7 @@ These are the rules of this implementation. Rule 2 is our chosen conversion rule
    - a split only by code identity and convertible dynamic parts;
    - a sum (data type) only by code identity and convertible dynamic parts.
 
-   Record types are nominal and are never compared by contents: a record type (`record`, `sig`, named Σ) is equal to another only if it is the same declaration or occurrence with equal parameters or dynamic parts. Elements are compared by their constructor: two `new` elements are equal when their record is the same and their parameters and fields are convertible; there is no η.
+   Record types are nominal and are never compared by contents: a record type (`record`, `sig`, named Σ) is equal to another only if it is the same declaration or occurrence with equal parameters or dynamic parts. Elements are compared by their constructor: two `new` elements are equal when their record is the same and their parameters and fields are convertible. Records have η: an element is equal to `new` of its projections (`RECORDS.md` §15).
 
    For an access to a definition, its body is unfolded under the lock strategy. A locked definition is not unfolded, so two accesses to it with different dynamic parts are different. This is `byDeps` in `examples/locks.seg`, which fails by design.
 3. **Different occurrences of nominal forms.** Different declarations or occurrences of a record or Σ-type are different types (Half, Gofer). Rule 3 concerns only these nominal type forms. Different λ-occurrences, for instance, can still be equal by ordinary conversion, and so can `new` elements written in different places.

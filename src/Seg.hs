@@ -133,8 +133,10 @@ data Exp
   | Let [Unit] Exp
   | Sum Id [(Name, Tel)]                     -- d_L (its occurrence), labels
   | Con Name [Exp]
-  | Split Id [(Name, ([Name], [RecR], Exp))]  -- f_B (its occurrence), branches: the
-                                             -- pattern variables, the recursive results
+  | Split Id [(Name, ([Name], [RecR], Exp))] SplitOn
+                                             -- f_B (its occurrence), branches: the
+                                             -- pattern variables, the recursive results;
+                                             -- what it is on (below)
   | Sig Name Exp Exp
   | Pair Exp Exp
   | Fst Exp
@@ -230,7 +232,7 @@ unfilledHoles e = case e of
   Let us b -> Let (map unit us) (go b)
   Sum i cs -> Sum i [ (c, [ (x, go a) | (x, a) <- tel ]) | (c, tel) <- cs ]
   Con c as -> Con c (map go as)
-  Split i bs -> Split i [ (c, (xs, rs, go b)) | (c, (xs, rs, b)) <- bs ]
+  Split i bs on -> Split i [ (c, (xs, rs, go b)) | (c, (xs, rs, b)) <- bs ] on
   Sig x a b -> Sig x (go a) (go b); Pair a b -> Pair (go a) (go b); Fst a -> Fst (go a); Snd a -> Snd (go a)
   Proj a l -> Proj (go a) l; ProjU a l -> ProjU (go a) l
   Id a x y -> Id (go a) (go x) (go y); Refl a -> Refl (go a)
@@ -262,7 +264,7 @@ renameVars ren e = case e of
   Let us b -> Let (map unit us) (go b)
   Sum i cs -> Sum i [ (c, [ (x, go a) | (x, a) <- tel ]) | (c, tel) <- cs ]
   Con c as -> Con c (map go as)
-  Split i bs -> Split i [ (c, (xs, rs, go b)) | (c, (xs, rs, b)) <- bs ]
+  Split i bs on -> Split i [ (c, (xs, rs, go b)) | (c, (xs, rs, b)) <- bs ] on
   Sig x a b -> Sig x (go a) (go b); Pair a b -> Pair (go a) (go b); Fst a -> Fst (go a); Snd a -> Snd (go a)
   Proj a l -> Proj (go a) l; ProjU a l -> ProjU (go a) l
   Id a x y -> Id (go a) (go x) (go y); Refl a -> Refl (go a)
@@ -294,6 +296,13 @@ data Env
                                            -- table (for quoting), built once
 
 data Ent = EVal Val | EMod Mod
+
+-- What a split is on.  A split with one branch and no recursive results
+-- may be on a record; the filling pass decides (OnUnknown is filled).  A
+-- split on a record computes on every element, by its projections (eta:
+-- t = new R[ps, t.x1, .., t.xn]).
+data SplitOn = OnUnknown | OnData | OnRecord [Name]
+  deriving (Eq, Show)
 
 -- a segment: its units, the environment where it is declared, its
 -- identity (id and the values of what it depends on), and, once all its
@@ -334,7 +343,7 @@ data Val
   | VPi Val Clos
   | VCon Name [Val]
   | VSum Id [Val] [(Name, Tel)] Env
-  | VSplit Id [Val] [(Name, ([Name], [RecR], Exp))] Env
+  | VSplit Id [Val] [(Name, ([Name], [RecR], Exp))] Env SplitOn   -- and what it is on
   | VSig Val Clos
   | VPair Val Val
   | VFst Val
@@ -378,7 +387,7 @@ eval r e = case e of
   Let us b     -> eval (mkGroup r us) b
   Sum t cs   -> VSum t (dynVals r) cs r
   Con c as     -> VCon c (map (eval r) as)
-  Split t bs -> VSplit t (dynVals r) bs r
+  Split t bs on -> VSplit t (dynVals r) bs r on
   Sig x a b    -> VSig (eval r a) (Clos x b r)
   Pair a b     -> VPair (eval r a) (eval r b)
   Fst a        -> vfst (eval r a)
@@ -417,12 +426,15 @@ lcapp (LClos x b r) l = eval (ELvl r x l) b
 -- whnf resumes it.  eval never consults the lock.
 app :: Val -> Val -> Val
 app (VLam f) v = capp f v
-app f@(VSplit t _ bs r) v = case v of
+app f@(VSplit t _ bs r on) v = case v of
   VCon c vs -> case lookup c bs of
     Just (xs, rs, b) -> eval (recBind t c f (bindAll r xs vs) xs vs rs) b
     Nothing      -> error ("split: no branch for " ++ c)
   -- a record: the branch applied to its fields (beta for the eliminator)
   _ | Just vs <- recordFields v, [(_, (xs, _, b))] <- bs -> eval (bindAll r xs vs) b
+  -- any other element of a record: the branch applied to its projections
+  -- (eta: the element is  new R[ps, v.x1, .., v.xn] )
+  _ | OnRecord ls <- on, [(_, (xs, _, b))] <- bs -> eval (bindAll r xs (map (vproj v) ls)) b
   _ -> VApp f v
 app u v = VApp u v
 
@@ -464,6 +476,12 @@ lapp w l                = VLApp w l
 vidj :: Val -> Val -> Val -> Val -> Val -> Val -> Val
 vidj _ _ _ d _ (VRefl _) = d
 vidj a x c d y p         = VIdJ a x c d y p
+
+-- what a split on the type t is on, when t is a record type
+recordFieldsOf :: Val -> SplitOn
+recordFieldsOf t = case t of
+  VSegT md _ | SRecord _ <- modKind md -> OnRecord (recordFieldNames md)
+  _ -> OnUnknown
 
 -- the fields of a constructed record (not its head parameters, which its
 -- type gives)
@@ -876,6 +894,8 @@ whnfC :: Bool -> (Id -> Bool) -> Val -> Val
 whnfC c u v = case v of
   VRef r e | u (defId r) -> (if c && not (isDataDef r) then countUnfold (defId r) else id) (whnfC c u (unfoldRef r e))
   VApp f a -> case whnfC c u f of
+    -- a split on a record computes on every element (eta)
+    f'@(VSplit _ _ _ _ (OnRecord _)) -> whnfC c u (app f' a)
     f'@(VSplit{}) -> case whnfC c u a of
       a'@(VCon _ _) -> whnfC c u (app f' a')
       a' | Just _ <- recordFields a' -> whnfC c u (app f' a')
@@ -989,7 +1009,7 @@ eqVal u v = case (u, v) of
   (VSig a f, VSig b g)         -> eqVal a b && eqClos f g
   (VCon c as, VCon d bs)           -> c == d && eqVals as bs
   (VSum t d _ _, VSum t' d' _ _)   -> t == t' && eqVals d d'
-  (VSplit t d _ _, VSplit t' d' _ _) -> t == t' && eqVals d d'
+  (VSplit t d _ _ _, VSplit t' d' _ _ _) -> t == t' && eqVals d d'
   (VPair a b, VPair a' b')         -> eqVal a a' && eqVal b b'
   (VFst a, VFst b)                 -> eqVal a b
   (VSnd a, VSnd b)                 -> eqVal a b
@@ -1050,7 +1070,8 @@ conv' c u1 u2 = case (u1, u2) of
   (VLvl l, VLvl m)             -> eqLvl th l m
   (VGen i, VGen j)             -> i == j
   (VConst i d1, VConst j d2)   -> i == j && convs c d1 d2
-  (VVar x _ _, VVar y _ _)     -> x == y
+  -- two variables of a record with no fields (eta: both are  new R[ps] )
+  (VVar x md _, VVar y _ _)    -> x == y || null (recordFieldNames md)
   (VLam _, _)                  -> etaEq
   (_, VLam _)                  -> etaEq
   (VLLam _, _)                 -> letaEq
@@ -1059,9 +1080,13 @@ conv' c u1 u2 = case (u1, u2) of
   (VPair a b, w)               -> conv c a (vfst w) && conv c b (vsnd w)
   (w, VPair a b)               -> conv c (vfst w) a && conv c (vsnd w) b
   -- two elements built by new: the same record, convertible parameters
-  -- and fields (new is the constructor; no eta)
+  -- and fields (new is the constructor)
   (VInst m1 r1, VInst m2 r2)   -> modId m1 == modId m2 && convs c (modDyn m1) (modDyn m2)
                                   && and [ conv c (lookupDyn r1 x) (lookupDyn r2 x) | x <- paramNames (modUnits m1) ]
+  -- eta for records, untyped as for Sigma: new R[ps, v] = w  iff
+  -- v_i = w.x_i for every field (the parameters are those of the common type)
+  (VInst m r, w)               -> and [ conv c (lookupDyn r x) (vproj w x) | x <- recordFieldNames m ]
+  (w, VInst m r)               -> and [ conv c (vproj w x) (lookupDyn r x) | x <- recordFieldNames m ]
   (VSegT m1 f1, VSegT m2 f2)   -> modId m1 == modId m2 && convs c (modDyn m1) (modDyn m2)
                                   && map fst f1 == map fst f2
                                   && convs c (map snd f1) (map snd f2)
@@ -1081,7 +1106,10 @@ conv' c u1 u2 = case (u1, u2) of
   (VSum t1 d1 _ _, VSum t2 d2 _ _) -> t1 == t2 && convs c d1 d2
   -- Splits are compared only by their code identity and arguments.
   -- Neither their branches nor their motives are compared.
-  (VSplit t1 d1 _ _, VSplit t2 d2 _ _) -> t1 == t2 && convs c d1 d2
+  (VSplit t1 d1 _ _ _, VSplit t2 d2 _ _ _) | t1 == t2 && convs c d1 d2 -> True
+  -- a split on a record computes on every element: compared as a function
+  (VSplit _ _ _ _ (OnRecord _), _) -> etaEq
+  (_, VSplit _ _ _ _ (OnRecord _)) -> etaEq
   (VApp a b, VApp a' b')       -> conv c a a' && conv c b b'
   (VFst a, VFst b)             -> conv c a b
   (VSnd a, VSnd b)             -> conv c a b
@@ -1149,7 +1177,7 @@ rb full s k v0 = case (if full then whnf s v0 else v0) of
   VPi a f       -> Pi (nm k) (go a) (rb full s (k+1) (capp f (VGen k)))
   VCon c vs     -> Con c (map go vs)
   VSum t _ _ _  -> Var (shortId t)
-  VSplit t _ _ _ -> Var (shortId t)
+  VSplit t _ _ _ _ -> Var (shortId t)
   VSig a f    -> Sig (nm k) (go a) (rb full s (k+1) (capp f (VGen k)))
   VPair a b     -> Pair (go a) (go b)
   VFst a        -> Fst (go a)
@@ -1241,7 +1269,7 @@ prettyAt lim = pr 0 lim
   go _ _ (U l)       = "U " ++ plv True l
   go _ _ (Var x)     = shortName x
   go _ _ (Sum t _) = shortId t
-  go _ _ (Split t _) = shortId t
+  go _ _ (Split t _ _) = shortId t
   go d n (App a b)   = paren (d > 10) (pr 10 n a ++ " " ++ pr 11 (n-1) b)
   go d n (LApp a l)  = paren (d > 10) (pr 10 n a ++ " @" ++ plv True l)
   go d n (Lam x b)   = paren (d > 0) ("\\ " ++ binderName x ++ " -> " ++ pr 0 (n-1) b)
@@ -1346,7 +1374,8 @@ extVar cx x t = (cx { cxK = k + 1, cxEnv = EVar (cxEnv cx) x v, cxTys = (x, t) :
  where k = cxK cx
        v = etaV t (VGen k)
 
--- A fresh variable of record type is itself (no eta for records), with
+-- A fresh variable of record type is itself (eta is a rule of conversion,
+-- the variable is not expanded), with
 -- its record and the parameters its type gives, which its derived members
 -- need.  A fixed field is not a value here: c.x is written as the fixed
 -- value where it is checked (RECORDS.md §4).  Finding whether the type is
@@ -1479,7 +1508,7 @@ checkW cx e t0 = case (e, t) of
   (Con c as, VSum _ _ cs r) -> case lookup c cs of
     Nothing  -> failWith ("constructor " ++ c ++ " is not in " ++ showV cx t)
     Just tel -> checkArgs cx as tel r
-  (Split _ bs, VPi dom f) -> case force cx dom of
+  (Split _ bs _, VPi dom f) -> case force cx dom of
     VSum st _ cs r -> checkSplit cx st bs cs r f
     d -> case bs of
       -- a record: one branch binding its fields, checked at the canonical
@@ -2078,7 +2107,7 @@ hasHole e = case e of
   Sum _ cs   -> any (any (hasHole . snd) . snd) cs
   Con _ as     -> any hasHole as
   -- a split whose recursive results are not yet annotated is filled too
-  Split _ bs -> any (\(_, (_, rs, b)) -> any (\(RecR j _ _) -> j < 0) rs || hasHole b) bs
+  Split _ bs on -> on == OnUnknown || any (\(_, (_, rs, b)) -> any (\(RecR j _ _) -> j < 0) rs || hasHole b) bs
   Sig _ a b    -> hasHole a || hasHole b
   Pair a b     -> hasHole a || hasHole b
   Fst a        -> hasHole a
@@ -2130,11 +2159,11 @@ fillC cx e t0
       (Con c as, VSum _ _ cs r) -> case lookup c cs of
         Just tel -> fmap (Con c) (fillArgs as tel r)
         Nothing  -> Right e
-      (Split i bs, VPi dom f) -> case force cx dom of
-        VSum st _ cs r -> fmap (Split i) (mapM (fillBranch st cs r f) bs)
+      (Split i bs _, VPi dom f) -> case force cx dom of
+        VSum st _ cs r -> fmap (\bs' -> Split i bs' OnData) (mapM (fillBranch st cs r f) bs)
         d -> case bs of
           [(c, (xs, rs, b))] | Just (cx', el) <- recordBranch cx d xs ->
-            fmap (\b' -> Split i [(c, (xs, rs, b'))]) (fillC cx' b (capp f el))
+            fmap (\b' -> Split i [(c, (xs, rs, b'))] (recordFieldsOf d)) (fillC cx' b (capp f el))
           _ -> Right e
       (Refl a, VId ta _ _) -> fmap Refl (fillC cx a ta)
       (Let us b, _) -> do (us', cx') <- fillLocal cx us
@@ -2589,6 +2618,10 @@ match cx p0 t0 sols0 = go (cxK cx) p0 t0 sols0
     (VInst m r, VInst n r') | modId m == modId n ->
       goList k [ lookupDyn r x | x <- paramNames (modUnits m) ]
                [ lookupDyn r' x | x <- paramNames (modUnits n) ] (goList k (modDyn m) (modDyn n) sols)
+    -- a new pattern against a value not built by new: its projections
+    -- (eta for records, as for Sigma above; nothing is unfolded)
+    (VInst m r, _) | notInst t ->
+      goList k [ lookupDyn r x | x <- recordFieldNames m ] [ vproj t x | x <- recordFieldNames m ] sols
     (VSum i d _ _, VSum j d' _ _) | i == j -> goList k d d' sols
     -- different heads: the two sides are computed to weak head normal
     -- form WITHOUT unfolding any definition (the folded view: solutions are
@@ -2602,6 +2635,9 @@ match cx p0 t0 sols0 = go (cxK cx) p0 t0 sols0
       | otherwise -> sols
   notPair v = case whnfFolded v of
     VPair{} -> False
+    _       -> True
+  notInst v = case whnfFolded v of
+    VInst{} -> False
     _       -> True
   primHead v = case v of
     VId{} -> True
@@ -2776,7 +2812,7 @@ freeNamesE e0 = go [] e0
                     in concat [ go bs' a ++ go bs' t | UDef _ _ a t <- us ] ++ go bs' b
     Sum _ cs   -> concat [ tel bs t | (_, t) <- cs ]
     Con _ as     -> concatMap (go bs) as
-    Split _ br -> concat [ go (xs ++ recNames rs ++ bs) b | (_, (xs, rs, b)) <- br ]
+    Split _ br _ -> concat [ go (xs ++ recNames rs ++ bs) b | (_, (xs, rs, b)) <- br ]
     Pair a b     -> go bs a ++ go bs b
     Fst a        -> go bs a
     Snd a        -> go bs a
@@ -2841,7 +2877,7 @@ quoteBlame cx v0 = go (scopeOf cx) v0
 -- the read-back must refuse it.
 quoteTest :: Cx -> Id -> [String]
 quoteTest cx i = case whnf Set.empty (lookupVal (cxEnv cx) i) of
-  f@(VSplit t _ bs rho) -> concat [ one f t rho c xs rs b | (c, (xs, rs@(_ : _), b)) <- bs ]
+  f@(VSplit t _ bs rho _) -> concat [ one f t rho c xs rs b | (c, (xs, rs@(_ : _), b)) <- bs ]
   _ -> ["not a split"]
  where
   k = cxK cx
@@ -2923,7 +2959,7 @@ quoteWith sc v0 = case v0 of
   -- a sum or a split: its definition applied to the values of its path
   -- (mTT10 section 5: R(B rho) = f_B (R rho)); never a redex
   VSum t _ _ r   -> byPath t r
-  VSplit t _ _ r -> byPath t r
+  VSplit t _ _ r _ -> byPath t r
   _ -> Nothing
  where
   q = quoteWith sc
@@ -3015,7 +3051,7 @@ quoteWith sc v0 = case v0 of
       ["v", x] -> walk (unf (app v (lookupDyn r x))) rest
       ["l", x] -> walk (unf (lapp v (lookupLvl r x))) rest
       ("c" : c : ys) -> case v of
-        VSplit st _ bs rho | Just (_, rs, _) <- lookup c bs ->
+        VSplit st _ bs rho _ | Just (_, rs, _) <- lookup c bs ->
           let vs = map (lookupDyn r) ys
               canon (RecR j n _)
                 | n == 0 = app v (vs !! j)
