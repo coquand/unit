@@ -441,3 +441,834 @@ Spec Alg[1/u_i u_j] (GerbeLines) and their restrictions to triple overlaps (Line
 (c) coherence of mu on quadruple overlaps (from associativity of composition: tassoc), if the
 definition of twisted modules needs it; (d) twisted modules: V_i over A[1/u_i] with
 V_j ~ V_i (x) H_ij compatible with mu.
+
+## Status (2026-11-03, night 3): (a) ring comparison, (b) gerbe datum by Z-choice, mu on triple overlaps DONE (sag/twisted)
+
+`../segc sag/twisted all`: 219 modules, 4.45 s fresh; no new axioms (same `axioms` parameter).
+Negative test (mu_ijk into Image H_ij|L_ijk) rejected.
+- `LocalizationRings`: (a). `Unique` (ring maps out of a MonoidLocalization agreeing on constants
+  agree); `Over.At[A,f,loc]`: A_f as an R-algebra (`algebra`, `incl`, `f-unit`), `to : Alg[1/f] -> A_f`
+  (universal property of the LocalizationWitness), `from : A_f -> Alg[1/f]` (MonoidLocalizationMap),
+  `from-to`, `from-to-at`, `to-from`; `KF`, `KT`: restriction along to/from are mutually inverse on
+  K_0 (`Retraction[..].theorem`, via `RestrictIdentity` = restriction along id is id; its `Renew` is
+  the one no-eta step Image (new p) ~ Image p). `Over.Shrink[A,t,c,s,e,lt,ls]`: t c = s gives
+  A[1/t] -> A[1/s] over A (`map`, `beta`).
+- `DataTransport.At[L,fp]`: `move` frame data along a path T = T' of torsor families, and
+  `iso`: their images are isomorphic (idJ; the motive may contain module applications).
+- `GerbeDatum.At[Alg,fp,G]`: (b). record `Datum` = cover (Z-choice `ChoiceData` for x |-> (G x).1:
+  n, u, unimodular, points `Cover[c].s i` over D(u_i)), `pairs i j` = Alg[1/u_i u_j],
+  `frames i j` = frame data of the path line there (GerbeLines), `triples i j k` = Alg[1/(u_i u_j) u_k].
+  `theorem : Tr1.Trunc[Datum]`. All choices at level l: fix a presentation first, then finite choice
+  (AffineFinite.choice) of expressions for u_i u_j, (u_i u_j) u_k, then of the frame data.
+- `GerbeTriple.At[Alg,fp,G,d].Triple[i,j,k]`: q y (point of Spec Alg below y in Spec L_ijk), unit-i/j/k,
+  point families pa pb pc; `Restrict[a,b,c,e,ha,hb]` (Shrink L_ab -> L_ijk, LineRestrict, the two
+  torsor families agree pointwise through `Two`, DataTransport.move; `iso`: Image (base change of H_ab)
+  ~ Image (projector of the moved data)); `mu : K.Iso (K.product H_ij| H_jk|) H_ik|` where H| is
+  `ProjectorMap.map` along L_ab -> L_ijk (GerbeMu + K0 left-iso/right-iso).
+
+NEXT: (c) coherence of mu on quadruple overlaps (tassoc), if twisted modules need it;
+(d) twisted modules: V_i over Alg[1/u_i] with V_j ~ V_i (x) H_ij on L_ij, compatible with mu_ijk
+(single points D(u_i) are not yet localised: add `singles i` = Alg[1/u_i] to the Datum, same choice);
+then K_0 of twisted modules, transported to the MonoidLocalization side by LocalizationRings.KF/KT.
+
+## Status (2026-11-02, night 4): singles added; decision on (c)
+
+- `GerbeDatum.Datum` has `singles i : LocalizationWitness Alg (u i)` (= Alg[1/u_i]), chosen like
+  pairs/triples (`SingleReps`, `single-reps`, `Framed[sr,pr,tr]`). `../segc sag/twisted changed`: ok.
+- (c) is NOT needed to *define* twisted modules (V_i over L_i, phi_ij : V_j ~ V_i (x) H_ij on L_ij,
+  cocycle against mu_ijk on L_ijk), nor for sums, (x) ordinary, Hom(V,W), P(V): there the mu's
+  cancel. It IS needed once: the base case of Theorem `main` (H_m. is a twisted module on D(u_m);
+  its cocycle on (j,k,l) is the associativity of mu on the quadruple (m,j,k,l)).
+- Cost found for external (d): every morphism is between projectors of different sizes, and the
+  cocycle is an equation between morphisms after base change. Projectors/Equivalence/Kronecker are
+  square only, so this needs rectangular matrices (mul, map, kron, mixed product), mu as a matrix
+  (Compare's matrix is ds'_b(ss_a)), and composite-vs-direct Shrink maps (LR.Unique + map-ext).
+  Also P(V) and Hom(V,W) are weight-0 data on the n-piece cover: getting a module over Alg needs
+  Zariski descent of projectors with cocycle on n pieces (GluedModule has 2 pieces only).
+  Alternative: internal twisted modules (weight-1 families over G), externalise only the weight-0
+  families P(V), Hom(V,W) by a rank-r version of AffineLineProjector. Awaiting user choice.
+
+## Status (2026-11-02, night 4, later): user chose the INTERNAL route for (d); first layer DONE
+
+`../segc sag/twisted all`: 222 modules, 4.21 s fresh. Negative test (Descent with weight 1 instead
+of weight 0) rejected.
+- `TwistedModules.Over[R,setR].At[Gb]` (one gerbe, carrier Y): `Move[V]` (transport in a family of
+  modules: zero/add/neg/scale/trans by J), `Weight chi V` (a loop p at y acts as chi(beta_y p)),
+  `trivial` (weight 0), `identity` (weight 1); `Invariant[V]` (invariant sections, a submodule of
+  the product, `carrier`, `at y0`); `Descent[V,w,y0].theorem : Id Module (Inv V) (V y0)` for
+  weight 0 (via ModuleSIP2.sip; no choice of point needed to define Inv V);
+  `Homs[V,W].Same[chi,wv,ww]`: Hom(V,W) has weight 0 (`weight`, cancel by the unit chi(beta q)),
+  `descent y0 : Inv Hom(V,W) = Hom(V y0, W y0)`.
+- `TwistedModules.Over.Family[X,G]`: `Weighted chi`, `Twisted` (weight 1), `descend V x`,
+  `descend-fibre`: the descended module at x is the fibre at any g : G x.
+- `HomModule.At[M,N]`: Hom(M,N) as the submodule of linear maps of N^M (`carrier`, `ext`).
+- Symlinked chatelet/DescentSubmodules.
+
+NEXT (internal route):
+1. rank-r AffineLineProjector: a family M : Spec Alg -> Module with fibres merely free of rank r
+   (weakly QC; Restriction718 on M and on its dual) gives frame data s_ia, d_ia with
+   sum_i,a d_ia(m) s_ia = m and a projector over Alg whose image is the global sections. Local
+   frames on D(g_i) are lifted by 7.1.8; the endomorphism sum_a d_ia(-) s_ia equals g_i' id only
+   on D(g_i), so kill the difference by a power of g_i (the Kill clause of weak QC, for End M)
+   before normalising. This is the bridge descended module -> projector -> K_0.
+2. P(V) without tensor products (module tensor needs a quotient): use the dual,
+   P(V)^v = n-multilinear maps V^n -> Lambda (weight 0 as for Hom); rho(P^v) = 1 iff rho(P) = 1.
+3. Fibres merely free of rank r for twisted V (needs a point of G x locally: Z-choice).
+4. Base case of `main` is free internally: on D(u_m), g |-> line(s_m x = g) is weight 1.
+(c) not needed on this route.
+
+## Status (2026-11-02, night 5): NEXT item 1 DONE -- rank-r AffineLineProjector (sag/twisted)
+
+`../segc sag/twisted all`: 228 modules, 4.44 s fresh; slowest new declaration 0.03 s; no new axioms
+(same `axioms` parameter: Loc, SQC, Z-choice). Negative test (normalised forms without the weight
+w_i, i.e. D_ia = q_i C_ia) rejected in `Normalise.inner`.
+- `AffineFrameProjector.Over[R,setR,axioms].At[Alg,fp,Mx,r,frames].theorem`: for Mx : Spec Alg -> Module
+  with `frames x : Trunc (Frames.Frame[Mx x, r])`, merely a projector p over Alg (Projectors) and
+  `FrameProjector.Representation p`: Sections Mx ~ Image p, additive and Alg-linear.
+  Hypothesis = fibres merely retracts of R^r (frame: e_a, linear forms c_a, sum c_a(m) e_a = m);
+  free of rank r is a special case. Weak QC of the fibres is DERIVED, not assumed.
+- `Frames`: `Frame[P,r]` (record vector/form/law), forms are `HomModule.At[P,regular]`; `Of.dual-frame`
+  (P* has a frame of rank r); `weakly-qc`, `dual-qc` from a mere frame (componentwise regular WQC).
+- `FrameProjector.At[Alg,fp,Mx]`: record `Data` (size, section, form, law: sum_k d_k(m) s_k = m);
+  `From[w].projector` (entries back(d_i(s_j)), idempotent by `contract`), `representation`.
+  The rank-one AffineLineProjector is the special case d = pairing.
+- `AffineFrameData.At[...].theorem : Trunc FrameProjector.Data`: Z-choice of local frames; 7.1.8 for Mx
+  and Mx* gives S_ia, C_ia with one exponent k_i (`Numerators`); the linear map
+  delta_i = E_i - h_i h_i (E_i = sum_a C_ia(-) S_ia, in Hom(Mx x, Mx x)) vanishes on D(g_i) at the
+  S_jb, so one power q_i kills it there (`Kills`), hence everywhere (`Killed.everywhere`: on D(g_j)
+  every m is a combination of the S_jb); G_i = q_i h_i h_i cover, unimodular w; index (i,a) in
+  Fin (times n r) (Pairing).
+- helpers: `ExponentReps` (Rep/Kill of weak QC with Ring's Nat exponent, as monotone properties for
+  ExponentBounds), `ModuleSumLaws` (sum-zero, scale-sum, Map.sum/combination, sum-plus, sum-pair).
+
+NEXT (internal route, items 2-4 of night 4, later):
+2. P(V)^v = n-multilinear maps V^n -> Lambda (weight 0, as Hom), no tensor quotient.
+3. fibres of a descended twisted V merely have frames (Z-choice for a point of G x, then a frame of
+   V at that point transported) -- this is exactly the hypothesis `frames` of AffineFrameProjector.
+4. base case of `main` (weight-1 line on D(u_m)).
+
+## Status (2026-11-02, night 5, later): item 3 DONE -- frames of descended modules, projector of Hom(V,W)
+
+`../segc sag/twisted all`: 230 modules, fresh run below 4.5 s; slowest new declaration 0.06 s. Negative test (descending a
+twisted = weight-1 family) rejected.
+- `HomFrames`: `Of[P,Q,r,s,fp,fq].frame : Frame[Hom(P,Q), times r s]` (vectors m |-> c_a(m) f_b,
+  forms phi |-> d_b(phi(e_a))); `transport` of mere frames along Id Module; `hom-frames` (mere).
+- `TwistedFrames.Family[X,G]`: `Framed V r` (every fibre V x g merely framed); `descend-frames`: a
+  weight-0 framed family descends to a framed family (G x merely inhabited, descend-fibre; no
+  Z-choice needed); `Hom[V,W].weight-zero`, `descended`, `frames r s fv fw`.
+- `TwistedFrames.OnAffine[axioms,Alg,fp,G].Hom[V,W,r,s,fv,fw].theorem`: merely a projector over Alg
+  with Image ~ global sections of the descended Hom(V,W) (AffineFrameProjector).
+
+NEXT: item 2 (P(V)^v as n-multilinear maps, weight 0, frame of rank r^n by iterating HomFrames:
+multilinear maps V^n -> R = Hom(V, multilinear maps V^(n-1) -> R)); item 4 (base case of `main`).
+
+## Status (2026-11-02, night 6): item 2 DONE -- P(V)^v as n-linear maps, its projector (sag/twisted)
+
+`../segc sag/twisted all`: 231 modules, 4.38 s fresh; Multilinear 60 declarations, slowest 0.06 s;
+no new axioms (same `axioms` parameter). Negative test (Lambda of weight n+1, used consistently in
+`Dual`) rejected in `Dual.balance`.
+- `TwistedModules.At.retag`: a weight depends only on the values of chi.
+  `Homs.Weights[chi,psi,wv,ww].weight`: V of weight chi, W of weight psi => Hom(V,W) has weight
+  `ratio a = psi a / chi a`. `Homs.Same` is now this with chi = psi, retagged by `UG.invr`.
+- `Multilinear.Over`: `power P L k` (0 -> L, k+1 -> Hom(P, power k)) = k-linear maps P^k -> L;
+  `rank r s k` (= r^k s) and `frames`: mere frames of P (rank r), L (rank s) give a mere frame of
+  power P L k of rank r^k s (HomFrames k times).
+- `Multilinear.At[Gb].Power[V,L,chi,psi,wv,wl]`: `weight-of k` (psi, then /chi), `weight k`;
+  `Dual[n,V,L,wv,wl]` (V twisted, L of weight a^n): `balance` ((psi/chi^k) a . a^k = a^n), `balanced`
+  (weight-of n a = 1), `weight : Weight trivial (power V L n)` = P(V)^v has weight 0.
+- `Multilinear.Family[X,G].Dual[n,V,L]`: `weight-zero`, `descended`, `descended-frames r s fv fl`;
+  `OnAffine[axioms,Alg,fp,G].Dual[n,V,L,r,s,fv,fl].theorem`: merely a projector over Alg whose
+  image is the global sections of the descended P(V)^v (AffineFrameProjector).
+- Checker observation (WRITING rule 6): `frames` and `Power.weight` open `power` 99 times; the text
+  has one step (power (k+1) = Hom(P, power k)). The comparison Frame[power P L (suc k), ..] vs
+  Frame[Hom(P, power P L k), ..] goes by components, not by arguments; defining the suc branch via
+  HomFrames.hom, or a separate `frames-step` with the Hom type, did not change it. Cost 0.06 s.
+
+NEXT: item 4 (base case of `main`: on D(u_m), g |-> line(s_m x = g) is weight 1); then
+rho(P(V)^v) = 1 iff rho(P(V)) = 1 (dual of stably free is stably free), and Proposition `cheap`.
+
+## Status (2026-11-02, night 6, later): item 4 DONE -- the twisted line of a point (sag/twisted)
+
+`../segc sag/twisted all`: 232 modules, fresh run 4.4 s; TwistedLine 33 declarations, all < 0.06 s;
+no new axioms. Negative test (`LA.Dual` instead of `LA.Line`, i.e. the wrong weight) rejected in
+`TwistedLine.At.loop`.
+- `Frames.regular`: R has the frame (1, id) of rank 1.
+- `TwistedLine.At[Gb,s]`: `line g` = LineAssociated.Line of the path torsor s = g (GERBE.PTor);
+  `move-apply` ((r_* f)(p) = f(p r^-1), J on r); `conj`, `translate` (GERBE.pft), `conj-band`
+  (band-conj + sym-sym + bnd-sym: the translating unit is beta_g(q)^-1); `loop`; `weight :
+  Weight identity line`; `frames g` (merely rank 1, via Based[p].module-equality and conn s g).
+- `TwistedLine.Family[X,G,s]`: `twisted : TF.Twisted`, `framed : TFr.Framed twisted.1 1`. On
+  X = D(u_m) with the point s_m of GerbeDatum this is the rank-one twisted L_m of Theorem main.
+
+Not yet: goodness of L_m (rho(P(L_m)) = 1). It needs an isomorphism L_m^(x)n ~ Lambda on D(u_m)
+(the doc's hypothesis, "trivial on a finer cover"), internally a nowhere-zero element of the
+descended P(L_m)^v = Multilinear power L_m Lambda n, and then K_0 of the descended modules.
+NEXT: decide how Lambda enters (global weight-n line with frames of rank 1, as a parameter, or
+built from the datum), then rho(P^v) = 1 iff rho(P) = 1 and Proposition `cheap`.
+
+## Status (2026-11-02, night 7): base case of `main` DONE -- L_m is good (sag/twisted)
+
+User chose option (a): Lambda is a parameter (a weight-n family), L_m^(x)n ~ Lambda a hypothesis.
+`../segc sag/twisted all`: 234 modules, fresh run below 4.8 s; new declarations all <= 0.06 s; no new
+axioms. Negative test (c_x(sigma x) = 0 instead of 1) rejected in `Representations...Trivial.entry-one`.
+- `Representations.Over[R,setR,axioms].At[Alg,fp,Mx]`:
+  `Rep[p,rp]` (e, its inverse `sections`, `e-add`, `e-scale`, `sections-add`, `sections-scale`);
+  `Compare[p,q,rp,rq].iso : K0.Iso p q`, `same : [p] = [q]` -- the class of the global sections
+  does not depend on the representing projector;
+  `Trivial[sigma,c,law,unit]`: a generator (frame data of size 1 with c_x(sigma x) = 1) gives
+  `FD.projector` with `iso : Image ~ Image 1`, `class-one : [p] = 1`, and `theorem`: every
+  representing projector has class 1.
+- `GoodLine.Over[..].At[Alg,fp,G,s,n,Lambda].Good[sigma,c,law,unit]`: for the twisted line of the
+  point s (TwistedLine) and P(L)^v = Multilinear power L Lambda n descended, a generator of the
+  descended P(L)^v (= the hypothesis L^(x)n ~ Lambda) gives `projector`, `representation`,
+  `class-one`, and `theorem` (every representing projector has class 1): L is good.
+- Checker observation (as for Multilinear.power): comparisons involving `new` records reached
+  through a field projection (FD.projector, frame-data.size) go by components; writing the
+  point `Trivial.iso` and passing the literal idempotence proof to Projectors.Equal halved
+  `class-one` (3406 -> 778 comparisons); `iso` still opens Sections/Forms ~90 times (0.01 s).
+
+"Good" is used here as "the representing projectors of the descended P(V)^v have class 1"; the
+paper's rho(P(V)) = 1 in K_0 (x) Q is weaker (Roots/Rational give the bridge when needed).
+NEXT: Proposition `cheap` (gluing good modules over D(a) u D(b)) in this internal setting: needs
+the K_0 classes of descended Hom(V,W), End V (TwistedFrames.OnAffine.Hom), the datum
+V (x) H ~ W (x) E without tensors, and weak cancellation (Lemma `efface`).
+
+## Status (2026-11-03, night 8): Proposition `cheap` -- design note + first three layers (sag/twisted)
+
+Design: `sag/CHEAP-DESIGN.md` (datum without tensors, K_0 of descended Hom/End, weak cancellation,
+build order). `../segc sag/twisted all`: 241 modules, 4.53 s fresh; new declarations all <= 0.05 s;
+no new axioms (nothing here uses `axioms`). Negative test (FrameImage with the transposed matrix
+d_j(s_i)) rejected in `FrameImage.At.expand`.
+- `Efface.Over[T,add,assoc,comm]` (T : U l+, any associative commutative +): `power k a` (k+1 copies),
+  `powers` (a^j + a^k = a^(j+k+1)), `Lemma[X,Y,S,S',S'',m,cancel,sx,sy].theorem : X^M + X^M = Y^M + Y^M`
+  and `powers-theorem`. Weak cancellation is algebra on identities.
+- `ModuleSums`: binary sum `plus` of MD.Module, `Assoc`/`Comm` as Id (SIP), `EM` = Efface on
+  modules, `Families[X,Y]` (Fam = (x : X) -> Y x -> Module, pointwise add, `pointwise`, `E` = Efface
+  on families). Isomorphisms of families are identities: no compatibility with Move to check.
+- `MatrixTensor`: `I N e` (fixed vectors of e in R^N), `tensor U N e = Hom(I e, U)`; `Equivalent`
+  (equivalent projectors: I X = I Y, tensor U X = tensor U Y), `All`, `Block` (I (p+q) = I p + I q).
+- `HomSums`: `compose`, `Sum` (Hom(A+B,U) = Hom(A,U) + Hom(B,U)), `Regular` (Hom(R,U) = U), `One` (R^1 = R).
+- `TensorPowers`: `block` (U [x] (p+q) = U [x] p + U [x] q), `unit`, `powers` (U [x] 1_(k+1) = EM.power k U).
+- `FrameImage.At[P,K,fr]`: `theorem : P = I K matrix` (matrix d_i(s_j)), `hom U : Hom(P,U) = U [x] matrix` (C1).
+- `Comparison.At[W,A,B,K,fr]` (fr a frame of Hom(A,B)): frame-free `map` Hom(F*,W) -> Hom(Hom(W,A),B),
+  `Inverse[r,fw]` (phi-psi, Back.theorem), `Merely[r,fw].theorem : Hom(F*,W) = Hom(Hom(W,A),B)` for a
+  mere frame of W (injective, fibres propositions, merely inhabited). (C2)
+- `ModuleSumLaws`: + `sum-add`, `exchange` (double sums in a module).
+Convention change vs the note's first draft: U [x] e = Hom(I e, U), so the datum reads
+V [x] p_H' = Z = W [x] p_E^T (Z = Hom(Hom(W,V),V), H' = Hom(W,V), E = End V); the transpose is on E.
+
+NEXT (CHEAP-DESIGN.md section 4): (datum) as an Id of families on X = Spec Alg (transport the global
+frame data of the descended H', E to each fibre along descend-fibre; p(x)_ij = d_i(s_j x) by back-beta;
+FrameImage on the dual frame for E* = I p^T); complements U [x] q + U [x] (1-q) = U^K; then LocalLift
+(W a summand of Z), the K_0 part (KEY, transposes, Kronecker powers, Roots), and the assembly.
+
+## Status (2026-11-03, night 9): Proposition `cheap` -- (datum), complements, LocalLift (sag/twisted)
+
+`../segc sag/twisted all`: 250 modules, 4.58 s fresh; new declarations all <= 0.01 s (after the
+--opened fixes below); no new axioms (the new files use only the Theory parameters and the SAG
+`axioms` parameter, as AffineFrameData did). Negative tests: Datum dual-matrix without the transpose
+(rejected in `Datum...Fibre.dual-matrix`), TensorComplements without the ring-map negation (rejected
+in `...Family.Pt.entry`), LocalLift without c(v) = 1 (rejected in `...Fibre.Solve.unit-at`).
+- `Datum.Over[R,setR,axioms].At[Alg,fp,G]`: `Mats[n]` (`at x e` = values at x, `transpose`),
+  `tensor U n e` (U [x] e as a family), `Fibre[Mx,w,x]` (frame of Mx x from frame data, `hom`:
+  Hom(Mx x, U) = U [x] p(x), `dual-hom`: Hom((Mx x)*, U) = U [x] p(x)^T, by back-beta),
+  `Z V W` = Hom(Hom(W,V),V), `Left[V,W,dH].theorem : V [x] p_H' = Z V W`,
+  `Right[V,W,s,fw,dE].theorem : Z V W = W [x] p_E^T`, `Datum[..].theorem` (both).
+- `TensorComplements`: `Of[p].theorem U` (U [x] p + U [x] (1-p) = U [x] 1_K over R, reusing
+  Complements.Complement's vector lemmas), `At[..].Family[q].theorem` (families, q over Alg;
+  (1-q)(x) = 1 - q(x) entrywise via ProjectorMap).
+- `Retracts.Of[A,B,i,r,ri].theorem : B = A + ker r`.
+- `FamilyLift.At[X,aff,P,Q,f,wP,wQ,s,inh].theorem`: chatelet/DescentLift with P, Q, f depending
+  on x (same torsor proof). New symlinks: ZBridge, DescentPointQC, DescentKernel, DescentTheorem736.
+- `LocalLift.Over[..]`: record `Unimodular[M]` (vector, form, unit : c(v) = 1); `Fibre[V,W]`
+  (`iota` w |-> ev_w, `restrict` rho |-> rho o iota, `Solve[u,s,fw].rho` with `solution`);
+  `At[..].Summand[V,W,r,s,fv,fw,uv]`: `twisted` (Z with weight 1), `Pt[x]` (`map` rho |-> rho o iota
+  between invariant sections of Hom(Z,W) and End W, `unit`, `solvable`), `theorem : merely
+  (K, Z = W + K)`, `power : merely (N, K', V [x] 1_N = W + K')` (via frame data of Hom(W,V)).
+  Route simpler than the design note: one LINEAR equation rho o iota = id for rho a global section of
+  the descended Hom(Z, W), not the bilinear sum_j s'_j o tau_j = id.
+- --opened lessons (rule 4 again): an alias `X : U l = DA.X` was opened 366x (removed); `refl`
+  between D.descended x and Invariant[D.H x].carrier cost 655 comparisons as one step, 30 with the
+  point Invariant[D.weight-zero.1 x].carrier written; FS.add .. x g needs its point
+  MS.plus (.. x g) (.. x g) written (389 -> 116); a linearity proof `IE.S.eq _ _ (funext ..)`
+  split into named add-at/section-add (1898 -> < 200).
+- Gotcha: a nested declaration cannot reuse the enclosing module's name `theorem` (no shadowing).
+
+NEXT (CHEAP-DESIGN.md section 4, item 5): the K_0 part -- (KEY) class of a presented descended
+family, (i) Hom(P,Q) presented by p^T (x) q, (iii) transposes of projectors (MnAlgebra has no
+transpose yet; Datum.Mats.transpose is matrix-only), (ii) and the cover step for Roots. Then
+item 6 (assembly with Efface: T = V^K + W^K' is a summand of powers of V and W using
+LocalLift.power both ways, and powers of tensor 1_N via TensorPowers.powers / Block).
+
+## Status (2026-11-03, night 9 later): K_0 pieces + summand algebra, partly in parallel (sag/twisted)
+
+Three workers in private copies (twisted-A/B/D, now merged and removed) + me. `../segc sag/twisted all`:
+257 modules, 4.92 s fresh; all new declarations <= 0.02 s; no new axioms (Theory parameters and the
+SAG `axioms` parameter only). Each file had a negative test rejected.
+- `Transposes` (A): matrix transpose laws (`Mats`), dsum/kron commute with transpose, `Over[A,setA]`:
+  `transpose p` (projector), `Iso[p,q,e]` (padding by zero), `Classes[p,q,h]` ([p]=[q] => [p^T]=[q^T]),
+  `free`, `Multiple`, and `Rho[N0].Of[p,h].theorem` (rho(p) = 1 => rho(p^T) = 1, Roots' form);
+  `nat-free : IK.nat N = K.free N`. Remaining cost: `one`, `zero-iso`, Block.iso open K.sum/Free/zeroP
+  ~250x (PJ.Equal/FromIso/ToIso are typed with literal `new Projector[..]`; no record eta).
+- `PresentedClass` (B): `Columns[N,e,idem]` (frame of I e), `At.Presented[q,..]`, (KEY) `Key[q,h].theorem`:
+  Mx x = I q(x) pointwise => every representing projector has class [q].
+- `HomClass` (B): (i) `At[Alg,fp,PF,QF,wP,wQ].theorem : [p_Hom] = [p^T][q]`, Hom(P,Q) presented by
+  kron(p^T, q) (first factor indexes P; HomFrames' index = Kronecker's (first, second)); now uses
+  Transposes.transpose. `PresentedClass.At.fibre` duplicates `Datum.At.Fibre.frame` (merge later).
+- `LocalFree` (me): record `Basis[M,N]` (frame with c_a(e_b) = delta); `Local[f,loc,N,bs,w].vanishes`
+  (basis on D(f) => [p] - N vanishes in K_0(Alg_f), via Alg[1/f] by pulling points back as in
+  LineRestrict, and LocalizationRings.to); `Cover[w,N,bases].theorem` (merely a cover with
+  Nilpotence.Vanishes everywhere: Z-choice; each Vanishes_i is a prop, so the localisation witness is
+  eliminated per i, no finite choice). `restricted-class` opens From.projector ~226x (literal-new issue).
+- `HomBases` (me): bases of Hom(P,Q) (delta of pairs), `Family.Hom[V,W,r,s,bv,bw].bases` (descended).
+- `Summands` (D): generic `Summand A B`, chain/widen/sums, `raise`, `power-mono`, `iterate`/`exponent`,
+  `Common[V,W,a,b,wv,vw,K,K',c,d]` (sx, sy for Efface; `Cancel[cancel].theorem : V^.. = W^..`),
+  `absorb`; `Tensors[R,setR,X,Y]`: `free V N`, `powers`, `null` (N = 0), `summand` (V [x] 1_N = W + K'
+  => W | power n V).
+- `Dominance` (me): `At[..].Both[V,W,r,s,fv,fw,uv,uw]`: `in-v` (merely W | V^n), `in-w` (merely V | W^n').
+
+HYPOTHESIS CHANGE: Roots needs constant rank, so V, W need fibres that merely have a BASIS of rank r
+(LocalFree.Basis), not only a frame (retract of R^r). Twisted lines have it (rank-1 frame with c(e) = 1).
+
+NEXT: (ii) Hom(P(V)^v, P(W)^v) presented by p_H'^(x)n (uses HomClass/PresentedClass, C2, Multilinear);
+then rho(H') = 1 by Roots (cover from LocalFree.Cover + HomBases; convert K.free to IK.nat by
+Transposes.nat-free); likewise rho(E) = 1; Grothendieck: merely t with p^c + t ~ 1 + t; tensor the stable
+equivalences with V, W, use Datum.theorem and TensorComplements to get `cancel`; then
+Summands.Common.Cancel.theorem; finally gluing over D(a) u D(b) and goodness of the restrictions.
+
+## Status (2026-11-03, night 9, third part): (ii), rho(H') = 1, gluing (sag/twisted)
+
+`../segc sag/twisted all`: 263 modules, fresh run below 5 s; new declarations <= 0.02 s; no new axioms
+(Theory parameters fe/univ/images/surjections and the SAG `axioms` parameter). Negative tests rejected in
+HomImage.hom-image (no transpose), PowerClass.class-power (no commutativity), HomRoots...vanishes
+(nat-free without sym), PropGlue.post (worker G).
+- `HomImage` (me): over R, `Idem[n,f,hf]` (columns frame, `transpose`, `dual : (I f)* = I f^T`),
+  `hom-image : Hom(I f, I g) = I (kron f^T g)` (frame values by definition), `swap-map`/`Swap`
+  (Hom(X,Hom(Y,Z)) = Hom(Y,Hom(X,Z))), `Step[V,W,A,B,r,fv,q,e,hq,he].theorem :
+  Hom(Hom(V,A),Hom(W,B)) = I (e (x) q)` (C2 + dual + swap), `kronecker q k`, `Powers[..].base`.
+- `ConstantIdentity` (me): A = B from e y : A = B at every point of a connected merely inhabited Y.
+  Identities of modules are not known to form a set (isEquiv is bi-invertibility, its prop-ness is not
+  in the corpus), so the forward/backward linear maps are descended (Fit trick) and SIP rebuilds A = B.
+- `PowerClass` (me): (ii) `At[Alg,fp,G,n,Lambda].Pair[V,W,r,fv,bl,dH]`: `Pt[x].identity : M(x) =
+  I (q^(x)n)(x)` (M = Hom(desc P(V)^v, desc P(W)^v)), `theorem` ([rep] = [q]^n via KEY),
+  `Product[wP,wQ].equation : [q]^n = [p_V^T][p_W]`. bl: rank-1 bases of Lambda's fibres.
+- `HomRoots` (me): `At[..,n0,Lambda].Pair[..].Good[wP,wQ,N0,NV0,NW0,bases,ranks].Hypotheses[gv,gw].theorem
+  : rho(q) = 1` (Roots with the LocalFree cover). `ranks : N^n = N_V N_W` in K_0 is still a parameter
+  (arithmetic, to discharge with ranks r^n, s^n, rs and Rational.nat-times). rho(E) = 1 is the instance W = V.
+- `PropGlue`, `TwistedGlue` (worker G): gluing along a mere P + Q cover by univalence (Glue contractible),
+  `TwistedGlue.Over.WeightProp` (weights are props), `Glue[X,G,Da,Db,pa,pb,cover].Data[V,W,e]`
+  (`glued`, `restrict-V`, `restrict-W`), `Weights[..]` (glued family weighted, `to-given-V/W`),
+  `Opens[loc,A,a,b,cm]` (D(a), D(b) cover Spec A from a merely comaximal pair; `loc` = StandardOpens
+  Locality as a module parameter).
+
+NEXT: (3) `cancel`: from rho(H') = 1, rho(E) = 1 get c([q] - rs) = 0 (RQ.Q.kernel as in Transposes.Rho),
+Transposes.copies + Stabilise for a stable iso of images, tensor with V, W (MatrixTensor.Equivalent,
+TensorPowers.block/powers), Datum.theorem, TensorComplements; then Summands.Common.Cancel with Dominance.
+(4) discharge `ranks`; restrict V on D(a), W on D(b) to D(ab) (pull back along Spec A_ab -> Spec A_a) and
+feed V^(ms) = W^(mr) to TwistedGlue as `e`; goodness of the glued restrictions (P(V^e) = P(V) (x) O^(e^n)).
+
+## Status (2026-11-03, night 10): cancel + the isomorphism on the overlap (sag/twisted)
+
+`../segc sag/twisted changed`: 266 modules, about 5 s fresh; new declarations <= 0.05 s, none opening
+more than ~20 definitions (`--opened` checked); no new axioms (Theory parameters + SAG `axioms`).
+Negative tests rejected: WeakCancel.Pair.zw (e without transpose), CheapOverlap...rho-h (hV/hW swapped).
+- `TensorClasses` (T_U(p) = U [x] p as a function of a projector p over Alg): `Zero` (N + M [x] e = N
+  when every fixed vector is 0), `At.sum`, `At.iso` (Image p ~ Image q => T_U(p) = T_U(q), via
+  K0Restriction.MapIso.mapped at each x + MatrixTensor.Equivalent + padding), `empty`, `copies`
+  (T_U(p^(c+1)) = T_U(p)^(c+1)), `ones` (T_U(1_(k+1)) = U^(k+1)), `free` (U + T_U(1_j) = U^(j+1)).
+  Lesson: a local alias `at p = DA.Mats[p.size].at x p.matrix` was opened 3545x; sizes written
+  `zero` vs `zeroP.size` cost 3448 opens of zeroP. Write the existing name and the same size.
+- `WeakCancel`: `Combine` (monoid algebra), `At.multiplier` (rho = 1 => merely (k+1)(u - N) = 0),
+  `Common[k,k']` (c0 with (k+1)(k'+1) = c0+1, `count`), `Stable` (merely Image(u^c + 1_j) ~
+  Image((1_N)^c + 1_j)), `Tensor` (Z^c + A = (U^N)^c + A), `Equation` (= Summands.Common.Cancel's
+  hypothesis), `Pair[V,W,s,fw,dH,dE,N0,M0,hH,hE].theorem : merely Equation`, `Powers`,
+  `Equalise[V,W,r,s,fv,fw,uv,uw,cancel].theorem : merely V^(m+1) = W^(m'+1)` (Dominance + Common).
+- `CheapOverlap`: `unimodular` (from a basis of positive rank), `At.Good V NV0` (rho(p) = 1 at NV0+1 for
+  every frame data of the descended P(V)^v), `nat-rank`, `ranks` (discharges HomRoots' `ranks`),
+  `Pair[V,W,r0,s0,bv,bw,bl,NV0,NW0,hV,hW,gV,gW].theorem : merely V^(m+1) = W^(m'+1)` on Spec Alg, with
+  only: bases of ranks r0+1, s0+1 in the fibres, rank-1 bases of Lambda, r^n = NV0+1, s^n = NW0+1, goodness.
+
+Later the same night: Proposition `cheap` COMPLETE (internal form).
+`../segc sag/twisted all`: 271 modules, 0 failed, 5.03 s; new declarations <= 0.03 s; no new axioms
+(Theory parameters fe/univ/images/surjections, the SAG `axioms` parameter, and `loc` = locality of R as
+in TwistedGlue.Opens). Negative tests rejected: GoodRestrict.Data.restricted-entry (no sym),
+CheapGlue.SB (b a = ab proved as a b = ba).
+- `Transposes.Rho.Multiplier`/`multiplier` (rho = 1 => merely (k+1)(u - N) = 0), now used by WeakCancel
+  and GoodRestrict; `WeakCancel.Common` uses `Rational.times-suc`.
+- `GoodRestrict.At[Alg,fp,Alg',fp',phi,Mx]`: `Data[w].class` ([p'] = h [p] for frame data pulled back along
+  Spec phi), `Rho[N0].theorem` (rho(u) = 1 => rho(h u) = 1), `restrict N0 good mere : Good' N0`.
+- Merged from the parallel session (sag/twisted-P): `PowerSums` (power (P^(e+1)) L k = (power P L k)^(count e k + 1)),
+  `GoodPowers` (`At.power`, `Power[V,e,wP].Good[NV0,gv].theorem`: V^(e+1) good of rank (e+1)^n N_V).
+  Its `Sum` (weight of a sum) moved to `FamilyMoves`; GoodPowers.power-weight = FamilyMoves.Powers.weight.
+- `FamilyMoves`: `Pull` (powers commute with precomposition), `Sum`, `Powers` (power of a twisted family
+  over any base), `Move` (an overlap identity at one point moves along a path of points).
+- `CheapGlue.Over[R,setR,axioms,loc].At[A,fp,G,a,b,cm,la,lb,lab,n0,Lambda,bl]`: `Side[f,c,e,lf,du]` (one
+  open: points p_f, families on Spec L_f and Spec L_ab, `same` (point below y . (L_f -> L_ab) is d y),
+  `Good[..].theorem` (goodness moves from Spec L_f to the overlap), `Powers[..].theorem` (V^(m+1) . p_f good
+  of rank `rank NV0 m`)), `Pair[V,W,r0,s0,bv,bw,NV0,NW0,hV,hW,gV,gW].theorem : merely Result`, Result =
+  (m m' : Nat) * (V' twisted on Spec A) * (restrict-a V' = V^(m+1)) * (restrict-b V' = W^(m'+1)) *
+  goodness of both restrictions (on Spec L_a, Spec L_b). Localisation witnesses la, lb, lab are parameters
+  (they exist merely: AffineInterface.localize).
+  Lesson: the identity "descended P(V . p)^v = dual . p" by conversion inside idJ opened 776x; as refl
+  lemmas at a point (`at-lf`, `at-ab`) it is checked once.
+
+Duplication left: GoodPowers.Images (I p(x) of sums/copies) parallels TensorClasses (U [x] p of sums/copies).
+
+NEXT (paper, after `cheap`): the glued V' need not be good on A; its defect lies in the kernel of the
+restriction (gluing matrices, Lemma `homotopy` -- already in sag/gluing-homotopy), Prop `correct`, and the
+main theorem. Optionally: discharge la, lb, lab by AffineInterface.localize in a wrapper.
+
+## Status (2026-11-03, night 11): Proposition `correct` DONE (internal form, sag/twisted)
+
+`../segc sag/twisted all`: 277 modules, 0 failed, 5.74 s; `../segc sag/gluing-homotopy all`: 94 modules, 2.43 s.
+No new axioms (Theory parameters fe/univ/images/surjections, SAG `axioms`, `loc` as in CheapGlue).
+Negative tests rejected: TwistedCorrect side-basis with beta, beta' swapped; StandardBases Conjugate.xv (worker).
+Main statement: `TwistedCorrect.Over[R,setR,axioms,loc].At[A,fp,G,a,b,cm,la,lb,lab,n0,Lambda,bl]
+.Correct[V',r0,NV0,bv,hV,gA,gB].theorem : merely Corrected[V',r0]`, with record `Corrected` = rank0 (R = rank0+1),
+`corrector` S (projector over A), `corrector-bases` (I S(x) merely has a basis of rank R at every x), power0,
+`power-eq` ((R r)^n = power0 + 1), `corrected-good` (CheapOverlap.Good of TwistedTensor.Tensor[V',S].twisted).
+Hypotheses as CheapGlue produces them: fibre bases of V' of rank r0+1, r^n = NV0+1, gA/gB = goodness of the
+restrictions on Spec L_a, Spec L_b (CG.SA.CF.Good ...). Fibre bases of V' (x) S: TwistedTensor.Tensor.bases.
+New files (twisted): PowerTensor, TwistedTensor, RhoMaps (GoodRestrict.Rho moved here, generic in h),
+StandardBases (worker), RhoProducts, TwistedCorrect.  gluing-homotopy/Correction: + `standard L Dd E h` (S = E + 1_Dd)
+and `Lemma.Result` record + `Lemma.explicit` (keeps the presenter: E = alpha D alpha^-1 over A_a, beta'^-1 D beta
+over A_b, from GluedProjector.Explicit.Data.E-a/E-b).
+Route as planned: (transfer) GoodRestrict.Data.class + RhoMaps along LocalizationRings.At.to + K0Restriction
+Compose/Pointwise (to-beta) gives rho = 1 in K_0(A_a) (MonoidLocalization), multipliers k_a, k_b, kappa =
+(k_a+1)(k_b+1) (Kill); (bases) at x with x(s) a unit, x factors through A_s (MonoidLocalizationMap J),
+x(S) = dsum (J alpha D J alpha') 1 (PROJECTORMAP.Sum, map-mul, VectorBlocks.Map.map-D), StandardBases.Standard;
+(good) TwistedTensor.Class + RhoProducts (respect, product, power) + CheapOverlap.nat-rank + Lemma.final.
+Residual costs (<= 0.07 s, opened counts high): Correction.Given.Local.result (presenter record compared by
+components, 152x: no record eta); TwistedCorrect...Both.CL/ha: the one conversion of RhoMaps.diff u against
+Correction's literal [f] - N opens K0.product 4422x once (cached afterwards: hb 0.01 s); bisected, cause not found.
+
+NEXT: Theorem `main` (Gamma = { s | a good twisted module with fibre bases exists on D(s) } is an ideal):
+work over D(s + s') as Spec of a localisation, restrict the good modules from D(s), D(s') to the overlaps
+(GoodRestrict), apply CheapGlue.Pair.theorem then TwistedCorrect.Correct (ranks: CheapGlue gives V^(m+1) of rank
+(m+1) r; rewrite its goodness ranks into the hV form), base case GoodLine; then induction over the finite cover.
+Optionally: discharge la, lb, lab by AffineInterface.localize.
+
+## Status (2026-11-03, night 12): review repairs + `cheap`∘`correct` composed (sag/twisted)
+
+`../segc sag/twisted all`: 282 modules, 0 failed, 6.15 s. No new axioms (same Theory parameters, SAG `axioms`, `loc`).
+An outside review found two real interface defects; both are repaired.
+
+1. **Lambda bases were chosen, now mere.** `bl : (x) (g) -> Basis(Lambda x g, 1)` is a function on the gerbe
+   groupoid, so it commutes with transport along loops; a loop u acts on Lambda by u^n, so the hypothesis forced
+   u^n = 1 for all units: unsatisfiable in general. Now `bl : (x) (g) -> ||Basis(Lambda x g, 1)||` in PowerClass,
+   HomRoots, CheapOverlap, CheapGlue, TwistedCorrect. The only non-propositional use was HomImage.Powers.base
+   (Hom(L, L) = I 1_1); it is now SCALARLINE: the canonical map I 1_1 -> Hom(L, L), w |-> w_0 id, is an
+   isomorphism when L merely has a rank-1 basis (injective = prop; fibres props, merely inhabited), so the
+   identity does not depend on a basis.
+2. **Common rank.** CheapGlue.Pair forgot the relation between m and m' (and the overlap D(ab) may be empty, so it
+   cannot be recovered from the glued iso). WeakCancel now keeps the common multiplier: `Balanced` (Equation with
+   c = exponent N0 c0, d = exponent M0 c0), `Pair.balanced`, `PowersB`, `EqualiseB`; CheapOverlap.Pair.balanced;
+   CheapGlue.Same (V, W of the SAME rank r0: N0 = M0 judgmentally, so ONE exponent m: V' restricts to V^(m+1),
+   W^(m+1)). Old `Pair.theorem`/`Equalise` kept, derived from the balanced forms.
+
+New files: ScalarLine, RankArithmetic (copies a k = rank-1 of A^(k+1); copies-times, times-comm, copies-comm;
+in a ring: nat-copies, nat-count, Ranks.at-rank/powered), PowerBases (fibre bases of F^(k+1)), GoodModules
+(record GoodModule = twisted family + fibre bases of rank r0+1 + r^n = N0+1 + Good at N0; `regood`: goodness
+depends on N only through [N] in K_0, via RhoProducts.respect), CheapCorrect.
+
+MILESTONE: `CheapCorrect.Over[R,setR,axioms,loc].At[A,fp,G,a,b,cm,la,lb,lab,n0,Lambda,bl]
+.Step[V,W,r0,s0,bv,bw,NV0,NW0,hV,hW,gV,gW].theorem : merely GoodModules...At[A,fp,G,n0,Lambda].GoodModule`.
+Route: normalise V1 = V^(s), W1 = W^(r) (both rank copies r0 s0 + 1 = r s after copies-comm), move goodness ranks
+in K_0 (Ranks.powered + regood), CheapGlue.Same, bases of V' from the cover, TwistedCorrect.Correct, tensor bases.
+Negative test: dropping the copies-comm rewrite of W1's rank is rejected (Step.bw1).
+
+Also from the review (not yet in the note): the nilpotence needed is Nilpotence.seg (square-zero on two opens +
+induction over a finite cover); LQ X.5.5 / lambda-gamma operations / exterior powers (note section 4 item 4) are
+NOT needed. Strategic open point: the reduction of Gabber's input to this gluing problem (flattening to a finite
+locally free D with a trivialising Zariski cover, then push-forward) has no checked statement yet.
+
+NEXT: Theorem `main`. Gamma(s) = merely a GoodModule over L_s (AffineInterface.localize gives L_s merely) for
+G, Lambda, bl restricted along p_s. Needed: (i) restriction of a GoodModule along L_s -> B when s is a unit in B
+(GoodRestrict + the `same` trick of CheapGlue.Side), giving closure under multiples and the inputs of
+CheapCorrect.Step over A' = L_{s+s'} with a = s/1, b = s'/1 (comaximal in A'); (ii) the output over L_{s+s'}
+is Gamma(s+s'); (iii) base case GoodLine (class 1 => Good at N0 = 0); (iv) induction over sum c_i u_i = 1;
+(v) Gamma(1) gives a twisted module of constant positive rank on Spec A.
+
+Second review (night 12, after CheapCorrect): no new gap found; 282 modules, 0 failed, 5.55 s. Recommendations
+for `main`, adopted as the plan:
+- FIRST build one interface: restriction of a GoodModule along an algebra map phi : B -> B' (GoodRestrict +
+  the CheapGlue.Side `same` trick, wrapped once). The finite-cover argument must then use only that interface
+  and CheapCorrect.Step: it must not reopen frame data or K_0 computations.
+- No general ideal construction: prove Gamma closed under multiplication by elements of A and under addition, then
+  induct directly over the explicit certificate sum_i c_i u_i = 1 (Fin k recursion).
+Still open after `main`: the reduction from Gabber's input (flattening, push-forward).
+
+## Status (2026-11-03, night 13): Theorem `main` DONE (internal form, sag/twisted)
+
+`../segc sag/twisted all`: 285 modules, 0 failed, 6.18 s. No new axioms (same Theory parameters, SAG `axioms`, `loc`).
+Negative tests rejected: GoodSums.Sum.comaximal with `dist` unreversed; TwistedMain.sums with `addZ` unreversed.
+Built as the second review asked: one restriction interface, then multiples, sums, Fin induction; the cover
+argument never reopens frame data or K_0.
+
+- `GoodOpens.Over[R,setR,axioms]`: `Goodness[B,fp].Good N0 M` (rho = 1 at N0+1 for all frame data of M on Spec B);
+  `.At[A,fp,G,n0,Lambda,bl]`: `dual x F` (descended P(F)^v at x, pointwise), `Into` (A -> B with h(s) a unit
+  factors through L_s), `On[s]`: record `Good` (witness L_s, family on D(s), bases rank r0+1, power-eq, goodness of
+  y |-> dual (p_s y) V(p_s y) on Spec L_s), `Gamma = ||Good||`, THE INTERFACE `Restrict[M,B,fpB,pi,phi,same].theorem`
+  (GoodRestrict + funext + idJ), `Transfer[ls,M].result` (a GOODMODULES.GoodModule on Spec L_s gives Good on D(s):
+  move fibre+weight+bases along p_s(back z) = z; `keep`: moving does not change dual; back(p_s y) = y by sec-ret —
+  no half-adjoint coherence needed). `Multiple`/`multiple s c : Gamma s -> Gamma (s c)`, `respect`.
+- `GoodSums.Over[..,loc].At[..].sum s s' : Gamma s -> Gamma s' -> Gamma (s + s')`: over A' = L_(s+s'), a = s/1,
+  b = s'/1 comaximal (a v + b v = 1), V z = M(p z.1, z.2) on D(a), goodness by Restrict along L_s -> L_a (Into),
+  CheapCorrect.Step, then Transfer. All localisations merely (AI.localize).
+- `TwistedMain.Over[..,loc]`: `regular-basis`, `LineBasis` (twisted line fibres merely have rank-1 bases), `rank-one`;
+  `.At[..].Lines[u].LineDatum` (witness L_u, section of G . p_u, GOODLINE generator sigma, c, law, unit),
+  `FromLine` (class 1 => rho = 1 at N = 1; Transfer), `sums` (induction on k, Fin (suc k)),
+  `Main[k,u,c,one,lines].theorem : merely Result`, Result = (r0 : Nat) * twisted family V on Spec A * fibre bases
+  of rank r0+1 everywhere; hypotheses sum_(i<=k) u_i c_i = 1 (FiniteIdeal.Sums) and merely a LineDatum on each D(u_i).
+
+Notes: k + 1 >= 1 terms (Gamma(0) avoided: for one term use x + 0 = x). Lambda's rank-1 bases `bl` remain a
+hypothesis on all of Spec A. Name clash gotcha: file-module names (Base, Datum, ...) cannot be reused as local names.
+
+NEXT: the paper's remark "L_i^n ~ Lambda costs nothing on a finer cover" (not formalised); the strategic open point
+stays the reduction from Gabber's input (flattening to D, Theorem main over D, push-forward). Update the note
+(gabber-recollement.tex, Theorem main proof) to match: Gamma via D(s) + Transfer, k >= 1.
+
+## Status (2026-11-03, night 13 later): item 1 DONE — Theorem main for any Zariski gerbe with Lambda
+
+`../segc sag/twisted all`: 286 modules, 0 failed, 6.65 s. No new axioms (Z-choice is the SAG `axioms` field).
+Negative test rejected: ZariskiMain.NoPoint.collapse with `one` unreversed.
+`ZariskiMain.Over[R,setR,axioms,loc].At[A,fp,G,n0,Lambda,bl].theorem : merely TwistedMain Result` — only hypotheses:
+G a family of R^x-gerbes on Spec A (A f.p.), Lambda of weight n0+1 with fibres merely of rank-1 bases.
+Route (no trace argument, no refinement of a cover): ONE Z-choice on x |-> (g : G x) * Basis(desc x g, 1), where
+desc x g = P(Line(g = -))^v descended at x; pointwise basis = Descent at g + `power-bases` (HomBases.hom-bases,
+1^n = 1) + TwistedMain.LineBasis + bl. The chosen sections on D(u_i), composed with p_(u_i), ARE the LineData
+(sigma = vector, c = form, law = frame law, unit = dual + delta-diag). k = 0: 1 = 0 in A contradicts locality
+(loc.1), Result built trivially.
+Remaining for Gabber proper: items 2 (flattening of T-covers to a finite free D with a Zariski cover) and 3
+(push-forward from D, End descends to an Azumaya algebra, bridge to sag/chatelet AZ_n).
+
+## Status (2026-11-03, night 14): Gabber proper, steps 1-2 of GABBER-PROPER-DESIGN.md section 4
+
+`../segc sag/twisted all`: 347 modules, 0 failed, ~8 s. No new axioms (Theory parameters, SAG `axioms`; `sh` =
+chatelet's SheafClosure.Ops for the root topology, a module parameter of the new files only).
+
+Interface refactors (all callers updated, every affected tree re-checked green):
+- TwistedModules.At now takes `Banded` = 1-type, ||a = b||, band (no inhabitation); `TM.banded : AGerbe -> Banded`.
+  Clients write `TM.At[TM.banded (G x)]`; TwistedLine uses `TM.GB.GL[Gb]` directly.
+- picard/LineAssociated (shared by picard, pn, chatelet, twisted, twisted-P): Weight.At takes `PreTor` (torsor laws
+  without inhabitation); `pre : Tor -> PreTor`, `tor : PreTor -> ||T|| -> Tor`; Based builds its own pointed torsor;
+  weakly-qc takes the inhabitation explicitly. Clients: LinePairing, AffineLineData, TwistedLine, TwistedMain, PathProduct.
+- torsor/Gerbe (shared by ~20 trees): `Gerbes.Core[X,gpd,band]` = band identities + path action (pact, pad, pze, pft),
+  no conn; `GL[Gb]` is a wrapper re-declaring Core's members (seg has no re-export) plus conn, PT, PTor. All 20 trees green.
+- chatelet EtaleRoots/EtaleRing/EtaleCompact/Descent{Evaluation,QC,Average,Generators}: local `module Roots` renamed
+  `RootSpectrum` (clashed with twisted's file-module Roots).
+- twisted now links chatelet's sheaf/etale/descent closure (56 files + DescentFrames), imported at the end of All.seg.
+  NOT yet linked: Prop331/Theorem342/AzumayaProbe closure — chatelet's ProjectiveLines declares a local `Vectors`,
+  which clashes with twisted's file-module Vectors (to resolve for the AZ bridge, item 3).
+
+New files:
+- Hilbert90.At[T : PreTor, sheaf, local : close T].theorem : ||T|| (line of T is a sheaf, close frame of rank 1 from
+  Based, DescentTheoremD, then Fixed = (t) * (f t = 1) a sheaf proposition, close-inhabited).
+- TGerbes: record TGerbe (carrier, gpd, inh : close, conn : close, paths sheaves, band); At[Gb].pretorsor (from
+  Gerbe.Core), connected (H90), banded : TM.Banded.
+- NatSheaf: Nat is a sheaf for the root topology (3.3.3 bound on Root f, characteristic vector descended by R-local,
+  finite locality; uniqueness by not-not-root); equality code of Nat via le, nat-set by Hedberg.
+- RankDescent.At[Y,inh,conn,k].rank : (k0 : Nat) * (k y = k0 for all y) (unique choice into a sheaf proposition).
+Negative tests rejected: Hilbert90 Fixed.Two.one with `sym` dropped; NatSheaf.sheaf with sec-eq unreversed.
+Gotchas: `ap suc` is rejected (constructor arity): write `ap (\ t -> suc t)`. A Nat-valued equality code EqN defined
+by nested split did not reduce at EqN zero zero (cause not found); the le-based code works. Top has no eta: use
+Base.isTop / FinSum.top-prop. Sequential scope: declarations must precede their uses inside a module.
+
+- Towers (step 3 begun): Shape = List Nat, cat; Tower s Y, Points, base, append (dependent; upper, lower), pull
+  (pull-points, pull-base), Witness/Cover Y P.  348 modules, 0 failed, 8.4 s.
+Review of night 14 (adopted): steps 1-2 accepted; wrappers re-declaring members are the right seg idiom.
+Before clearing, add to Towers:
+  (a) pullback IS a pullback of points: Points(pull u t) = (y' : Y') * (z : Points t) * (u y' = base z), and the
+      base compatibility of append (base (cat) = base t1 . lower);
+  (b) free functions RELATIVELY: O(Points t) = O(Y)^m(s) as O(Y)-modules, m(s) = product of stage degrees
+      (pointwise power basis), used by both clearing and push-forward; affineness a SEPARATE result.
+Split(E x) must require U merely free of rank N (design note corrected); its band and local connectedness are
+separate obligations. Vectors clash: rename the local alias in chatelet ProjectiveLines (smaller change).
+The EqN reduction issue: investigate separately; keep the le-based code.
+NEXT (section 4, step 3): (a), (b), then LocallyConstant, TowerClearing
+(equivalence invariant B[1/w] = B_old per stage), TowerGlobalise, RootCovers (bridge via sh.elim), Flattening.
+
+## Status (2026-11-03, night 15): Towers (a) and (b) DONE (step 3 of GABBER-PROPER-DESIGN.md section 4)
+
+`../segc sag/twisted all`: 349 modules, 0 failed, 7.77 s. No new axioms (Theory parameters, SAG `axioms`).
+- Towers (a): `PathsTo[A,B,w]` (generic, by J: (x : B a) * (w = (a,x)) is (w.1 = a); first/lift inverse),
+  `singleton-to`; `Over.Pullback s Y Y' u t = (y' : Y') * (z : Points t) * (base z = u y')`,
+  `to-pullback z' = (base z', pull-points z', pull-base z')` (no recursion: its components ARE the existing maps),
+  `pullback : isEquiv (to-pullback ..)` by induction: nil = singleton contraction; cons = `Stage.forward . to-pullback_s`
+  definitionally (forward uses `ap (\ p -> p.1)`, the same as pull-base's cons clause), so EQ.compose's .2 is accepted.
+  `append-base : base (append t1 t2) z = base t1 (lower z)` (lower_cons = lower_s definitionally).
+- TowerFunctions (b): `rank nil = 1`, `rank (d :: s) = Pairing.times (suc d) (rank s)`;
+  record `Expansion[s,Y,t]` = map : (Y -> R^(rank s)) -> (Points t -> R), equiv, add,
+  scale : map (a v) = (a . base) (map v) for a : Y -> R (the O(Y)-module structure);
+  `expansion s Y t` by induction over EVERY base Y. Stage = record `StageLinear[X,n,k]` from
+  DescentEvaluation.Generator[idx].Free[k] (+ Linear add/scale), moved from Fin (len lower) to Fin (d+1) by
+  subst over Nat of the whole record (so linearity is transported with the map). Step: Functions.post pairing,
+  pi-equiv of stages, dependent uncurry (refl both ways), then the expansion over N.
+Negative tests rejected: Towers Stage.forward with `sym (sym ..)` (breaks the definitional match);
+TowerFunctions rank with factors transposed.
+Gotchas: records with parameters are built with `new R[params, field := ..]` (tuples fail to infer);
+file-module names `Base` clash again (local module renamed Start).
+
+## Status (2026-11-03, night 15 later): step 3 DONE — Flattening
+
+`../segc sag/twisted all`: 357 modules, 0 failed, 7.64 s. No new axioms (Theory parameters, SAG `axioms`; `sh` only in Flattening).
+Division of labour (agreed with the other LLM): it owns sag/gabber-splitting (splitting gerbe, band, Skolem-Noether,
+centre lemma; refactors chatelet SkolemNoetherPGL onto it; does the ProjectiveLines `Vectors` rename if needed).
+New files (sag/twisted), in import order:
+- OpenFractions.At[A,fp,w,g].theorem : merely b, n with x(b) = x(w)^n g(x) on D(w) (localize + spectrum + SQC + LocalizationFractions).
+- ShapeCodes: code : Shape -> Nat, decode, decode-code (diagonal unpair/hit ported from sag/stone/Pairing;
+  code s = pair(len s, list-code s), decoding by structural recursion with fuel len s — no order lemmas).
+- RootRescaling: scaled t b (coefficient t^(q-1-j) b_j), rescale : g(t x) = t^q f(x) when b = t c (induction on q),
+  Map.root-map : Root(scaled t b) -> Root c, x |-> x/t, for t a unit; power-unit (LocallyConstant uses it).
+- LocallyConstant.At[A,fp,u,h].theorem : merely record Pieces (b_j, value_j, constant on D(u) n D(b_j), cover of D(u)).
+  Route as proposed (characteristic functions delta (h x) j summing to 1; no idempotents). Shapes[..].constant for s = decode . code . s.
+- TowerClearing: record Frame (Y, YD, incl, w unit on YD, fraction property for VECTORS with one exponent);
+  Principal = (Spec A, D(w)) (common exponent k0 + K), Next (stage expansion of TowerFunctions + Pairing keeps the
+  property); clear : any shape, any frame, any map e : YD -> X -> merely Result = (t' over Y, E : Points(pull incl t')
+  -> Points t, base(E z) = e(base z)). Later coefficients are c . e, i.e. taken along the prefix map (rescalings
+  accounted for). A MAP suffices (not an equivalence): the cover argument only needs points of t' over D(w) to give
+  points of t. Clearing[A,fp,w].Restrict: point of t' over y with w(y) unit -> point of t over (y, unit).
+- TowerAssembly: gather (family of one-shape towers over Top -> tower over the total space; gather-points/base),
+  Two/product/project (finite product of towers over one base, points project over the same point).
+- TowerGlobalise.At[A,fp,P,local].theorem : Cover (Spec A) P from pointwise Cover Top (P y): Z-choice, LocallyConstant
+  per D(u_i), transport to constant shape, gather, clear on D(u_i b_ij), product; cover via AffineCovers + pieces.
+- Flattening: At[P].sheaf (Cover Top P is a sheaf: Globalise on Spec B = Root f, prefix the stage f), bridge
+  (sh.elim), theorem (A f.p., close (P x) everywhere -> Cover (Spec A) P).
+Negative tests rejected: LocallyConstant delta(0,0) = 0; TowerClearing new coefficients unscaled (Stage.e' fails);
+TowerGlobalise unit witnesses swapped.
+NEXT (step 4): affineness of Points t for a tower over Spec A (AffineSigma, presentation uniform in y; or directly
+Spec of the iterated monic quotient) to get D f.p. with Spec D = Points t; then PushForward (retain frame data:
+AffineFrameProjector forgets it; positivity via zero sections + not-not inhabitation of towers), uniqueness of rank,
+RankNormal, DescendedEnd, GabberMain. Split side: the other LLM.
+
+## Status (2026-11-03, night 15, third part): inputs for the push-forward
+
+`../segc sag/twisted all`: 360 modules, 0 failed, 8.47 s. No new axioms.
+Parallel work (other LLM, sag/gabber-pushforward, README.txt there): ProjectiveFree (frame -> merely basis, via
+horrocks/LocalFree), SectionNonzero (positive rank fibres + not-not inhabited affine base => sections nonzero),
+AffineSectionFrame (frame of sections from global frame data + an R-frame of the scalar functions on Spec A).
+New here (sag/twisted):
+- TowerAffine: root-witness (Root i = Sol of the one-variable presentation), next (AffineSigma.bounded, bound 1),
+  points : FA.Affine X -> FA.Affine (Points s X t), over-spec (towers over Spec A: Points = Spec D, D f.p., merely).
+- RankUnique.rank M m n B B' : m = n for LocalFree.Basis of ranks m, n (local R). P Q = 1 from the two bases;
+  m = n + k, k > 0 impossible: pad with zero columns/rows, MatrixLeftInverse.k2 gives Q'P' = 1, zero row => 1 = 0.
+  No determinants. Negative test: padding rows 1 instead of 0 rejected (zero-row).
+- TowerScalars: inhabited (not-not points over a not-not inhabited base; top-inhabited), Linear (R-linear
+  equivalence R^m = (X -> R) gives Frames.Frame[Fn X, m]), Tower[s,t].frame (frame of rank (rank s) of the
+  functions on points of a tower over Top, from TowerFunctions), Along (frames move along X = Y, e.g. to Spec D).
+  Negative test: Linear.zero with scale 1 rejected.
+These are exactly the "Remaining work" inputs listed in gabber-pushforward/README.txt (affineness, scalar frame,
+not-not inhabitation) plus uniqueness of rank. NEXT: integrate gabber-pushforward into twisted (its README gives the
+import order: exterior closure + ProjectiveFreeWorker before the chatelet block), then TwistedPush over the
+flattened gerbe: fibre Y_x = Points of the tower pulled to Top at x (TowerAffine + Along), rank descent
+(RankDescent with RankUnique), RankNormal, DescendedEnd.
+Review of night 15 (adopted, see GABBER-PROPER-DESIGN.md section 5): this worker owns twisted/All.seg and the links
+for integrating gabber-pushforward (its README import order). Next milestone: weight-one push-forward with a
+well-defined positive rank (rank extracted as (n) * ||Basis(M,n)||, a proposition; affine presentation transported
+once inside its truncation), then normalisation. End(U): one shared definition before DescendedEnd / Split_N(E).
+
+## Status (2026-11-03, night 16): the twisted push-forward THEOREM checks (sag/twisted)
+
+`../segc sag/twisted all`: 378 modules, 0 failed, ~9.3 s. No new axioms (Theory parameters, SAG `axioms`,
+`loc`, `sh` = chatelet's SheafClosure.Ops; univalence used only as `ua` for one transport per file).
+Integration: gabber-pushforward linked (not copied) per its README: exterior closure + ProjectiveFreeWorker
+(horrocks) before the chatelet block; ProjectiveFree, SectionNonzero, AffineSectionFrame, PushForwardChecks at the end.
+New files:
+- PushSections: `affine` (Y affine + frame of Y -> R + not-not Y + fibres merely of rank r+1 => sections merely
+  have a basis of positive rank; AffineSectionFrame.Positive at Spec A, then ONE subst along ua of the witness,
+  the claim quantified over W, frame, inh, bases); `Rank M = (n) * ||Basis(M, n+1)||` is a proposition
+  (RankUnique + nat-set), `extract`.
+- TwistedPush.At[A,fp,G : Spec A -> TGerbe].Tower[s,t,r0,W,wt,wb]: fibre Y_x = Points of t pulled to x; W moved
+  along pull-base (J: `move`, `keep` preserve weight and bases); V x g = (z : Y_x) -> W_x z g; `weight`
+  (Product: transport in a product family is pointwise, J); `positive` (TowerAffine.points over Top,
+  TowerScalars.Tower frame, top-inhabited); `rank x : Nat`, `bases x : (g) -> ||Basis(V x g, rank x + 1)||`
+  (RankDescent on G x).
+- PushMain.At[A,fp,G,n0,Lam,lw,bl].theorem : merely (V on G, weight 1, at each x a rank k with all V x g merely
+  of rank k+1). Flattening (P x = G x) -> ZariskiMain on the tower points (G (b z) as AGerbe via TGerbes.connected;
+  proved at Spec D, transported once along ua to the affine Points t) -> TwistedPush.
+Negative tests (temporary mutations, all rejected): TwistedPush.bases with the rank path reversed; PushSections.along
+without Hi.sym; TwistedPush.weight at weight 1 replaced by weight 0.
+`--opened`: structural openings only (max 16 per declaration).
+Remaining, in order (scope frozen): (1) RankNormal: K x bounded (3.3.3), V' = direct sums to one rank N >= 2;
+(2) Azumaya: descended End(V') -> chatelet AZ_N (the other LLM is building the descended End algebra in its own
+tree: do NOT duplicate; integrate its files); (3) Split_N(E) comparison (embedding with close-inhabited fibres).
+
+## Status (2026-11-03, night 16 later): one rank + the Azumaya algebra — GabberAzumaya.theorem CHECKS
+
+`../segc sag/twisted all`: 388 modules, 0 failed, ~9.2 s. No new axioms.
+- RankNormal: k x <= L (SchemeBounded, 3.3.3), D L = (L+1)!, (k x + 1) | D (L+1) (`divides`, with
+  times-plus/times-assoc), V' x = (q x + 1) copies (Efface power over the one-point base), N = D (L+1) = n0 + 2.
+  FamilyMoves.Sum generalised from AGerbe to Banded (its only caller updated; gabber-end, which links it, green).
+- gabber-end linked (README order, at the end): AlgSIPUA ModuleEnd BasisEnd ModuleEndConjugation DescendedEnd
+  DescendedEndSheaf AzumayaProbe DescendedAzumaya.
+- GabberAzumaya.At[A,fp,G,n0,Lam,lw,bl].theorem : merely (n, V twisted on G with fibres merely of rank n+2,
+  x |-> AZ (chatelet's Azumaya type, M_(n+2)) = descended End(V x)). PushMain -> RankNormal -> DescendedAzumaya.
+Negative tests rejected: D with (L+1) for (L+2); divides at L instead of L+1; Azumaya at the wrong N.
+Remaining: comparison Phi_x : G x -> Split(E x) (band-preserving, fully faithful).
+
+## Status (2026-11-03, night 16 end): GABBER'S THEOREM (gerbe form) CHECKS — GabberAzumaya.theorem
+
+`../segc sag/twisted all`: 389 modules, 0 failed, ~9.0 s. No new axioms (Theory parameters, SAG `axioms`, `loc`, `sh`).
+GabberAzumaya.At[A,fp,G,n0,Lam,lw,bl].theorem : merely
+  n, V twisted on G (weight 1) with fibres merely of rank n+2, E x : AZ_(n+2) (= descended End(V x), chatelet's type),
+  and for all x, g, g' : G x, phi : (g = g') -> Arrow g g' is an EQUIVALENCE, where Arrow g g' = linear bijections
+  V x g -> V x g' intertwining the evaluations E x -> End(V x g), End(V x g') (morphisms of splittings of E x);
+  loops go to their band scalars (SplitComparison.loop).
+New: SplitComparison (scalar arrows; centre lemma by rank-one f_i = c_o(-) e_i, no matrices; Fibres.to-equiv;
+  loops = scalar . band; general g' by ||g = g'|| + J). Negative tests rejected: loop without the weight; scalar arrow
+  intertwining reversed; full with conn g' g.
+NOT formalised (outside the frozen scope): equivalence G x = Split(E x) of groupoids (needs descent for objects, i.e. G
+  a stack); the passage from etale H^2 classes to gerbes (Giraud); univalent Split type (we use explicit morphisms).
+
+## NEXT (fresh session): from the gerbe form to H^2 (Br = Br' for Spec A)
+GabberAzumaya.theorem is the gerbe form. To state Gabber literally (torsion c in H^2_et(Spec A, G_m) is delta(cl E)):
+ (3, substantive, do first) Split(E) for E : AZ_N is an etale gerbe: objects (U : Module) * ||Basis(U,N)|| * splitting
+     E = End U (use explicit morphisms as in SplitComparison.Arrow, or AlgIso + ModuleEndConjugation); band = scalars
+     (SplitComparison.Centre generalises verbatim); close-inhabited from close(E = M_N); close-connected by
+     Skolem-Noether (sag/gabber-splitting MatrixConjugators.Fibre.Local, raw SkolemNoether; coordinate with its owner,
+     do not edit ProjectiveLines). Then Phi_x : G x -> Split(E x) (fully faithful: SplitComparison.full) is locally
+     essentially surjective.
+ (1, definitional) H^2: either add descent for OBJECTS to TGerbe (G a stack) or define H^2 via the sheafified
+     K(G_m,2); then fully faithful + locally essentially surjective => equivalence => cl(G) = cl(Split E) = delta(E).
+ (2, lemma) torsion <=> Lambda: n c = 0 (G^(x)n has a global object) gives a weight-n line (as TwistedLine);
+     GerbeTensor exists for Zariski gerbes only.
+Scope frozen to these three; report which of them checks.
+
+## H^2 bridges: parallel plan (2026-11-03, end of night 16) — RULING: StackGerbe
+Ruling (user agreed to the recommendation): keep TGerbe and GabberAzumaya as they are; add a record
+StackGerbe = TGerbe + descent for objects, used only for the H^2 statement.
+Shared interface (checked, owned by A): twisted/SplitObjects.seg — Obj, Arrow, arrow-eq, identity, scalar.
+Workers: A = the session continuing this handoff (owns twisted/All.seg, merges); B = HANDOFF-SPLIT-B.md
+(splittings merely isomorphic, Skolem-Noether); C = HANDOFF-TORSION-C.md (torsion <=> Lambda).
+A's plan, in order:
+ A1 SplitSIP: Id Obj o o' = Arrow o o' (ModuleSIP2 on the module, AlgSIP on the splitting via
+    ModuleEndConjugation.action, the basis part a proposition); so Split(E) is a 1-type whose paths are Arrows.
+ A2 SplitBand: Arrow o o = R^x (SplitComparison.Centre generalised to any Obj; move Centre to take an Obj,
+    keep SplitComparison as a client); band homomorphism from composition of arrows.
+ A3 SplitGerbe: for E : AZ_N, Split(E) is a TGerbe: close-inhabited from close(E = M_N) (M_N = End(R^N) by
+    BasisEnd on the standard basis), connected by B's theorem (merely, hence close), paths are sheaves
+    (Arrows: subtype of maps between sheaf modules), band A2; and a STACK (descent of objects: modules by
+    DescentTheoremD, splittings by descent of maps).
+ A4 StackGerbes + H2: record StackGerbe; H2(A) := || Spec A -> StackGerbe ||_0 (U l+ level); delta(E) := cl(Split E).
+ A5 Comparison as types: Phi_x : G x -> Split(E x), ap Phi = SplitComparison.phi (via A1); fully faithful
+    (SplitComparison.full); fibres of Phi are propositions, close-inhabited (A3 conn + G inh) and sheaves
+    (G a stack) hence inhabited: Phi_x is an equivalence; so cl(G) = delta(E) for G a StackGerbe.
+ A6 Final: GabberH2.theorem: for G : Spec A -> StackGerbe with torsion class (C's Lambda), merely E : AZ_N with
+    delta(E) = cl(G). Merge B and C (their READMEs give import orders).
+Paste prompts: see the end of the night-16 report in the chat, or:
+ A: "continue unit/sag/twisted from 'H^2 bridges: parallel plan' in unit/sag/HANDOFF-GABBER-HOMOTOPY.md; you are worker A; work autonomously A1..A6, merging B and C when their READMEs report checked theorems"
+ B: "you are worker B: do unit/sag/HANDOFF-SPLIT-B.md autonomously"
+ C: "you are worker C: do unit/sag/HANDOFF-TORSION-C.md autonomously"
+
+## Status (2026-11-03, night 17): H^2 bridges A1-A6 DONE — GabberH2.theorem CHECKS (sag/twisted)
+`./segc sag/twisted all` (from unit/): 405 modules, 0 failed, ~8.1 s. No new axioms (Theory parameters univ (also at l+,
+StackGerbes.Eq), fe, propUA + images/surjections (Quotient, Truncation); SAG `axioms`, `loc`, `sh`).
+GabberH2.Over[R,setR,axioms,loc,sh].At[A,fp,G,stk,n0,torsion].theorem :
+  || (n : Nat) * (E : Spec A -> AZ_(n+2)) * Id H2 (delta n E) (cl G) ||
+  with G : Spec A -> TGerbe, stk x : G x is a sheaf (descent for objects), torsion x : (n0+1)_* (G x) has an object
+  (BandChange.Obj = GabberAzumaya's Lambda), H2 = (Spec A -> StackGerbe) / mere equality (Quotient = set truncation),
+  cl G = class of x |-> lift (G x), delta E = class of x |-> Split(E x).
+New files (in order in All.seg): EndCentre (centre lemma, SplitComparison.Centre now a client), SplitSIP (A1: Id Obj o o' ~
+Arrow o o'), BasisFrames (LF.Basis <-> DL.Frame, free => sheaf), StackGerbes (A4: StackGerbe = (X : U l+) * band * Laws,
+Eq = band-preserving equivalence gives identity, H2, lift), SplitBand (A2), SplitGerbe (A3: paths sheaves, standard
+splitting, stack condition by gluing over G_i with Pi (g : G_i), conn from SplitConnected; OfAzumaya.gerbe), SplitEquivalence
+(A5: ap Phi = phi, fibres sheaf props locally inhabited, band preserved), GabberH2 (A6).
+Merged: B (links AlgSIP2 MnElementary SkolemNoetherConj SkolemNoether -> ../chatelet, SplitConnected -> ../split-b) and
+C (BandChange, BandChangeGerbe -> ../torsion-c; C1, C2 used: GabberH2's torsion hypothesis is BandChange.Obj).
+NOTE for torsion-c: twisted/All.seg now imports BandChange, BandChangeGerbe; empty OWN-IMPORTS before regen.sh.
+Negative tests rejected: SplitBand scalar-comp reversed; SplitEquivalence band to the inverse.
+NOT formalised (outside the frozen scope): C3 (group law on H2 and n cl(G) = cl(n_* G)); the torsion hypothesis is
+stated as "(n0+1)_* G has an object at each point" (T2 of torsion-c/C3-PLAN.md), not as n cl(G) = 0 in a group H2.
+
+## NEXT (fresh session): remove the parameter `sh` — construct the closure, everything at level l
+Goal: GabberH2's theorem from univalence + fe + propUA + replacement (images, surjections) + SAG axioms at ONE
+level (SAGAxioms[l,l]); no `sh` parameter. Note: unit/doc/gabber-h2.tex (update §1, Remark 4.4, §6 at the end).
+Key idea (user): use REPLACEMENT for the universe problem, but only via essential smallness (replacement does
+not resize arbitrary propositions).
+ S1 Split(E) is essentially small: S = AlgIso(E, M_N) -> Obj, sigma |-> (R^N, std basis, sigma . (End R^N = M_N))
+    (SplitGerbe.Standard); Obj locally small (SplitSIP: paths = Arrow : U l); replacement image Im : U l, the
+    inclusion an embedding; merely surjective (mere basis M = R^N, transport sigma); so Obj ~ Im.
+ S2 StackGerbe with carriers in U l (StackGerbes): H2 over small stack gerbes; Split(E) enters via Im (transport
+    band/laws along the equivalence, or SG.Eq). Removes Remark 4.4(3) of the note (size gap).
+ S3 Construct the closure at level l: close P := Towers.Cover Top P. proposition, inc (empty tower): immediate;
+    modal: Flattening.At[P].sheaf (already proved WITHOUT sh — move it out of Flattening's sh-module);
+    elim into sheaf props Q at any level k: induction on the shape (one stage: G_f -> Q gives Q);
+    lex (sheaves of U l form a sheaf): Pi-gluing over G_f + univalence (as SplitGerbe.Stack: Pi (g : G_f) F g).
+    Package as an Ops value at level l (SheafClosure[l,l]); if `[j]`-polymorphism is forced, provide l only and
+    rethread.
+ S4 Rethread the level-l+ uses of sh: SplitGerbe (inh, conn), SplitEquivalence (Onto), StackGerbes (laws, up,
+    close-up), DescendedAzumaya/AzumayaProbe (Azumaya = ... close (Id Alg A M): replace by close (AlgIso A M),
+    small by AlgSIPUA — chatelet's file: prefer a bridge on the twisted side), GabberAzumaya, GabberH2.
+    Check every other sh user (DescentTheoremD, Hilbert90, TGerbes, Flattening, NatSheaf, ...) is at level l.
+ S5 GabberH2 instantiated with the constructed closure; ./segc sag/twisted all; negative test (e.g. elim into a
+    non-sheaf prop rejected); update note §1 (◇ constructed), Remark 4.4 (size gap closed), §6 (parameters).
+Worker C's tree links twisted files (regen.sh): tell the user if a linked file's interface changes.
+
+## Status (2026-11-03, night 18): `sh` REMOVED — GabberH2.Closed.theorem CHECKS, closure constructed, one level
+`./segc sag/twisted all`: 408 modules, 0 failed, ~9 s (chatelet 402, gabber-end 383, split-b 389, torsion-c 408 also OK).
+GabberH2.Closed[R,setR,axioms,loc].At[A,fp,G,stk,n0,torsion].theorem : || (n) * (E : Spec A -> AZ_(n+2)) * delta n E = cl G ||
+Parameters: Theory (univ, images, surjections; fe, propUA derived), SAGAxioms[l,l], loc. No closure parameter.
+ S3 EtaleClosure (+ TowerDescent): close P = Towers.Cover Top P; proposition, inc (empty tower), modal = Flattening.Sheaf
+    (Flattening split: module Sheaf without sh, module Over[..,sh] = bridge + theorem for any level-l closure), elim at any
+    level k by induction on the shape (TowerDescent[l,k]), lex by Pi-gluing + ua (EtaleClosure.Lex); ops : SheafClosure[l,l].Ops.
+ S4 rethread: every file of the chain takes sh : SheafClosure[l,l]...Ops (no [j]); `(sh @l)` -> `sh`. Chatelet Descent*
+    (TheoremD, Basis, Generators, Span, Fractions, Evaluation) too; their chatelet callers (DescentAzumaya, DescentIdeal,
+    DescentLeftInverse) and torsion-c BandChangeGerbe keep polymorphic sh and pass `sh @l`. DescendedAzumaya (gabber-end):
+    Azumaya M = (A) * sheaf * sh.close (AlgIso A M) (level l), bridge Chatelet[shp].to-probe to AzumayaProbe's Id-form.
+ S1 SplitSmall: D = Splits(R^N), f s = (R^N,|std|,s), Small = replacement image (images @l @(l+)), j embedding,
+    fibres inhabited by J on the module path of a basis (moved), j-equiv; band on Small = SplitBand.bnd (j a) (ap j p).
+ S2 StackGerbes at level l (StackGerbe : U l+, H2 : U l+, Eq by univ @l), lift trivial, `homotopic` (bands along homotopic
+    maps, J on funext path). SplitGerbe.OfAzumaya.gerbe is carried by Small (gpd via set-from-equiv, inh from
+    close(AlgIso E M_N), conn from SplitConnected, paths retract of arrows, stack via j and Obj's large stack proof).
+    SplitEquivalence.Onto: fibre of Phi filled by sh.elim @(l+) + mere arrows (SplitConnected); ON.equivalence : G x ~ Small,
+    ON.preserves (ap-comp, homotopic, band).
+ S5 GabberH2.Over takes any level-l closure; GabberH2.Closed instantiates EtaleClosure.ops. Negative test (EtaleClosure):
+    elim into ||A|| (not a sheaf) rejected. Note unit/doc/gabber-h2.tex updated (Prop p:close, Prop p:small, Split_0,
+    universes U0 c U1, Remark scope: size item removed, section 6).
+torsion-c: OWN-IMPORTS emptied and regen.sh run (its All = twisted's All). Interfaces changed for linked files: TGerbes,
+Hilbert90, StackGerbes, SplitGerbe, SplitEquivalence, DescendedAzumaya, Flattening, chatelet Descent* (sh now level-l Ops).
+Still open (frozen scope): C3 (group law on H2, n cl(G) = cl(n_* G)); torsion stated as a global object of (n0+1)_* G.
+
+## NEXT (fresh session): C3 full route — group law on H2, n cl(G) = cl(n_* G), hypothesis as n cl(G) = 0
+Read torsion-c/C3-PLAN.md first; tonight's changes simplify its steps 2-4:
+ C1 Size: modules merely free of rank one form a connected, locally small type (paths = LinEquiv in U l), so by
+    replacement (as SplitSmall) it is small; hence line families on G, and phi_* G, are small (carrier in U l).
+ C2 General band change phi_* for homomorphisms phi : (R^x)^k -> R^x (weight phi on families over a product of
+    gerbes); BandChange's band proof does not use the weight (only Point.object does). phi_* G a StackGerbe:
+    stack by Pi-gluing of line families (as SplitGerbe.Stack), paths sheaves, Hilbert 90 for same-weight families.
+ C3 Morphism criterion: f : G -> H over phi gives phi_* G ~ H (fully faithful by C1 of torsion-c, essentially
+    surjective by descent for objects); transitivity psi_*(phi_* G) ~ (psi phi)_* G.
+ C4 Group law: G (x) H = m_*(G x H); unit = trivial gerbe, inverse = (u |-> u^-1)_*; laws by C3 + StackGerbes.Eq;
+    H2 an abelian group (set quotient, laws lifted along Quotient).
+ C5 (T1) n_* G ~ m_*(Delta_* G) ~ G^(x)n, so cl(n_* G) = n cl(G); (T2) cl(K) = 0 iff K has a global object
+    (H2 truncates whole maps, so the path is global under the truncation; TrivialGerbe).
+ C6 GabberH2 restated with hypothesis n cl(G) = 0 (for G : Spec A -> StackGerbe); note gabber-h2.tex: drop
+    Remark scope items, add the group law section.
+Scope frozen to C1-C6; report which theorem statements check.
+
+## Status (2026-11-03, night 19): C1-C6 DONE — GabberTorsion.Closed.theorem CHECKS (hypothesis n cl(G) = 0 in the group H^2)
+`./segc sag/twisted all`: 415 modules, 0 failed, ~13 s (torsion-c 415, gabber-end 383, split-b 389 also OK; torsion-c regen.sh run).
+GabberTorsion.Closed[R,setR,axioms,loc].At[A,fp,G,stk,n0,torsion].theorem : || (n) * (E : Spec A -> AZ_(n+2)) * delta n E = cl G ||
+ with torsion : Id H2 (times cl-G (suc n0)) zero in the abelian group H2Group.At[Spec A]. No new axioms (same Theory parameters,
+ SAG axioms at one level, loc). GabberH2.Closed (object hypothesis) kept.
+Design (differs from torsion-c/C3-PLAN.md): no (R^x)^k bands. A CHARGED type = (X, mere conn, w : loops -> R^x, any function),
+TwistedModules.Charged; TM.At now takes a Charged (callers pass TM.charge B); weights relative to any loop function (WeightBy,
+Homs.WeightsBy, Homs.Same[om]). BandChange.At[C : Char] = line families of weight w over any close-inhabited charged type
+(Power[Gb,n] = n_*); BandChangeGerbe.At[C] (Isos/H90/paths) + Power[Gb,n].Point; sh now level-l there.
+SIGN: L(X,w) has class -w cl; D G = L(G, beta); G + H = D L(G x H, beta x beta); so n.G = D(n_* G).
+New files (in All.seg order, after GabberH2): GerbeMaps (Map: band-preserving map of stack gerbes => Id; Shrink: large gerbe-like
+type + split-onto small cover => StackGerbe via replacement, inv-bnd), LineGerbe (Lines small model, PiGlue descent, At[C,pt].gerbe,
+Into: generic band lemma), GerbeOps (tg, char, dual, Pull[C,D,phi,compat].With[ptC,ptD], Eval (ev carries w to the band),
+DoubleDual, trivial = L(Top,1), Pointed (point => = trivial), dual-trivial), GerbeSum (Prod of chars, Pair[G,H].K, sum),
+GerbeLaws (Comm, Neutral, Inverse, Assoc, push, times, times-push : n.G = D(n_* G)), H2Group (Unary/Binary descend, comm, unit,
+inverse, assoc, times, T1, trivial-class (T2 =>), trivial-class-back), GabberTorsion (Over, Closed).
+Negative tests rejected: ev-inverse (GerbeOps), ratio-refl (GerbeSum), pr2-wrong (GerbeLaws).
+Note unit/doc/gabber-h2.tex: new section 5 (line families, maps, group law, cl K = 0 iff ||Pi_x K x||, Theorem 5.6), scope remark removed.
+Possible cleanup (not needed): SplitGerbe/SplitSmall could use GerbeMaps.Shrink; SplitEquivalence.Onto is an instance of GerbeMaps.Map.
+
+## NEXT (other session): StackGerbe = root-sheafification of K(R^x,2) — see HANDOFF-K2-COMPARISON.md
+
+## Status (2026-11-03): K(R^x,2) comparison DONE (HANDOFF-K2-COMPARISON.md)
+StackGerbe is a sheaf (StackSheaf), K = AGerbe is K(R^x,2) (GerbeSpace: connected, loops ~ Tor), and the
+inclusion eta : K -> StackGerbe is ◯-connected with fibres ||S.1|| (StackComparison): H^2 = ||X -> ◯K(R^x,2)||_0.
+418 modules (twisted), torsion-c 418, gabber-end 383, split-b 389. No new axioms. Note §5.1.

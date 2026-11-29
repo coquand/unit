@@ -1,0 +1,279 @@
+-- MereGcd.seg: the divisibility monoid M = A/~ of a domain where gcds
+-- merely exist (doc/gauss-content.tex, Section 1).
+--
+--  * A is a discrete domain, and every pair a, b MERELY has a gcd:
+--    ||GcdOf a b||.  No gcd function is given.
+--  * Mere divisibility ||a | b|| gives a | b: if a = 0 then b = 0, a
+--    proposition; if a /= 0 the quotient is unique, so a | b is a
+--    proposition (untrunc).
+--  * a ~ b is ||a | b|| x ||b | a||, a proposition; M = A/~ is the set
+--    quotient (Quotient.Quot), [a] = Q.inc a.
+--  * On M: the product [a][b] = [ab], defined by quotient induction into
+--    the proposition "the k with [a'b'] = k for all representatives"; the
+--    order m <= n (every pair of representatives merely divides); the meet
+--    m /\ n, the unique g with g <= m, g <= n, e <= m, n => e <= g.  The
+--    meet exists by UNIQUE CHOICE: it is unique by antisymmetry, so the
+--    type of meets is a proposition, and the mere gcd of representatives
+--    gives an element of it.
+--  * (D) e <= u m and e <= u n give e <= u (m /\ n): for u /= 0 write
+--    u m /\ u n = u t (u divides it), cancel u to get t <= m, n.
+--    Hence u (m /\ n) = u m /\ u n.
+--  * (E) Euclid: c /\ a <= 1 and c <= a b give c <= b, since
+--    c <= b c /\ b a = b (c /\ a) <= b.
+level l ; open Ring[l] ;
+module Pr = Prelude[l] ;
+module FE = Axioms[l].FunExtLemmas[fe @l] ;
+
+-- mere existence and unique choice
+Mere (X : U l) : U l = Truncation[l].Trunc[X].carrier ;
+mere (X : U l) (x : X) : Mere X = Truncation[l].Trunc[X].inc x ;
+mere-prop (X : U l) : Pr.isProp (Mere X) = Truncation[l].Trunc[X].proposition ;
+-- eliminating into a proposition; with Y = X this is unique choice
+mere-elim (X Y : U l) (pY : Pr.isProp Y) (f : X -> Y) (t : Mere X) : Y =
+ Truncation[l].Trunc[X].induction @l (\ u -> Y) (\ u -> pY) f t ;
+
+-- a discrete domain in which gcds merely exist
+record MereGcdDomain (A : CRing) {
+ set : Pr.isSet A.R ;
+ dec : (x : A.R) -> Plus (Id A.R x A.z) (Not (Id A.R x A.z)) ;
+ integral : (x y : A.R) -> Not (Id A.R x A.z) -> Not (Id A.R y A.z) -> Not (Id A.R (A.mul x y) A.z) ;
+ gcd : (a b : A.R) -> Mere (GcdDomain[l].Divisibility[A].GcdOf a b) ;
+ nontrivial : Not (Id A.R A.o A.z) ;
+} ;
+
+module Over (A : CRing) (G : MereGcdDomain[A]) {
+ open A ; open RL[A] ; open GcdDomain[l].Divisibility[A] ;
+ module D = GcdDomain[l].Domain[A,G.set,G.dec,G.integral] ;
+
+ ---------------------------------------------------------------------
+ -- mere divisibility and association
+
+ MDiv (a b : R) : U l = Mere (Div a b) ;
+ untrunc-byA (a b : R) (h : MDiv a b) : Plus (Id R a z) (Not (Id R a z)) -> Div a b = split {
+  inl e -> (z, trans (mere-elim (Div a b) (Id R b z) (G.set b z)
+                       (\ k -> div-of-zero b (div-eq-left a z b e k)) h)
+                     (sym (mul-zero a))) ;
+  inr n -> mere-elim (Div a b) (Div a b) (D.div-prop a b n) (\ k -> k) h } ;
+ untrunc (a b : R) (h : MDiv a b) : Div a b = untrunc-byA a b h (G.dec a) ;
+
+ Assoc (a b : R) : U l = MDiv a b * MDiv b a ;
+ assoc-prop (a b : R) : Pr.isProp (Assoc a b) =
+  Pr.isProp-Sigma (MDiv a b) (\ u -> MDiv b a) (mere-prop (Div a b)) (\ u -> mere-prop (Div b a)) ;
+ assoc-refl (a : R) : Assoc a a = (mere (Div a a) (div-refl a), mere (Div a a) (div-refl a)) ;
+ assoc-sym (a b : R) (h : Assoc a b) : Assoc b a = (h.2, h.1) ;
+ assoc-trans (a b c : R) (h : Assoc a b) (k : Assoc b c) : Assoc a c =
+  (mere (Div a c) (div-trans a b c (untrunc a b h.1) (untrunc b c k.1)),
+   mere (Div c a) (div-trans c b a (untrunc c b k.2) (untrunc b a h.2))) ;
+ assoc-mul (a a' b b' : R) (h : Assoc a a') (k : Assoc b b') : Assoc (mul a b) (mul a' b') =
+  (mere (Div (mul a b) (mul a' b')) (div-mul2 a a' b b' (untrunc a a' h.1) (untrunc b b' k.1)),
+   mere (Div (mul a' b') (mul a b)) (div-mul2 a' a b' b (untrunc a' a h.2) (untrunc b' b k.2))) ;
+
+ ---------------------------------------------------------------------
+ -- the quotient M = A/~
+
+ module Q = Quotient[l].Quot[R,Assoc,assoc-prop,assoc-refl,assoc-sym,assoc-trans] ;
+ oneM : Q.Q = Q.inc o ;
+ zeroM : Q.Q = Q.inc z ;
+ -- [a] = [0] gives a = 0
+ zero-of-inc (a : R) (h : Id Q.Q (Q.inc a) zeroM) : Id R a z =
+  div-of-zero a (untrunc z a (Q.effective a z h).2) ;
+
+ -- every element merely has a representative
+ Rep (m : Q.Q) : U l = (a : R) * Id Q.Q (Q.inc a) m ;
+ rep (m : Q.Q) : Mere (Rep m) =
+  Q.induction @l (\ k -> Mere (Rep k)) (\ k -> mere-prop (Rep k)) (\ a -> mere (Rep (Q.inc a)) (a, refl (Q.inc a))) m ;
+
+ -- induction on two and three elements, into propositions
+ ind2 (P : Q.Q -> Q.Q -> U l) (pP : (m n : Q.Q) -> Pr.isProp (P m n))
+  (b : (a c : R) -> P (Q.inc a) (Q.inc c)) (m n : Q.Q) : P m n =
+  Q.induction @l (\ k -> (n' : Q.Q) -> P k n') (\ k -> FE.isProp-Pi Q.Q (\ n' -> P k n') (pP k))
+   (\ a -> Q.induction @l (P (Q.inc a)) (pP (Q.inc a)) (b a)) m n ;
+ ind3 (P : Q.Q -> Q.Q -> Q.Q -> U l) (pP : (m n k : Q.Q) -> Pr.isProp (P m n k))
+  (b : (a c e : R) -> P (Q.inc a) (Q.inc c) (Q.inc e)) (m n k : Q.Q) : P m n k =
+  Q.induction @l (\ j -> (n' k' : Q.Q) -> P j n' k')
+   (\ j -> FE.isProp-Pi Q.Q (\ n' -> (k' : Q.Q) -> P j n' k')
+             (\ n' -> FE.isProp-Pi Q.Q (\ k' -> P j n' k') (pP j n')))
+   (\ a -> ind2 (P (Q.inc a)) (pP (Q.inc a)) (b a)) m n k ;
+
+ -- a proposition about m follows from the cases m = 0 and m /= 0
+ cases-byD (m : Q.Q) (P : U l) (f : Id Q.Q m zeroM -> P) (g : Not (Id Q.Q m zeroM) -> P) (r : Rep m)
+  : Plus (Id R r.1 z) (Not (Id R r.1 z)) -> P = split {
+  inl e -> f (trans (sym r.2) (ap Q.inc e)) ;
+  inr n -> g (\ h -> n (zero-of-inc r.1 (trans r.2 h))) } ;
+ zero-cases (m : Q.Q) (P : U l) (pP : Pr.isProp P)
+  (f : Id Q.Q m zeroM -> P) (g : Not (Id Q.Q m zeroM) -> P) : P =
+  mere-elim (Rep m) P pP (\ r -> cases-byD m P f g r (G.dec r.1)) (rep m) ;
+
+ -- a subtype of a proposition-valued family: equal when the first parts are
+ sub-eq (X : U l) (B : X -> U l) (pB : (x : X) -> Pr.isProp (B x)) (u v : (x : X) * B x)
+  (p : Id X u.1 v.1) : Id ((x : X) * B x) u v = Pr.Sigma-eq X B u.1 v.1 u.2 v.2 p (pB v.1) ;
+
+ ---------------------------------------------------------------------
+ -- the product of M, by quotient induction into a proposition
+
+ IsProd (m n k : Q.Q) : U l =
+  (a b : R) -> Id Q.Q (Q.inc a) m -> Id Q.Q (Q.inc b) n -> Id Q.Q (Q.inc (mul a b)) k ;
+ isprod-prop (m n k : Q.Q) : Pr.isProp (IsProd m n k) =
+  FE.isProp-Pi R (\ a -> (b : R) -> Id Q.Q (Q.inc a) m -> Id Q.Q (Q.inc b) n -> Id Q.Q (Q.inc (mul a b)) k) (\ a ->
+   FE.isProp-Pi R (\ b -> Id Q.Q (Q.inc a) m -> Id Q.Q (Q.inc b) n -> Id Q.Q (Q.inc (mul a b)) k) (\ b ->
+    FE.isProp-Pi (Id Q.Q (Q.inc a) m) (\ e1 -> Id Q.Q (Q.inc b) n -> Id Q.Q (Q.inc (mul a b)) k) (\ e1 ->
+     FE.isProp-Pi (Id Q.Q (Q.inc b) n) (\ e2 -> Id Q.Q (Q.inc (mul a b)) k) (\ e2 ->
+      Q.set (Q.inc (mul a b)) k)))) ;
+ Product (m n : Q.Q) : U l = (k : Q.Q) * IsProd m n k ;
+ product-same (m n : Q.Q) (u v : Product m n) (r : Rep m) (s : Rep n) : Id Q.Q u.1 v.1 =
+  trans (sym (u.2 r.1 s.1 r.2 s.2)) (v.2 r.1 s.1 r.2 s.2) ;
+ product-prop (m n : Q.Q) : Pr.isProp (Product m n) = \ u v ->
+  sub-eq Q.Q (IsProd m n) (isprod-prop m n) u v
+   (mere-elim (Rep m) (Id Q.Q u.1 v.1) (Q.set u.1 v.1)
+     (\ r -> mere-elim (Rep n) (Id Q.Q u.1 v.1) (Q.set u.1 v.1) (product-same m n u v r) (rep n)) (rep m)) ;
+ product-at (a b : R) : Product (Q.inc a) (Q.inc b) =
+  (Q.inc (mul a b), \ a' b' e1 e2 ->
+    Q.relates (mul a' b') (mul a b) (assoc-mul a' a b' b (Q.effective a' a e1) (Q.effective b' b e2))) ;
+ product (m n : Q.Q) : Product m n = ind2 Product product-prop product-at m n ;
+ mulM (m n : Q.Q) : Q.Q = (product m n).1 ;
+ mul-beta (a b : R) : Id Q.Q (mulM (Q.inc a) (Q.inc b)) (Q.inc (mul a b)) =
+  sym ((product (Q.inc a) (Q.inc b)).2 a b (refl (Q.inc a)) (refl (Q.inc b))) ;
+
+ -- monoid laws used below
+ mulM-comm (m n : Q.Q) : Id Q.Q (mulM m n) (mulM n m) =
+  ind2 (\ x y -> Id Q.Q (mulM x y) (mulM y x)) (\ x y -> Q.set (mulM x y) (mulM y x))
+   (\ a b -> trans (mul-beta a b) (trans (ap Q.inc (mulC a b)) (sym (mul-beta b a)))) m n ;
+ mulM-one (m : Q.Q) : Id Q.Q (mulM m oneM) m =
+  Q.induction @l (\ x -> Id Q.Q (mulM x oneM) x) (\ x -> Q.set (mulM x oneM) x)
+   (\ a -> trans (mul-beta a o) (ap Q.inc (mulO a))) m ;
+ zeroM-mul (m : Q.Q) : Id Q.Q (mulM zeroM m) zeroM =
+  Q.induction @l (\ x -> Id Q.Q (mulM zeroM x) zeroM) (\ x -> Q.set (mulM zeroM x) zeroM)
+   (\ a -> trans (mul-beta z a) (ap Q.inc (zero-mul a))) m ;
+ mul-zeroM (m : Q.Q) : Id Q.Q (mulM m zeroM) zeroM = trans (mulM-comm m zeroM) (zeroM-mul m) ;
+
+ ---------------------------------------------------------------------
+ -- the order of M: divisibility
+
+ Le (m n : Q.Q) : U l = (a b : R) -> Id Q.Q (Q.inc a) m -> Id Q.Q (Q.inc b) n -> MDiv a b ;
+ le-prop (m n : Q.Q) : Pr.isProp (Le m n) =
+  FE.isProp-Pi R (\ a -> (b : R) -> Id Q.Q (Q.inc a) m -> Id Q.Q (Q.inc b) n -> MDiv a b) (\ a ->
+   FE.isProp-Pi R (\ b -> Id Q.Q (Q.inc a) m -> Id Q.Q (Q.inc b) n -> MDiv a b) (\ b ->
+    FE.isProp-Pi (Id Q.Q (Q.inc a) m) (\ e1 -> Id Q.Q (Q.inc b) n -> MDiv a b) (\ e1 ->
+     FE.isProp-Pi (Id Q.Q (Q.inc b) n) (\ e2 -> MDiv a b) (\ e2 -> mere-prop (Div a b))))) ;
+ -- [a] <= [b] iff a | b
+ le-inc (a b : R) (h : Div a b) : Le (Q.inc a) (Q.inc b) = \ a' b' e1 e2 ->
+  mere (Div a' b') (div-trans a' a b' (untrunc a' a (Q.effective a' a e1).1)
+                     (div-trans a b b' h (untrunc b b' (Q.effective b' b e2).2))) ;
+ inc-le (a b : R) (h : Le (Q.inc a) (Q.inc b)) : Div a b = untrunc a b (h a b (refl (Q.inc a)) (refl (Q.inc b))) ;
+ le-eq-left (m m' n : Q.Q) (e : Id Q.Q m m') (h : Le m n) : Le m' n = subst (\ x -> Le x n) e h ;
+ le-eq-right (m n n' : Q.Q) (e : Id Q.Q n n') (h : Le m n) : Le m n' = subst (Le m) e h ;
+
+ le-refl (m : Q.Q) : Le m m =
+  Q.induction @l (\ x -> Le x x) (\ x -> le-prop x x) (\ a -> le-inc a a (div-refl a)) m ;
+ le-trans (m n k : Q.Q) : Le m n -> Le n k -> Le m k =
+  ind3 (\ x y w -> Le x y -> Le y w -> Le x w)
+   (\ x y w -> FE.isProp-Pi (Le x y) (\ h -> Le y w -> Le x w) (\ h -> FE.isProp-Pi (Le y w) (\ h' -> Le x w) (\ h' -> le-prop x w)))
+   (\ a b c h k -> le-inc a c (div-trans a b c (inc-le a b h) (inc-le b c k))) m n k ;
+ antisym (m n : Q.Q) : Le m n -> Le n m -> Id Q.Q m n =
+  ind2 (\ x y -> Le x y -> Le y x -> Id Q.Q x y)
+   (\ x y -> FE.isProp-Pi (Le x y) (\ h -> Le y x -> Id Q.Q x y) (\ h -> FE.isProp-Pi (Le y x) (\ h' -> Id Q.Q x y) (\ h' -> Q.set x y)))
+   (\ a b h k -> Q.relates a b (mere (Div a b) (inc-le a b h), mere (Div b a) (inc-le b a k))) m n ;
+ le-top (m : Q.Q) : Le m zeroM =
+  Q.induction @l (\ x -> Le x zeroM) (\ x -> le-prop x zeroM) (\ a -> le-inc a z (div-zero a)) m ;
+ one-le (m : Q.Q) : Le oneM m =
+  Q.induction @l (\ x -> Le oneM x) (\ x -> le-prop oneM x) (\ a -> le-inc o a (div-one a)) m ;
+ le-factor (m k : Q.Q) : Le m (mulM m k) =
+  ind2 (\ x y -> Le x (mulM x y)) (\ x y -> le-prop x (mulM x y))
+   (\ a c -> le-eq-right (Q.inc a) (Q.inc (mul a c)) (mulM (Q.inc a) (Q.inc c)) (sym (mul-beta a c))
+              (le-inc a (mul a c) (div-factor a c))) m k ;
+ le-factor-left (m k : Q.Q) : Le m (mulM k m) = le-eq-right m (mulM m k) (mulM k m) (mulM-comm m k) (le-factor m k) ;
+ -- m <= n gives k m <= k n
+ le-mul (k m n : Q.Q) : Le m n -> Le (mulM k m) (mulM k n) =
+  ind3 (\ x y w -> Le y w -> Le (mulM x y) (mulM x w))
+   (\ x y w -> FE.isProp-Pi (Le y w) (\ h -> Le (mulM x y) (mulM x w)) (\ h -> le-prop (mulM x y) (mulM x w)))
+   (\ c a b h -> le-eq-left (Q.inc (mul c a)) (mulM (Q.inc c) (Q.inc a)) (mulM (Q.inc c) (Q.inc b)) (sym (mul-beta c a))
+      (le-eq-right (Q.inc (mul c a)) (Q.inc (mul c b)) (mulM (Q.inc c) (Q.inc b)) (sym (mul-beta c b))
+        (le-inc (mul c a) (mul c b) (div-scale a b c (inc-le a b h))))) k m n ;
+ -- cancellation: u /= 0 and u t <= u m give t <= m
+ cancel-le (u t m : Q.Q) : Not (Id Q.Q u zeroM) -> Le (mulM u t) (mulM u m) -> Le t m =
+  ind3 (\ x y w -> Not (Id Q.Q x zeroM) -> Le (mulM x y) (mulM x w) -> Le y w)
+   (\ x y w -> FE.isProp-Pi (Not (Id Q.Q x zeroM)) (\ nx -> Le (mulM x y) (mulM x w) -> Le y w)
+                (\ nx -> FE.isProp-Pi (Le (mulM x y) (mulM x w)) (\ h -> Le y w) (\ h -> le-prop y w)))
+   (\ c a b nc h -> le-inc a b (D.div-cancel c a b (\ e -> nc (ap Q.inc e))
+      (inc-le (mul c a) (mul c b)
+        (le-eq-left (mulM (Q.inc c) (Q.inc a)) (Q.inc (mul c a)) (Q.inc (mul c b)) (mul-beta c a)
+          (le-eq-right (mulM (Q.inc c) (Q.inc a)) (mulM (Q.inc c) (Q.inc b)) (Q.inc (mul c b)) (mul-beta c b) h))))) u t m ;
+ -- u <= g gives merely t with g = u t
+ Factor (u g : Q.Q) : U l = (t : Q.Q) * Id Q.Q g (mulM u t) ;
+ le-factor-inv (u g : Q.Q) : Le u g -> Mere (Factor u g) =
+  ind2 (\ x y -> Le x y -> Mere (Factor x y))
+   (\ x y -> FE.isProp-Pi (Le x y) (\ h -> Mere (Factor x y)) (\ h -> mere-prop (Factor x y)))
+   (\ a b h -> mere (Factor (Q.inc a) (Q.inc b))
+      (Q.inc (inc-le a b h).1, trans (ap Q.inc (inc-le a b h).2) (sym (mul-beta a (inc-le a b h).1)))) u g ;
+
+ ---------------------------------------------------------------------
+ -- the meet of M, by unique choice from the mere gcds
+
+ IsMeet (g m n : Q.Q) : U l = Le g m * (Le g n * ((e : Q.Q) -> Le e m -> Le e n -> Le e g)) ;
+ ismeet-prop (g m n : Q.Q) : Pr.isProp (IsMeet g m n) =
+  Pr.isProp-Sigma (Le g m) (\ u -> Le g n * ((e : Q.Q) -> Le e m -> Le e n -> Le e g)) (le-prop g m) (\ u ->
+   Pr.isProp-Sigma (Le g n) (\ v -> (e : Q.Q) -> Le e m -> Le e n -> Le e g) (le-prop g n) (\ v ->
+    FE.isProp-Pi Q.Q (\ e -> Le e m -> Le e n -> Le e g) (\ e ->
+     FE.isProp-Pi (Le e m) (\ h -> Le e n -> Le e g) (\ h ->
+      FE.isProp-Pi (Le e n) (\ k -> Le e g) (\ k -> le-prop e g))))) ;
+ Meet (m n : Q.Q) : U l = (g : Q.Q) * IsMeet g m n ;
+ meet-prop (m n : Q.Q) : Pr.isProp (Meet m n) = \ u v ->
+  sub-eq Q.Q (\ g -> IsMeet g m n) (\ g -> ismeet-prop g m n) u v
+   (antisym u.1 v.1 (v.2.2.2 u.1 u.2.1 u.2.2.1) (u.2.2.2 v.1 v.2.1 v.2.2.1)) ;
+ -- a gcd d of a, b gives the meet [d] of [a], [b]
+ meet-univ-at (a b : R) (d : GcdOf a b) (e : Q.Q) : Le e (Q.inc a) -> Le e (Q.inc b) -> Le e (Q.inc d.1) =
+  Q.induction @l (\ x -> Le x (Q.inc a) -> Le x (Q.inc b) -> Le x (Q.inc d.1))
+   (\ x -> FE.isProp-Pi (Le x (Q.inc a)) (\ h -> Le x (Q.inc b) -> Le x (Q.inc d.1))
+             (\ h -> FE.isProp-Pi (Le x (Q.inc b)) (\ k -> Le x (Q.inc d.1)) (\ k -> le-prop x (Q.inc d.1))))
+   (\ c h k -> le-inc c d.1 (d.2.2.2 c (inc-le c a h) (inc-le c b k))) e ;
+ meet-at (a b : R) (d : GcdOf a b) : Meet (Q.inc a) (Q.inc b) =
+  (Q.inc d.1, (le-inc d.1 a d.2.1, (le-inc d.1 b d.2.2.1, meet-univ-at a b d))) ;
+ -- unique choice: the meet is a proposition and merely exists
+ meet-exists (m n : Q.Q) : Meet m n =
+  ind2 Meet meet-prop
+   (\ a b -> mere-elim (GcdOf a b) (Meet (Q.inc a) (Q.inc b)) (meet-prop (Q.inc a) (Q.inc b)) (meet-at a b) (G.gcd a b)) m n ;
+ meet (m n : Q.Q) : Q.Q = (meet-exists m n).1 ;
+ meet-left (m n : Q.Q) : Le (meet m n) m = (meet-exists m n).2.1 ;
+ meet-right (m n : Q.Q) : Le (meet m n) n = (meet-exists m n).2.2.1 ;
+ meet-univ (m n e : Q.Q) (h : Le e m) (k : Le e n) : Le e (meet m n) = (meet-exists m n).2.2.2 e h k ;
+
+ ---------------------------------------------------------------------
+ -- (D) distributivity
+
+ module Distrib (u m n e : Q.Q) (h1 : Le e (mulM u m)) (h2 : Le e (mulM u n)) {
+  g : Q.Q = meet (mulM u m) (mulM u n) ;
+  eg : Le e g = meet-univ (mulM u m) (mulM u n) e h1 h2 ;
+  ug : Le u g = meet-univ (mulM u m) (mulM u n) u (le-factor u m) (le-factor u n) ;
+  -- u = 0: u (m /\ n) = 0 is the top
+  at-zero (eu : Id Q.Q u zeroM) : Le e (mulM u (meet m n)) =
+   le-eq-right e zeroM (mulM u (meet m n))
+    (sym (trans (ap (\ x -> mulM x (meet m n)) eu) (zeroM-mul (meet m n)))) (le-top e) ;
+  -- u /= 0: g = u t, and cancelling u gives t <= m /\ n
+  module Nonzero (nu : Not (Id Q.Q u zeroM)) (f : Factor u g) {
+   t : Q.Q = f.1 ;
+   tm : Le t m = cancel-le u t m nu (le-eq-left g (mulM u t) (mulM u m) f.2 (meet-left (mulM u m) (mulM u n))) ;
+   tn : Le t n = cancel-le u t n nu (le-eq-left g (mulM u t) (mulM u n) f.2 (meet-right (mulM u m) (mulM u n))) ;
+   gu : Le g (mulM u (meet m n)) =
+    le-eq-left (mulM u t) g (mulM u (meet m n)) (sym f.2) (le-mul u t (meet m n) (meet-univ m n t tm tn)) ;
+   result : Le e (mulM u (meet m n)) = le-trans e g (mulM u (meet m n)) eg gu ;
+  } ;
+  at-nonzero (nu : Not (Id Q.Q u zeroM)) : Le e (mulM u (meet m n)) =
+   mere-elim (Factor u g) (Le e (mulM u (meet m n))) (le-prop e (mulM u (meet m n)))
+    (\ f -> Nonzero[nu,f].result) (le-factor-inv u g ug) ;
+  result : Le e (mulM u (meet m n)) =
+   zero-cases u (Le e (mulM u (meet m n))) (le-prop e (mulM u (meet m n))) at-zero at-nonzero ;
+ } ;
+ lemma-M (u m n e : Q.Q) (h1 : Le e (mulM u m)) (h2 : Le e (mulM u n)) : Le e (mulM u (meet m n)) =
+  Distrib[u,m,n,e,h1,h2].result ;
+ distrib (u m n : Q.Q) : Id Q.Q (mulM u (meet m n)) (meet (mulM u m) (mulM u n)) =
+  antisym (mulM u (meet m n)) (meet (mulM u m) (mulM u n))
+   (meet-univ (mulM u m) (mulM u n) (mulM u (meet m n))
+     (le-mul u (meet m n) m (meet-left m n)) (le-mul u (meet m n) n (meet-right m n)))
+   (lemma-M u m n (meet (mulM u m) (mulM u n)) (meet-left (mulM u m) (mulM u n)) (meet-right (mulM u m) (mulM u n))) ;
+
+ -- (E) Euclid: c /\ a <= 1 and c <= a b give c <= b
+ euclid (c a b : Q.Q) (h : Le (meet c a) oneM) (k : Le c (mulM a b)) : Le c b =
+  le-trans c (mulM b (meet c a)) b
+   (lemma-M b c a c (le-factor-left c b) (le-eq-right c (mulM a b) (mulM b a) (mulM-comm a b) k))
+   (le-eq-right (mulM b (meet c a)) (mulM b oneM) b (mulM-one b) (le-mul b (meet c a) oneM h)) ;
+} ;

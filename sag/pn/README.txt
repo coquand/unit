@@ -82,7 +82,7 @@ AutPGL.Over[R,setR,n0,sag,cls].corollary-5-6 : isEquiv PGL Aut aut-of
   GL: linear automorphisms of R^{n+1}; PGL: GL modulo unit scalars; Aut:
   maps P^n -> P^n with an inverse; aut-of: the action, which respects
   composition (act-compose).  The proof avoids the paper's Corollary 5.5:
-  Lift        a map P^n -> P^t lifts to F with F(u x) = u^d F(x), using
+  WeightLift  a map P^n -> P^t lifts to F with F(u x) = u^d F(x), using
               Theorem 7.3 and the frames of O(d) (no tensor powers).
   Weights     by Lemma 1.6: negative weight forces F = 0; a function that
               is a unit off 0 is a unit at 0, so it has no weight >= 1.

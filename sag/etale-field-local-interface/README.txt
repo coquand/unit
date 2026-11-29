@@ -139,3 +139,33 @@ Bot = Empty with q-prime = inl o prime is the old theorem (FlatLocal,
 FlatTheoremLocal, TheoremLocalZMT and the regressions do this).  For the
 hit-or-split cover Bot is a split: with decidable membership,
 q (a c) gives q a, q c, or the split (a, c).
+
+Interface change (2 November 2026, night): weak decisions before the loop
+---------------------------------------------------------------------
+FiniteIntroduction.Over now takes, in the same positions,
+  dec         : (a : A.R) -> || m a + unit a ||                  (mere)
+  q-prime-out : (a c : E.R) -> (q a -> Bot) -> (q c -> Bot) -> q (a c) -> Bot
+  q-proper    : q 1 -> Bot
+  q-dec       : (a : E.R) -> || q a + (q a -> Bot) ||            (mere)
+Where each is used:
+  q-prime-out  prime-out, power-out, e-out, y-out, g-out; p-out through
+               DeterminantLemma..Congruence.PrimeOut (eliminator form);
+  q-dec        once: choose x0 F0 : || Generator || (x or x - 1 outside
+               q); FieldCase[x0,F0].generator; Main[gen] takes a Generator;
+  dec          once before the loop: Residual.relation = IdempotentModM
+               .Mere[dec].relation (Lemma 1 mod m B for s), a mere choice
+               folded into Main.Choice0 = (c : Coords0) * RelationS c;
+               Step0 uses RS.IM.FromRelation[c0.2].Ide.
+The loop part is Chosen.Cl[exact-dec,q-prime,cl]: the exact decision
+(Section1, and hG via Residual[..g..].Exact[exact-dec].Lm) and the full
+primality q (a c) -> (q a + q c) + Bot (q-J: J contained in q, used by
+Given.Qprime-out) are parameters of Cl only.
+Relative[Bot] converts exact forms: elim (full form -> eliminator),
+mere-decision; FiniteIntroduction.mere for dec.  FiniteFlatLocal and
+SelectedFlatLocal (exact regime, statements unchanged) convert, choose
+the generator by their exact decision (In.choose-case) and call
+Cl[dec,q-prime,cl].  sag/etale-local-monic/MonicFiniteLocal takes the weak
+forms itself (one more mere choice: Data.Gen[gen]).
+Inventory: etale-field-local-interface.opens covers all 570 named
+declarations, each "nothing else opened".  private-variants.diff is the
+31 October record and predates the Bot changes.

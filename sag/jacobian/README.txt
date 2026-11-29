@@ -86,6 +86,10 @@ CodedSubring.Vanish (Sequence.Kill walked under truncation) gives u = 0 in
 B', hence in B. RegularAt.Over is Curve with the curve identity obtained
 from the relation in A[X][Y].
 
+The full Theorem 1.1 of doc/jacobian-regularity.tex (both regularities,
+both orders, and divisibility, for every A) is
+sag/etale-flat/JacobianRegularity.seg, which uses these files.
+
 Everything after the stabilization hypothesis is proved: the finite Taylor
 lift, application to a polynomial identity, the quotient by G, localization
 at J, and clearing denominators to obtain the certificate in A[X][Y].

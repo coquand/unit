@@ -239,6 +239,11 @@ The proofs are written first as informal arguments (`NOTE-1-2.txt`,
   auxiliary theorem of 1939/1943, Markov's rule, and a remark relating
   Novikov's operators to the operation (A) and to bar induction; as
   checked in `novikov/`.
+
+Research discussions and continuation plans are indexed in
+[`MEMORY.md`](MEMORY.md), including the Arcata discussion and the handoff
+for an internal proof that étale algebras are locally monic standard étale.
+
 - [`unit1.pdf`](doc/unit1.pdf): Unit, its uniform treatment of definitions
   and what checking the developments below opens.
 - [`scott-domains-revised.pdf`](https://github.com/coquand/domain-semantics/blob/main/UNIT/scott-domains-revised.pdf):

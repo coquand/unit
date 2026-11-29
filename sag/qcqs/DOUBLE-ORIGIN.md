@@ -235,8 +235,10 @@ restrictions (`Overlap.Generated`), i.e. `O(u) ⊗ O(v) → O(u ∧ v)` is
 surjective. Classically this is equivalent to the diagonal being a closed
 immersion.
 
-`DoubledLineNotSeparated.not-separated` checks that over a nonzero ring the
-doubled line is not separated, already at the two charts `e₀`, `e₁`: both
+`DoubledLineNotSeparated.separated-one-zero` checks that if the doubled
+line over `k` is separated, then `1 = 0` in `k`, and
+`DoubledLineNotSeparated.not-separated` that over a nonzero ring it is not
+separated. Generation already fails at the two charts `e₀`, `e₁`: both
 restrictions `k[X] → k[X, X⁻¹]` send `X` to `X`, so the first component of
 every finite sum of products is the restriction of a global section of
 `Spec(k[X])`. If `1/X` were such a sum, then `f_X(p) = 1/X` for a
