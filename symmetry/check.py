@@ -10,7 +10,8 @@ from posixpath import normpath
 ROOT = Path(__file__).resolve().parent
 # By default the Unit repository that contains this directory.
 UNIT = Path(os.environ.get("UNIT_ROOT", ROOT.parent))
-REV = "0b2e95a8dda49de0e7e50ed012c64c6e0a26862d"
+# the library of the commit this directory belongs to (UNIT_REV to choose another)
+REV = os.environ.get("UNIT_REV", "HEAD")
 
 def git(*args):
     return subprocess.check_output(["git", "-C", UNIT, *args])

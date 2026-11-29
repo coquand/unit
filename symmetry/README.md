@@ -10,9 +10,9 @@ From this directory run
 python3 check.py --universe-tests
 ```
 
-The script reads the library from the Git objects of the enclosing repository at revision `0b2e95a8dda49de0e7e50ed012c64c6e0a26862d` (on the branch `core-abstraction`; the library on `main` has since changed), so the clone must contain that revision. It stages the necessary imports in a fresh temporary directory for each entry point. By default it uses the executable reported by `cabal list-bin exe:seg` in the repository root. With the checker of `main` the three entry points (11714, 2215 and 1270 declarations, including the imported libraries) check in about 4 s, 0.5 s and 0.2 s on an Apple M4 Pro. Set `UNIT_ROOT` to use another clone containing the revision, and `UNIT_CHECKER` to select an executable. Each of the three checks must report zero failures. Declaration counts include the imported libraries.
+The script reads the library (`core/` and `sag/`) from the Git objects of the enclosing repository at `HEAD`, the commit this directory belongs to; set `UNIT_REV` to check against another revision. It stages the necessary imports in a fresh temporary directory for each entry point. By default it uses the executable reported by `cabal list-bin exe:seg` in the repository root. With the checker of `main` the three entry points (11714, 2215 and 1270 declarations, including the imported libraries) check in about 4 s, 0.5 s and 0.2 s on an Apple M4 Pro. Set `UNIT_ROOT` to use another clone, and `UNIT_CHECKER` to select an executable. Each of the three checks must report zero failures. Declaration counts include the imported libraries.
 
-The type theory and library come from [coquand/unit at the pinned revision](https://github.com/coquand/unit/tree/0b2e95a8dda49de0e7e50ed012c64c6e0a26862d). The reference development is the [book's Rocq formalisation](https://github.com/UniMath/SymmetryBook/tree/cdc1dc873dda4ddc0373ca8696be7a299a1ca4cf/Formalization). Only Unit sources enter the check. The book writes composition in function order. In Unit `trans p q` traverses `p` first. The book points a map by an equality from the target point to its image. Unit's `PtMap` uses the inverse equality.
+The type theory and library are those of this repository. The reference development is the [book's Rocq formalisation](https://github.com/UniMath/SymmetryBook/tree/cdc1dc873dda4ddc0373ca8696be7a299a1ca4cf/Formalization). Only Unit sources enter the check. The book writes composition in function order. In Unit `trans p q` traverses `p` first. The book points a map by an equality from the target point to its image. Unit's `PtMap` uses the inverse equality.
 
 ## Checking time compared with Rocq
 
@@ -61,7 +61,7 @@ The levels below are variables in the checked declarations. A join is written âˆ
 
 The command above checks the chapter proofs and the [universe tests](tests/UniverseBounds.seg). The tests require acceptance of nine well-sized declarations and rejection of nine variants that drop a successor, omit a join or instantiate a constrained theorem at unrelated levels. The [category tests](tests/CategoryBounds.seg) also require three accepted bounds and three rejections for the presheaf universe and small Rezk completion. Omitting the command-line flag checks only the proofs.
 
-The checker at the pinned revision distinguishes a family `P : A -> U v` from a family declared at the join. Passing `\ x -> P x` lets each value use cumulativity. Another example occurs with the standard rotation in the proof of the cyclic mapping theorem. Its `isEquiv` record is constructed at the level of the finite type, so its inverse law uses `Prelude[u].sec-ret` at that level. The result can then be used at the join.
+The checker distinguishes a family `P : A -> U v` from a family declared at the join. Passing `\ x -> P x` lets each value use cumulativity. Another example occurs with the standard rotation in the proof of the cyclic mapping theorem. Its `isEquiv` record is constructed at the level of the finite type, so its inverse law uses `Prelude[u].sec-ret` at that level. The result can then be used at the join.
 
 ## A constructive qualification in Exercise 8.4.3
 
