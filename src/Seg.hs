@@ -1273,8 +1273,6 @@ rb full s k v0 = case (if full then whnf s v0 else v0) of
     VLvl l    -> latoms l == [(x, 0)]
     VConst c [] -> c == x
     _         -> False
-  rbTel _ [] _ = []
-  rbTel j ((l, a) : tel) r = (l, rb full s j (eval r a)) : rbTel (j+1) tel (EVar r l (VGen j))
 
 
 -- an application as its head and arguments
@@ -3411,13 +3409,6 @@ quoteWith sc v0 = case v0 of
           VSplit{} -> [] : branchIdx (unf (app v (VCon c (map (lookupDyn r) ys)))) rest
           _ -> []
         _ -> []
-  -- the names of the original text mean here what they meant there
-  freeHere ns r = and [ sameName n r | n <- ns ]
-  sameName n r = case (lookupAnyE r n, lookupAnyE (scEnv sc) n) of
-    (Just (Left v), Just (Left w)) -> conv (scCC sc) v w
-    (Just (Right m), Just (Right m')) -> modId m == modId m' && convs (scCC sc) (modDyn m) (modDyn m')
-    (Nothing, Nothing) -> True
-    _ -> False
 
 -- a hole written as an argument of an instance
 isHoleArg :: Arg -> Bool
