@@ -44,8 +44,8 @@ Let `record R (ps : P) { x1 : A1 ; … ; xn : An }` with definitions `d` between
 - **Equality of elements.** `new` is the one constructor: two `new R[…]` are equal exactly when their parameters and fields are convertible, wherever they are written.
 - **Projection.** For `t : R[ps]`, `t.xi : Ai` with the earlier fields set to `t.x1 …`. β: `(new R[ps, v]).xi = vi`. On a neutral `t`, `t.xi` is stuck.
 - **Derived members.** `t.d` is represented as the definition `d` of `R` applied to the element `t`: `R.d[ps] t`. It is a definition like any other: it follows the lock strategy, and its accesses are compared by rules 1 and 2. Unless locked, it unfolds to `d`'s body with each field `xi` set to `t.xi`, whether `t` is built by `new` or neutral. So for `d = value`, an unlocked `p.d` unfolds to `p.value` for any `p`. On `new R[ps, v]` the projections then compute to `v`.
-- **Elimination.** `split { R x1 … xn -> b }` on `t : R[ps]`. It binds the fields only; the parameters are those of the type. With motive `C : R[ps] -> U l'`, the branch is checked as `b : C (new R[ps, x1, …, xn])`. β: on `new R[ps, v]` it gives `b` with `x := v`. On a neutral it is stuck.
-- **No η.** `t` and `new R[ps, t.x1, …, t.xn]` are not convertible. They are equal in `Id`, by the eliminator (`pty-eta`).
+- **Elimination.** `split { R x1 … xn -> b }` on `t : R[ps]`. It binds the fields only; the parameters are those of the type. With motive `C : R[ps] -> U l'`, the branch is checked as `b : C (new R[ps, x1, …, xn])`. β: on `new R[ps, v]` it gives `b` with `x := v`. On any other `t` it gives `b` with `x := t.x` (η, below).
+- **η.** `t = new R[ps, t.x1, …, t.xn]` by conversion (§15).
 - **`sig` and `struct`.** `sig { fields }` is a record without head parameters declared at its occurrence; `struct { … }` is `new` of it.
 
 ## 4. Partially fixed record types `R[ps][x := e]`
@@ -210,3 +210,21 @@ This is a sketch of semantic soundness, not a syntactic preservation proof. It a
 **Elimination.** The branch of `split { R x1 … xn -> b }` at `R[ps][F]` binds a fixed field to its value, and is checked at `new R[ps, …, e_x, …]`. On an element `new R[ps, v]` of `R[ps][F]`, `v_x = e_x`, so β gives a term of the expected type.
 
 **Writing back.** The value `e_x` is written in the current scope by the read-back, which only produces a term meaning the same value there. When it cannot, the projection is kept: sound, only less informative.
+
+## 15. η for records (29 November)
+
+Records, and `sig`/`struct`, have definitional η: `t = new R[ps, t.x1, …, t.xn]`. It replaces propositional η (`pty-eta` and the like, §10), which still checks.
+
+**Rules.**
+
+- **Conversion.** `new R[ps, v] = w`, with `w` not built by `new`, when `vi = w.xi` for every field. The rule is untyped, as for Σ: the two sides have the same type, so the parameters need no comparison. `struct` is treated in the same way. Two variables of a record with no fields are equal.
+- **Elimination.** The filling pass decides what a split with one branch and no recursive results is on (`SplitOn`: `OnUnknown` until then, `OnData` or `OnRecord fields`). A split on a record computes on every element, binding each pattern variable to the projection of its field. It is compared with another function by application to a fresh variable when the two splits are not the same occurrence. A split on a data type with one constructor is still stuck on a neutral.
+- **Hidden arguments.** A `new` pattern matches a value not built by `new` field by field, through its projections, as a pair pattern does through `.1` and `.2`.
+
+Locks are respected: η projects a locked definition and never unfolds it. In particular, a locked derived member gives `b.get = (new Box[N, b.value]).get`, since the two elements are convertible (`lockedEta` in `recordrules.seg`, formerly a `#fails`).
+
+**Not covered.** η at a fixed field: for `c : R[x := e]`, `c.x` is written as `e` where it is checked (§4), but the value `c.x` is not `e`, so `new R[e, c.y] = c` fails. A neutral other than a variable, of a record with no fields, is not equal to `new R` by the untyped rule. There is no such record in the library.
+
+**Tests.** `examples/recordeta.seg`: η at a variable, under λ, through a split on a variable, a nested split, two different splits on a record, `sig`/`struct`, a record with no fields, and a one-constructor data type with no η (`#fails`). The `etaDef` blocks of `basic.seg`, `segtypes.seg` and `recordrules.seg` and `lockedEta` are now accepted declarations.
+
+**Measured** (against `main` 7990ea9d, same machine): `core` 281 files, 0 failed, 50.7 s (53.3 s before); `symmetry` 4.30, 0.48, 0.23 s (4.12, 0.47, 0.23 s before); the 112 `sag` developments that check in under 8 s each, all with the same result as before, 309 s in total (327 s before, run ten at a time); `sag/qcqs`, `sag/hcat` and `sag/chatelet` file by file through the server, 0 failed, same times.

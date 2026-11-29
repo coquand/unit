@@ -135,11 +135,13 @@ data Exp
                                              -- names its lambdas bind, their types),
                                              -- labels: fields and target indices
   | Con Name [Exp]
-  | Split Id Int [(Name, ([Name], [RecR], Exp))]  -- f_B (its occurrence), the number
+  | Split Id Int [(Name, ([Name], [RecR], Exp))] SplitOn
+                                             -- f_B (its occurrence), the number
                                              -- of indices it absorbs (-1: not yet
                                              -- known, the filling pass decides),
                                              -- branches: the pattern variables,
-                                             -- the recursive results
+                                             -- the recursive results; and what
+                                             -- it is on (below)
   | Sig Name Exp Exp
   | Pair Exp Exp
   | Fst Exp
@@ -264,7 +266,7 @@ unfilledHoles e = case e of
   Let us b -> Let (map unit us) (go b)
   Sum i ix cs -> Sum i [ (x, go a) | (x, a) <- ix ] [ (c, [ (x, go a) | (x, a) <- tel ], map go es) | (c, tel, es) <- cs ]
   Con c as -> Con c (map go as)
-  Split i k bs -> Split i k [ (c, (xs, [ RecR j n (map go es) y | RecR j n es y <- rs ], go b)) | (c, (xs, rs, b)) <- bs ]
+  Split i k bs fs -> Split i k [ (c, (xs, [ RecR j n (map go es) y | RecR j n es y <- rs ], go b)) | (c, (xs, rs, b)) <- bs ] fs
   Sig x a b -> Sig x (go a) (go b); Pair a b -> Pair (go a) (go b); Fst a -> Fst (go a); Snd a -> Snd (go a)
   Rec t -> Rec [ (l, go a) | (l, a) <- t ]; Struct fs -> Struct [ (l, go a) | (l, a) <- fs ]
   Proj a l -> Proj (go a) l; ProjU a l -> ProjU (go a) l
@@ -298,7 +300,7 @@ renameVars ren e = case e of
   Let us b -> Let (map unit us) (go b)
   Sum i ix cs -> Sum i [ (x, go a) | (x, a) <- ix ] [ (c, [ (x, go a) | (x, a) <- tel ], map go es) | (c, tel, es) <- cs ]
   Con c as -> Con c (map go as)
-  Split i k bs -> Split i k [ (c, (xs, [ RecR j n (map go es) y | RecR j n es y <- rs ], go b)) | (c, (xs, rs, b)) <- bs ]
+  Split i k bs fs -> Split i k [ (c, (xs, [ RecR j n (map go es) y | RecR j n es y <- rs ], go b)) | (c, (xs, rs, b)) <- bs ] fs
   Sig x a b -> Sig x (go a) (go b); Pair a b -> Pair (go a) (go b); Fst a -> Fst (go a); Snd a -> Snd (go a)
   Rec t -> Rec [ (l, go a) | (l, a) <- t ]; Struct fs -> Struct [ (l, go a) | (l, a) <- fs ]
   Proj a l -> Proj (go a) l; ProjU a l -> ProjU (go a) l
@@ -332,6 +334,13 @@ data Env
                                            -- table (for quoting), built once
 
 data Ent = EVal Val | EMod Mod
+
+-- What a split is on.  A split with one branch and no recursive results
+-- may be on a record; the filling pass decides (OnUnknown is filled, like
+-- an unknown number of indices).  A split on a record computes on every
+-- element, by its projections (eta: t = new R[ps, t.x1, .., t.xn]).
+data SplitOn = OnUnknown | OnData | OnRecord [Name]
+  deriving (Eq, Show)
 
 -- a segment: its units, the environment where it is declared, its
 -- identity (id and the values of what it depends on), and, once all its
@@ -375,9 +384,10 @@ data Val
   | VCon Name [Val]
   | VSum Id [Val] Tel [(Name, Tel, [Exp])] Env     -- the indices of the
                                             -- instance: the index names in Env
-  | VSplit Id [Val] Int [Val] [(Name, ([Name], [RecR], Exp))] Env
+  | VSplit Id [Val] Int [Val] [(Name, ([Name], [RecR], Exp))] Env SplitOn
                                             -- the number k of indices it absorbs
-                                            -- and those absorbed so far
+                                            -- and those absorbed so far;
+                                            -- and what it is on
   | VSig SName Val Clos                     -- SName: the internal name
                                             -- of its occurrence, if any
   | VPair Val Val
@@ -424,7 +434,7 @@ eval r e = case e of
   Let us b     -> eval (mkGroup r us) b
   Sum t ix cs -> VSum t (dynVals r) ix cs r
   Con c as     -> VCon c (map (eval r) as)
-  Split t k bs -> VSplit t (dynVals r) k [] bs r
+  Split t k bs fs -> VSplit t (dynVals r) k [] bs r fs
   Sig x a b    -> VSig Nothing (eval r a) (Clos x b r)
   Pair a b     -> VPair (eval r a) (eval r b)
   Fst a        -> vfst (eval r a)
@@ -472,14 +482,17 @@ lcapp (LClos x b r) l = eval (ELvl r x l) b
 app :: Val -> Val -> Val
 app (VLam f) v = capp f v
 -- a split on an indexed family first absorbs the k indices (INDEXED.md 5)
-app (VSplit t d k is bs r) v | length is < k = VSplit t d k (is ++ [v]) bs r
-app f@(VSplit t _ k is bs r) v = case v of
+app (VSplit t d k is bs r fs) v | length is < k = VSplit t d k (is ++ [v]) bs r fs
+app f@(VSplit t _ k is bs r fs) v = case v of
   VCon c vs -> case lookup c bs of
     Just (xs, rs, b) -> eval (recBind t c f (bindIdx t is (bindAll r xs vs)) xs vs rs) b
     Nothing | k < 0 -> VApp f v         -- not annotated (its definition failed)
             | otherwise -> error ("split: no branch for " ++ c)
   -- a record: the branch applied to its fields (beta for the eliminator)
   _ | Just vs <- recordFields v, [(_, (xs, _, b))] <- bs -> eval (bindAll r xs vs) b
+  -- any other element of a record: the branch applied to its projections
+  -- (eta: the element is  new R[ps, v.x1, .., v.xn] )
+  _ | OnRecord ls <- fs, [(_, (xs, _, b))] <- bs -> eval (bindAll r xs (map (vproj v) ls)) b
   _ -> VApp f v
 app u v = VApp u v
 
@@ -507,7 +520,7 @@ recVal t c f r0 xs vs (RecR j n es _)
 -- a split with no index absorbed
 splitBase :: Val -> Val
 splitBase v = case v of
-  VSplit t d k _ bs r -> VSplit t d k [] bs r
+  VSplit t d k _ bs r fs -> VSplit t d k [] bs r fs
   _ -> v
 
 -- in a branch of a split on an indexed family, the indices it absorbed
@@ -540,6 +553,13 @@ lapp w l                = VLApp w l
 vidj :: Val -> Val -> Val -> Val -> Val -> Val -> Val
 vidj _ _ _ d _ (VRefl _) = d
 vidj a x c d y p         = VIdJ a x c d y p
+
+-- the fields of a record type (a record or a named sig), in order
+recordFieldsOf :: Val -> SplitOn
+recordFieldsOf t = case t of
+  VSegT md _ | SRecord _ <- modKind md -> OnRecord (recordFieldNames md)
+  VRec (Just _) tel _ -> OnRecord (map fst tel)
+  _ -> OnUnknown
 
 -- the fields of a constructed record (not its head parameters, which its
 -- type gives), or the fields of a struct
@@ -901,7 +921,7 @@ unfold1 s v0 = whnfFolded (go v0)
 -- scrutinee
 saturated :: Val -> Bool
 saturated v = case v of
-  VSplit _ _ k is _ _ -> length is >= k
+  VSplit _ _ k is _ _ _ -> length is >= k
   _ -> True
 
 -- weak head normal form: head steps until no definition blocks (whnfP
@@ -962,6 +982,8 @@ whnfC c u v = case v of
   VApp f a -> case whnfC c u f of
     -- a split still absorbing indices: the argument is not inspected
     f'@(VSplit{}) | not (saturated f') -> whnfC c u (app f' a)
+    -- a split on a record computes on every element (eta)
+    f'@(VSplit _ _ _ _ _ _ (OnRecord _)) -> whnfC c u (app f' a)
     f'@(VSplit{}) -> case whnfC c u a of
       a'@(VCon _ _) -> whnfC c u (app f' a')
       a' | Just _ <- recordFields a' -> whnfC c u (app f' a')
@@ -1078,7 +1100,7 @@ eqVal u v = case (u, v) of
   (VRec (Just (i, d)) _ _, VRec (Just (j, e)) _ _) -> i == j && eqVals d e
   (VCon c as, VCon d bs)           -> c == d && eqVals as bs
   (VSum t d _ _ _, VSum t' d' _ _ _) -> t == t' && eqVals d d'
-  (VSplit t d _ is _ _, VSplit t' d' _ is' _ _) -> t == t' && eqVals d d' && eqVals is is'
+  (VSplit t d _ is _ _ _, VSplit t' d' _ is' _ _ _) -> t == t' && eqVals d d' && eqVals is is'
   (VPair a b, VPair a' b')         -> eqVal a a' && eqVal b b'
   (VFst a, VFst b)                 -> eqVal a b
   (VSnd a, VSnd b)                 -> eqVal a b
@@ -1140,7 +1162,8 @@ conv' c u1 u2 = case (u1, u2) of
   (VLvl l, VLvl m)             -> eqLvl th l m
   (VGen i, VGen j)             -> i == j
   (VConst i d1, VConst j d2)   -> i == j && convs c d1 d2
-  (VVar x _ _, VVar y _ _)     -> x == y
+  -- two variables of a record with no fields (eta: both are  new R[ps] )
+  (VVar x md _, VVar y _ _)    -> x == y || null (recordFieldNames md)
   (VLam _, _)                  -> etaEq
   (_, VLam _)                  -> etaEq
   (VLLam _, _)                 -> letaEq
@@ -1149,14 +1172,20 @@ conv' c u1 u2 = case (u1, u2) of
   (VPair a b, w)               -> conv c a (vfst w) && conv c b (vsnd w)
   (w, VPair a b)               -> conv c (vfst w) a && conv c (vsnd w) b
   -- two elements built by new: the same record, convertible parameters
-  -- and fields (new is the constructor; no eta)
+  -- and fields (new is the constructor)
   (VInst m1 r1, VInst m2 r2)   -> modId m1 == modId m2 && convs c (modDyn m1) (modDyn m2)
                                   && and [ conv c (lookupDyn r1 x) (lookupDyn r2 x) | x <- paramNames (modUnits m1) ]
+  -- eta for records, untyped as for Sigma: new R[ps, v] = w  iff
+  -- v_i = w.x_i for every field (the parameters are those of the common type)
+  (VInst m r, w)               -> and [ conv c (lookupDyn r x) (vproj w x) | x <- recordFieldNames m ]
+  (w, VInst m r)               -> and [ conv c (vproj w x) (lookupDyn r x) | x <- recordFieldNames m ]
   (VSegT m1 f1, VSegT m2 f2)   -> modId m1 == modId m2 && convs c (modDyn m1) (modDyn m2)
                                   && map fst f1 == map fst f2
                                   && convs c (map snd f1) (map snd f2)
   (VStruct fs, VStruct gs)     -> map fst fs == map fst gs
                                   && and (zipWith (conv c) (map snd fs) (map snd gs))
+  (VStruct fs, w)              -> and [ conv c v (vproj w l) | (l, v) <- fs ]
+  (w, VStruct fs)              -> and [ conv c (vproj w l) v | (l, v) <- fs ]
   (VPi a f, VPi b g)           -> conv c a b && conv c' (capp f x) (capp g x)
   -- by name: the same occurrence and the same values of its dependencies
   -- records are nominal: the same occurrence with equal dynamic parts
@@ -1179,7 +1208,10 @@ conv' c u1 u2 = case (u1, u2) of
   (VSum t1 d1 _ _ _, VSum t2 d2 _ _ _) -> t1 == t2 && convs c d1 d2
   -- Splits are compared only by their code identity and arguments.
   -- Neither their branches nor their motives are compared.
-  (VSplit t1 d1 _ i1 _ _, VSplit t2 d2 _ i2 _ _) -> t1 == t2 && convs c d1 d2 && convs c i1 i2
+  (VSplit t1 d1 _ i1 _ _ _, VSplit t2 d2 _ i2 _ _ _) | t1 == t2 && convs c d1 d2 && convs c i1 i2 -> True
+  -- a split on a record computes on every element: compared as a function
+  (VSplit _ _ _ _ _ _ (OnRecord _), _) -> etaEq
+  (_, VSplit _ _ _ _ _ _ (OnRecord _)) -> etaEq
   (VApp a b, VApp a' b')       -> conv c a a' && conv c b b'
   (VFst a, VFst b)             -> conv c a b
   (VSnd a, VSnd b)             -> conv c a b
@@ -1247,7 +1279,7 @@ rb full s k v0 = case (if full then whnf s v0 else v0) of
   VPi a f       -> Pi (nm k) (go a) (rb full s (k+1) (capp f (VGen k)))
   VCon c vs     -> Con c (map go vs)
   VSum t _ _ _ _ -> Var (shortId t)
-  VSplit t _ _ is _ _ -> foldl App (Var (shortId t)) (map go is)
+  VSplit t _ _ is _ _ _ -> foldl App (Var (shortId t)) (map go is)
   VSig _ a f    -> Sig (nm k) (go a) (rb full s (k+1) (capp f (VGen k)))
   VPair a b     -> Pair (go a) (go b)
   VFst a        -> Fst (go a)
@@ -1341,7 +1373,7 @@ prettyAt lim = pr 0 lim
   go _ _ (U l)       = "U " ++ plv True l
   go _ _ (Var x)     = shortName x
   go _ _ (Sum t _ _) = shortId t
-  go _ _ (Split t _ _) = shortId t
+  go _ _ (Split t _ _ _) = shortId t
   go d n (App a b)   = paren (d > 10) (pr 10 n a ++ " " ++ pr 11 (n-1) b)
   go d n (LApp a l)  = paren (d > 10) (pr 10 n a ++ " @" ++ plv True l)
   go d n (Lam x b)   = paren (d > 0) ("\\ " ++ binderName x ++ " -> " ++ pr 0 (n-1) b)
@@ -1449,7 +1481,8 @@ extVar cx x t = (cx { cxK = k + 1, cxEnv = EVar (cxEnv cx) x v, cxTys = (x, t) :
  where k = cxK cx
        v = etaV t (VGen k)
 
--- A fresh variable of record type is itself (no eta for records), with
+-- A fresh variable of record type is itself (eta is a rule of conversion,
+-- the variable is not expanded), with
 -- its record and the parameters its type gives, which its derived members
 -- need.  A fixed field is not a value here: c.x is written as the fixed
 -- value where it is checked (RECORDS.md §4).  Finding whether the type is
@@ -1590,7 +1623,7 @@ checkW cx e t0 = case (e, t) of
     Nothing  -> failWith ("constructor " ++ c ++ " is not in " ++ showV cx t)
     Just (tel, es) -> do checkArgs cx as tel r
                          checkConIndices cx c as tel es ix r t0
-  (Split si k bs, VPi dom f) -> let d = force cx dom in case splitIndices cx k (map fst bs) t d of
+  (Split si k bs _, VPi dom f) -> let d = force cx dom in case splitIndices cx k (map fst bs) t d of
    Left msg -> failWith msg
    Right n | n > 0 -> if k /= n then failWith ("split: not annotated with its " ++ show n ++ " indices (internal)")
                       else checkSplitI cx si n bs t
@@ -2419,7 +2452,7 @@ hasHole e = case e of
   Con _ as     -> any hasHole as
   -- a split whose recursive results are not yet annotated is filled too,
   -- and one whose number of indices is not known (INDEXED.md)
-  Split _ k bs -> k < 0 || any (\(_, (_, rs, b)) -> any (\(RecR j _ _ _) -> j < 0) rs || hasHole b) bs
+  Split _ k bs on -> k < 0 || on == OnUnknown || any (\(_, (_, rs, b)) -> any (\(RecR j _ _ _) -> j < 0) rs || hasHole b) bs
   Sig _ a b    -> hasHole a || hasHole b
   Pair a b     -> hasHole a || hasHole b
   Fst a        -> hasHole a
@@ -2479,16 +2512,16 @@ fillC cx e t0
       (Con c as, VSum _ _ _ cs r) -> case conOf c cs of
         Just (tel, _) -> fmap (Con c) (fillArgs as tel r)
         Nothing  -> Right e
-      (Split i k bs, VPi dom f) -> let d = force cx dom in case splitIndices cx k (map fst bs) t d of
+      (Split i k bs on, VPi dom f) -> let d = force cx dom in case splitIndices cx k (map fst bs) t d of
        Left msg -> failWith msg
        Right n | n > 0 -> fillSplitI i n bs
-       Right _ | k /= 0 -> let e0 = Split i 0 bs in if hasHole e0 then fillC cx e0 t0 else Right e0
+       Right _ | k /= 0 -> let e0 = Split i 0 bs on in if hasHole e0 then fillC cx e0 t0 else Right e0
        Right _ -> case d of
-        VSum st _ [] cs r -> fmap (Split i 0) (mapM (fillBranch st [ (c, tel) | (c, tel, _) <- cs ] r f) bs)
-        VSum{} -> Right (Split i 0 bs)
+        VSum st _ [] cs r -> fmap (\bs' -> Split i 0 bs' OnData) (mapM (fillBranch st [ (c, tel) | (c, tel, _) <- cs ] r f) bs)
+        VSum{} -> Right (Split i 0 bs OnData)
         _ -> case bs of
           [(c, (xs, rs, b))] | Just (cx', el) <- recordBranch cx d xs ->
-            fmap (\b' -> Split i 0 [(c, (xs, rs, b'))]) (fillC cx' b (capp f el))
+            fmap (\b' -> Split i 0 [(c, (xs, rs, b'))] (recordFieldsOf d)) (fillC cx' b (capp f el))
           _ -> Right e
       (Refl a, VId ta _ _) -> fmap Refl (fillC cx a ta)
       (Let us b, _) -> do (us', cx') <- fillLocal cx us
@@ -2542,7 +2575,7 @@ fillC cx e t0
   -- recursive fields and their indices, as terms of the branch
   fillSplitI si k bs = case peelGens cx k t of
     (cxI, _, rest) -> case force cxI rest of
-      VPi dom _ | VSum st _ _ cs r <- force cxI dom -> fmap (Split si k) (mapM (fillBranchI cxI si k st cs r) bs)
+      VPi dom _ | VSum st _ _ cs r <- force cxI dom -> fmap (\bs' -> Split si k bs' OnData) (mapM (fillBranchI cxI si k st cs r) bs)
       _ -> failWith "split: not on an indexed family (internal)"
   fillBranchI cxI si k st cs r (c, (xs, rs, body)) = case conOf c cs of
     Nothing -> Right (c, (xs, rs, body))
@@ -2988,6 +3021,10 @@ match cx p0 t0 sols0 = go (cxK cx) p0 t0 sols0
     (VInst m r, VInst n r') | modId m == modId n ->
       goList k [ lookupDyn r x | x <- paramNames (modUnits m) ]
                [ lookupDyn r' x | x <- paramNames (modUnits n) ] (goList k (modDyn m) (modDyn n) sols)
+    -- a new pattern against a value not built by new: its projections
+    -- (eta for records, as for Sigma above; nothing is unfolded)
+    (VInst m r, _) | notInst t ->
+      goList k [ lookupDyn r x | x <- recordFieldNames m ] [ vproj t x | x <- recordFieldNames m ] sols
     (VSum i d _ _ _, VSum j d' _ _ _) | i == j -> goList k d d' sols
     -- different heads: the two sides are computed to weak head normal
     -- form WITHOUT unfolding any definition (the folded view: solutions are
@@ -3001,6 +3038,9 @@ match cx p0 t0 sols0 = go (cxK cx) p0 t0 sols0
       | otherwise -> sols
   notPair v = case whnfFolded v of
     VPair{} -> False
+    _       -> True
+  notInst v = case whnfFolded v of
+    VInst{} -> False
     _       -> True
   primHead v = case v of
     VId{} -> True
@@ -3181,7 +3221,7 @@ freeNamesE e0 = go [] e0
                     in concat [ go bs' a ++ go bs' t | UDef _ _ a t <- us ] ++ go bs' b
     Sum _ ix cs -> tel bs ix ++ concat [ tel bs t ++ concatMap (go (map fst t ++ bs)) es | (_, t, es) <- cs ]
     Con _ as     -> concatMap (go bs) as
-    Split _ _ br -> concat [ go (xs ++ recNames rs ++ bs) b | (_, (xs, rs, b)) <- br ]
+    Split _ _ br _ -> concat [ go (xs ++ recNames rs ++ bs) b | (_, (xs, rs, b)) <- br ]
     Pair a b     -> go bs a ++ go bs b
     Fst a        -> go bs a
     Snd a        -> go bs a
@@ -3248,7 +3288,7 @@ quoteBlame cx v0 = go (scopeOf cx) v0
 -- the read-back must refuse it.
 quoteTest :: Cx -> Id -> [String]
 quoteTest cx i = case whnf Set.empty (lookupVal (cxEnv cx) i) of
-  f@(VSplit t _ ki _ bs rho) -> concat [ one f t ki rho c xs rs b | (c, (xs, rs@(_ : _), b)) <- bs ]
+  f@(VSplit t _ ki _ bs rho _) -> concat [ one f t ki rho c xs rs b | (c, (xs, rs@(_ : _), b)) <- bs ]
   _ -> ["not a split"]
  where
   k0 = cxK cx
@@ -3343,8 +3383,8 @@ quoteWith sc v0 = case v0 of
   -- (mTT10 section 5: R(B rho) = f_B (R rho)); never a redex
   VSum t _ _ _ r -> byPath t r
   -- a split on an indexed family: applied to the indices it absorbed
-  VSplit t _ _ is _ r -> do h <- byPath t r
-                            foldl App h <$> mapM q is
+  VSplit t _ _ is _ r _ -> do h <- byPath t r
+                              foldl App h <$> mapM q is
   _ -> Nothing
  where
   q = quoteWith sc
@@ -3440,7 +3480,7 @@ quoteWith sc v0 = case v0 of
       ["v", x] -> walk (unf (app v (lookupDyn r x))) rest
       ["l", x] -> walk (unf (lapp v (lookupLvl r x))) rest
       ("c" : c : ys) -> case v of
-        VSplit st _ k _ bs rho | Just (_, rs, _) <- lookup c bs ->
+        VSplit st _ k _ bs rho _ | Just (_, rs, _) <- lookup c bs ->
           let vs = map (lookupDyn r) ys
               is = [ lookupDyn r (recIdx st i) | i <- [1 .. k] ]
               v' = foldl app (splitBase v) is
@@ -3457,7 +3497,7 @@ quoteWith sc v0 = case v0 of
         ["v", x] -> [] : branchIdx (unf (app v (lookupDyn r x))) rest
         ["l", x] -> [] : branchIdx (unf (lapp v (lookupLvl r x))) rest
         ("c" : c : ys) -> case v of
-          VSplit st _ k _ _ _ | k > 0 ->
+          VSplit st _ k _ _ _ _ | k > 0 ->
             let is = [ lookupDyn r (recIdx st i) | i <- [1 .. k] ]
                 v' = foldl app (splitBase v) is
             in is : branchIdx (unf (app v' (VCon c (map (lookupDyn r) ys)))) rest

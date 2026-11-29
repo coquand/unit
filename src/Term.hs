@@ -23,7 +23,7 @@ subExps e = case e of
   Let us b -> concat [ [a, t] | UDef _ _ a t <- us ] ++ [b]
   Sum _ ix cs -> map snd ix ++ [ a | (_, tel, es) <- cs, a <- map snd tel ++ es ]
   Con _ as -> as
-  Split _ _ bs -> [ b | (_, (_, _, b)) <- bs ]
+  Split _ _ bs _ -> [ b | (_, (_, _, b)) <- bs ]
   Sig _ a b -> [a, b]; Pair a b -> [a, b]; Fst a -> [a]; Snd a -> [a]
   Rec t -> map snd t; Struct fs -> map snd fs; Proj a _ -> [a]; ProjU a _ -> [a]
   Id a x y -> [a, x, y]; Refl a -> [a]; IdJ a x c d y p -> [a, x, c, d, y, p]

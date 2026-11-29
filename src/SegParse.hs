@@ -960,7 +960,12 @@ resE0 rs r = case spine r [] of
           k = case rsIxLabels rs of
                 Just ixl | null ls || any (`elem` ixl) ls -> -1
                 _ -> 0
-      Right (Split (rsPath rs ++ "split#" ++ show o) k bs')
+          -- one branch and no recursive results: maybe on a record (the
+          -- filling pass decides)
+          on = case bs of
+                 [(_, _, [], _)] -> OnUnknown
+                 _ -> OnData
+      Right (Split (rsPath rs ++ "split#" ++ show o) k bs' on)
     -- Construction binds fields in order, but projection looks up a
     -- label. Repeated labels would give those operations different types.
     RRec fs -> do dupCheck (map fst fs)
@@ -1099,7 +1104,7 @@ resDef' rs local u = case u of
   idOf x o = rsPath rs ++ x ++ (if local then "#" ++ show o else "")
   -- a split that is the body of a definition is named after it
   nameSplit i e = case e of
-    Split _ k bs -> Split i k bs
+    Split _ k bs fs -> Split i k bs fs
     Let us b      -> Let us (nameSplit i b)
     _             -> e
 
@@ -1523,8 +1528,8 @@ numE pre n e = case e of
                                                           in (m'', (c, tel', es'))) n0 cs
                  in (n', Sum t ix' cs')
   Con c as     -> let (n', as') = numL n as in (n', Con c as')
-  Split t k bs -> let (n', bs') = mapL (\m (c, (xs, rs, b)) -> let (m', b') = numE pre m b in (m', (c, (xs, rs, b')))) n bs
-                   in (n', Split t k bs')
+  Split t k bs fs -> let (n', bs') = mapL (\m (c, (xs, rs, b)) -> let (m', b') = numE pre m b in (m', (c, (xs, rs, b')))) n bs
+                   in (n', Split t k bs' fs)
   Pair a b     -> two Pair a b
   Fst a        -> one Fst a
   Snd a        -> one Snd a
@@ -1600,7 +1605,7 @@ pathE :: Id -> [[String]] -> Exp -> Exp
 pathE i p e = case e of
   Lam x b       -> Lam x (pathE i (p ++ [["v", x]]) b)
   LLam x b      -> LLam x (pathE i (p ++ [["l", x]]) b)
-  Split _ k bs -> Split (pathId i p) k [ (c, (xs, rs, pathE i (p ++ [("c" : c : xs)]) b)) | (c, (xs, rs, b)) <- bs ]
+  Split _ k bs fs -> Split (pathId i p) k [ (c, (xs, rs, pathE i (p ++ [("c" : c : xs)]) b)) | (c, (xs, rs, b)) <- bs ] fs
   Sum _ ix cs -> Sum (pathId i p) ix cs
   Let us b      -> Let (pathUnits us) (pathE i p b)
   _             -> e
@@ -1651,13 +1656,13 @@ splitReport = concatMap unit
   canon i e = case e of
     Lam _ b        -> canon i b
     LLam _ b       -> canon i b
-    Split _ _ bs -> concat [ canon i b | (_, (_, _, b)) <- bs ]
+    Split _ _ bs _ -> concat [ canon i b | (_, (_, _, b)) <- bs ]
     Sum _ ix cs  -> concat [ other i t | (_, t) <- ix ]
                     ++ concat [ other i t | (_, tel, es) <- cs, t <- map snd tel ++ es ]
     Let us b       -> concatMap local us ++ canon i b
     _              -> other i e
   other i e = case e of
-    Split _ _ _  -> [shortI i]
+    Split _ _ _ _ -> [shortI i]
     Sum _ _ _    -> [shortI i]
     Let us b       -> concatMap local us ++ other i b
     _              -> concatMap (other i) (subExps e)
@@ -1700,7 +1705,7 @@ shadowReport = units "" S.empty
     Sig x a b    -> expr w sc a ++ binds w sc [x] (\sc' -> expr w sc' b)
     LPi x a      -> binds w sc [x] (\sc' -> expr w (S.insert ('%' : x) sc') a)
     LLam x a     -> binds w sc [x] (\sc' -> expr w (S.insert ('%' : x) sc') a)
-    Split _ _ bs -> concat [ binds w sc (xs ++ recNames rs) (\sc' -> expr w sc' b) | (_, (xs, rs, b)) <- bs ]
+    Split _ _ bs _ -> concat [ binds w sc (xs ++ recNames rs) (\sc' -> expr w sc' b) | (_, (xs, rs, b)) <- bs ]
     Sum _ _ cs -> concat [ tel w sc t ++ concat [ expr w (foldr S.insert sc (map fst t)) e | e <- es ] | (_, t, es) <- cs ]
     Let us b     -> concat [ expr w sc a ++ expr w sc t | UDef _ _ a t <- us ] ++ expr w sc b
     Acc m _      -> mexp w sc m
@@ -1777,12 +1782,12 @@ binderE pre e0 = snd (go M.empty 0 e0)
                                           (k'', es') = mapL (go ren') k' es
                                       in (k'', (c, tel', es'))) n0 cs in (n1, Sum t ix' cs')
     Con c as     -> let (n1, as') = mapL (go ren) n as in (n1, Con c as')
-    Split t sk bs -> let (n1, bs') = mapL (\k (c, (xs, rs, b)) ->
+    Split t sk bs fs -> let (n1, bs') = mapL (\k (c, (xs, rs, b)) ->
                                       let (xs', ren', k1) = foldl (\(acc, r, kk) x -> let (x', r', kk') = bind r kk x in (acc ++ [x'], r', kk')) ([], ren, k) xs
                                           (ys', ren'', k1') = foldl (\(acc, r, kk) x -> let (x', r', kk') = bind r kk x in (acc ++ [x'], r', kk')) ([], ren', k1) (recNames rs)
                                           (k2, b') = go ren'' k1' b
                                       in (k2, (c, (xs', [ RecR j m es y | (RecR j m es _, y) <- zip rs ys' ], b')))) n bs
-                    in (n1, Split t sk bs')
+                    in (n1, Split t sk bs' fs)
     Pair a b     -> two Pair a b
     Fst a        -> one Fst a
     Snd a        -> one Snd a
@@ -1915,7 +1920,7 @@ surveyRecords rus = do
     New m -> ("new", m) : through m
     Acc m _ -> modUses m
     Let vs b -> concatMap unitUses vs ++ expUses b
-    Split _ _ bs -> concat [ expUses b | (_, (_, _, b)) <- bs ]
+    Split _ _ bs _ -> concat [ expUses b | (_, (_, _, b)) <- bs ]
     Sum _ ix cs -> concat [ expUses a | (_, a) <- ix ] ++ concat [ expUses a | (_, t, es) <- cs, a <- map snd t ++ es ]
     Lam _ b -> expUses b
     Pi _ a b -> expUses a ++ expUses b
