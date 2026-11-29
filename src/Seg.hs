@@ -2437,6 +2437,18 @@ fillC cx e t0
           [(c, (xs, rs, b))] | Just (cx', el) <- recordBranch cx d xs ->
             fmap (\b' -> Split i 0 [(c, (xs, rs, b'))] (recordFieldsOf d)) (fillC cx' b (capp f el))
           _ -> Right e
+      -- new R[_, .., args] against R[ps]: a hole among the head parameters
+      -- is the parameter of the expected type (same-head matching)
+      (New (MApp n as), VSegT md fs)
+        | SRecord hs <- modKind md, any isHoleArg (take (length hs) as)
+        , Right md0 <- checkModHead cx n, modId md0 == modId md -> do
+            hd <- mapM (\(h, a) -> if not (isHoleArg a) then Right a else
+                          case lookup h fs >>= quote cx of
+                            Just q  -> Right (ATm q)
+                            Nothing -> failWith ("new " ++ showM n ++ ": the parameter " ++ h
+                                                 ++ " of the expected type cannot be written here; give it"))
+                        (zip hs as)
+            fillC cx (New (MApp n (hd ++ drop (length hs) as))) t0
       (Refl a, VId ta _ _) -> fmap Refl (fillC cx a ta)
       (Let us b, _) -> do (us', cx') <- fillLocal cx us
                           fmap (Let us') (fillC cx' b t)
@@ -3406,3 +3418,7 @@ quoteWith sc v0 = case v0 of
     (Just (Right m), Just (Right m')) -> modId m == modId m' && convs (scCC sc) (modDyn m) (modDyn m')
     (Nothing, Nothing) -> True
     _ -> False
+
+-- a hole written as an argument of an instance
+isHoleArg :: Arg -> Bool
+isHoleArg a = case a of { ATm Hole -> True; _ -> False }
