@@ -79,7 +79,11 @@ Owen Milner formulated the Sính invariant in homotopy type theory.
 
 ## Documents (`doc/`)
 
-- [`unit.pdf`](doc/unit.pdf): Unit, its uniform treatment of definitions
+Research discussions and continuation plans are indexed in
+[`MEMORY.md`](MEMORY.md), including the Arcata discussion and the handoff
+for an internal proof that étale algebras are locally monic standard étale.
+
+- [`unit1.pdf`](doc/unit1.pdf): Unit, its uniform treatment of definitions
   and what checking the developments below opens.
 - [`gcddomain.pdf`](doc/gcddomain.pdf): a reading example. Gauss's lemma
   and "if A is a gcd domain, then so is A[X]", written as an informal proof

@@ -95,7 +95,11 @@ faces. This is diagram-map data, not an extra ambient axiom. Both the
 direct boundary and the structural positive-degree boundary are natural
 under this hypothesis. BoundaryLoopComparison identifies the structural
 boundary with the loop of the direct boundary. Constructing the cube
-from maps of pushout diagrams of types remains open.
+from maps of pushout diagrams of types is partly complete:
+TypePushoutMaps constructs the apex map, face homotopies and cube in
+types from the source pushout universal property. Carrying that cube
+through copowers remains an unproved coherence lemma; no obstruction
+has been established.
 
 New files
 ---------
@@ -126,26 +130,29 @@ StableGroupMaps    postcomposition and degree-zero homology maps are additive
 PointedBoundaryNaturality  pullback boundary naturality with actual pointings
 PostSquare         pointed postcomposition squares from categorical squares
 MayerVietorisNaturality  direct boundary naturality for representable cubes
+TypePushoutMaps      coherent maps of pushouts of types from maps of spans
 BoundaryLoopComparison  structural boundary equals the looped direct boundary
 BoundaryNaturality structural boundary naturality for representable cubes
 MayerVietorisZeroGroups  additive boundary/inclusion/difference and exactness
 
 All other .seg files are relative links, not copies.
 
-Validation (2026-11-01)
+Validation (2026-11-02)
 -----------------------
-changed and all pass: 114 modules, 0 failures.
-Fresh --opened: 2876 declarations, 0 failures, 3.13 s.
-Every module is under 1 s. Original hcat: changed reports nothing
-changed; all passes, 169 modules, 0 failures. Hash comparison confirms
-all 169 original .seg files are unchanged. Both servers stopped.
+changed and all pass: 123 modules, 0 failures.
+Fresh --opened: 3299 declarations, 0 failures, 4.10 s.
+TypePushoutMaps has 46 declarations, each reporting 0.00 s; --opens
+confirms that its proofs open only the declared definitions.
+Every module is under 1 s. Original hcat: all passes, 169 modules,
+0 failures. Hash comparison confirms all 245 original .seg files in
+hcat and em are unchanged. Both servers stopped.
 Mathematical note: ../../doc/hcat-segal-refactor.tex and its PDF.
 Homology continuation: ../../doc/hcat-segal-homology.tex and its PDF.
 
 Next mathematical steps
 -----------------------
-Continue homology: construct the representable cube from maps of type
-pushouts. Independently, construct the
+Continue homology: carry TypePushoutMaps.Map.cube through copowers to
+the representable cube required by boundary naturality. Independently, construct the
 finite semi-Segal inputs in an intended model or from an ambient coherent
 Cat presentation. Model construction is not a prerequisite for these
 synthetic proofs. This root does not discharge hpent for the old

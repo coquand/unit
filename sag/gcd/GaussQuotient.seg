@@ -1,0 +1,303 @@
+-- GaussQuotient.seg: Gauss's lemma c(fg) = c(f) c(g) as an EQUATION in
+-- M = A/~, for a domain where gcds merely exist (doc/gauss-content.tex,
+-- Section 1; MereGcd.seg for M, its order, meets, (D) and (E)).
+--
+--  * The content of a list is cl(nil) = 0, cl(a :: p) = [a] /\ cl(p).  It
+--    is the meet of the coefficients: below each [p_i], and above every d
+--    below all of them (IsCont).  An element with this property is unique
+--    (antisymmetry), so on A[X] the content is defined by UNIQUE CHOICE:
+--    the type of contents of x is a proposition, inhabited on the lists.
+--  * cl(c p) = [c] cl(p), by (D) along the list.
+--  * (C) cl(pq) <= cl(p) cl(q), by induction on the sum of the lengths.
+--    Primitive p = a + X p1, q = b + X q1 (cl = 1), c = cl(pq): put
+--    t = c /\ [a]; t is below the coefficients of p1 q, so by induction
+--    t <= cl(p1) cl(q) = cl(p1), and t <= [a] /\ cl(p1) = cl(p) = 1.
+--    Likewise c /\ [b] <= 1; c <= [ab] = [a][b], so Euclid gives c <= [b],
+--    hence c <= c /\ [b] <= 1.  General p, q: if cl p or cl q is 0 the
+--    right side is the top 0; otherwise, with representatives c0, d0,
+--    p = c0 p*, q = d0 q* with p*, q* primitive of the same lengths, and
+--    cl(pq) = [c0 d0] cl(p* q*) <= [c0][d0] = cl(p) cl(q).
+--  * cl(p) cl(q) <= cl(pq): a product of common divisors divides every
+--    coefficient of the product.
+-- The ring facts on coefficient lists (Tail, multiply-common, divL) are those
+-- of Gauss.Direct and PolyBase, which are stated over a gcd function.
+level l ; open Ring[l] ;
+module Pr = Prelude[l] ;
+module FE = Axioms[l].FunExtLemmas[fe @l] ;
+module MT = MereGcd[l] ;
+
+module Over (A : CRing) (G : MT.MereGcdDomain[A]) {
+ open A ; open RL[A] ; open GcdDomain[l].Divisibility[A] ;
+ module MG = MT.Over[A,G] ; open MG ;
+ module PL = Poly[l].PolyR[A] ;
+ module ML = Mul[l].MulR[A] ;
+ module RW = RawLaws[l].Laws[A] ; module RM = RawMultiplication[l].Laws[A] ;
+ module B = PolynomialRing[l].Extension[A,G.set] ;
+ module CP = CharPoly[l].Over[A,G.set] ;
+
+ ---------------------------------------------------------------------
+ -- ring facts on coefficient lists
+
+ Common (d : R) (p : PL.P) : U l = (i : Nat) -> Div d (PL.coef p i) ;
+ div-sub (d a b : R) (ha : Div d a) (hb : Div d b) : Div d (add a (neg b)) =
+   div-add d a (neg b) ha (div-neg d b hb) ;
+ sub-add (x y : R) : Id R (add (add x y) (neg x)) y =
+   trans (ap (\ t -> add t (neg x)) (addC x y)) (add-neg-cancel y x) ;
+ -- a common divisor of (a + X p) q and of a divides every coefficient of p q
+ module Tail (a : R) (p q : PL.P) (d : R) (ha : Div d a)
+   (h : Common d (ML.pmul (cons a p) q)) (i : Nat) {
+   x : R = mul a (PL.coef q (suc i)) ;
+   y : R = PL.coef (ML.pmul p q) i ;
+   eq : Id R (PL.coef (ML.pmul (cons a p) q) (suc i)) (add x y) =
+     trans (RM.mul-cons-left a p q (suc i))
+       (trans (ML.coef-addP (ML.scal a q) (cons z (ML.pmul p q)) (suc i))
+         (ap (\ t -> add t y) (ML.coef-scal a q (suc i)))) ;
+   dx : Div d x = div-mul d a (PL.coef q (suc i)) ha ;
+   dxy : Div d (add x y) = div-eq-right d _ _ eq (h (suc i)) ;
+   result : Div d y = div-eq-right d _ y (sub-add x y) (div-sub d (add x y) x dxy dx) ;
+ } ;
+ -- products of common divisors divide the coefficients of the product
+ multiply-common-shift (c d : R) (p q : PL.P) (h : Common (mul c d) (ML.pmul p q)) : Common (mul c d) (cons z (ML.pmul p q)) = split {
+   zero -> div-zero (mul c d) ; suc i -> h i } ;
+ multiply-common (c d : R) (p : PL.P) (hp : Common c p) : (q : PL.P) -> Common d q -> Common (mul c d) (ML.pmul p q) = split {
+   nil -> \ hq i -> div-zero (mul c d) ;
+   cons b q | r -> \ hq i ->
+     div-eq-right (mul c d) _ _ (sym (ML.coef-addP (ML.scal b p) (cons z (ML.pmul p q)) i))
+       (div-add (mul c d) (PL.coef (ML.scal b p) i) (PL.coef (cons z (ML.pmul p q)) i)
+         (div-eq-right (mul c d) (mul (PL.coef p i) b) (PL.coef (ML.scal b p) i)
+           (trans (mulC (PL.coef p i) b) (sym (ML.coef-scal b p i)))
+           (div-mul2 c (PL.coef p i) d b (hp i) (hq zero)))
+         (multiply-common-shift c d p q (r (\ k -> hq (suc k))) i)) } ;
+ -- division of a list by a common divisor of its coefficients
+ divL (a : R) : (q : PL.P) -> Common a q -> PL.P = split {
+  nil -> \ w -> nil ;
+  cons c q | r -> \ w -> cons (w zero).1 (r (\ i -> w (suc i))) } ;
+ divL-coef (a : R) : (q : PL.P) (w : Common a q) (i : Nat) ->
+  Id R (PL.coef q i) (mul a (PL.coef (divL a q w) i)) = split {
+  nil -> \ w i -> sym (mul-zero a) ;
+  cons c q | r -> \ w -> split {
+   zero -> (w zero).2 ;
+   suc i -> r (\ j -> w (suc j)) i } } ;
+ div-len (c : R) : (p : PL.P) (w : Common c p) -> Id Nat (PL.plen (divL c p w)) (PL.plen p) = split {
+   nil -> \ w -> refl zero ; cons a p | r -> \ w -> ap (\ n -> suc n) (r (\ i -> w (suc i))) } ;
+ coef-mul-include (p q : PL.P) (k : Nat) : Id R (CP.coef (B.mulQ (B.include p) (B.include q)) k) (PL.coef (ML.pmul p q) k) =
+  trans (ap (\ w -> CP.coef w k) (B.Multiply.beta p q)) (CP.coef-include (ML.pmul p q) k) ;
+
+ ---------------------------------------------------------------------
+ -- the content: the meet of the coefficients, an element of M
+
+ IsCont (m : Q.Q) (e : Nat -> R) : U l =
+  ((i : Nat) -> Le m (Q.inc (e i))) * ((d : Q.Q) -> ((i : Nat) -> Le d (Q.inc (e i))) -> Le d m) ;
+ iscont-prop (m : Q.Q) (e : Nat -> R) : Pr.isProp (IsCont m e) =
+  Pr.isProp-Sigma ((i : Nat) -> Le m (Q.inc (e i))) (\ u -> (d : Q.Q) -> ((i : Nat) -> Le d (Q.inc (e i))) -> Le d m)
+   (FE.isProp-Pi Nat (\ i -> Le m (Q.inc (e i))) (\ i -> le-prop m (Q.inc (e i))))
+   (\ u -> FE.isProp-Pi Q.Q (\ d -> ((i : Nat) -> Le d (Q.inc (e i))) -> Le d m)
+     (\ d -> FE.isProp-Pi ((i : Nat) -> Le d (Q.inc (e i))) (\ h -> Le d m) (\ h -> le-prop d m))) ;
+ ContentOf (e : Nat -> R) : U l = (m : Q.Q) * IsCont m e ;
+ content-prop (e : Nat -> R) : Pr.isProp (ContentOf e) = \ u v ->
+  sub-eq Q.Q (\ m -> IsCont m e) (\ m -> iscont-prop m e) u v (antisym u.1 v.1 (v.2.2 u.1 u.2.1) (u.2.2 v.1 v.2.1)) ;
+ cont-unique (m m' : Q.Q) (e : Nat -> R) (h : IsCont m e) (h' : IsCont m' e) : Id Q.Q m m' =
+  ap (\ u -> u.1) (content-prop e (m,h) (m',h')) ;
+ iscont-ext (m : Q.Q) (e e' : Nat -> R) (h : (i : Nat) -> Id R (e i) (e' i)) (c : IsCont m e) : IsCont m e' =
+  (\ i -> le-eq-right m (Q.inc (e i)) (Q.inc (e' i)) (ap Q.inc (h i)) (c.1 i),
+   \ d k -> c.2 d (\ i -> le-eq-right d (Q.inc (e' i)) (Q.inc (e i)) (ap Q.inc (sym (h i))) (k i))) ;
+
+ -- on lists
+ cl : PL.P -> Q.Q = split { nil -> zeroM ; cons a p | r -> meet (Q.inc a) r } ;
+ -- by definition, cl(a :: p) = [a] /\ cl(p)
+ cl-cons (a : R) (p : PL.P) : Id Q.Q (cl (cons a p)) (meet (Q.inc a) (cl p)) = refl (meet (Q.inc a) (cl p)) ;
+ cl-below (a : R) (p : PL.P) (r : IsCont (cl p) (PL.coef p)) : (i : Nat) -> Le (meet (Q.inc a) (cl p)) (Q.inc (PL.coef (cons a p) i)) = split {
+  zero -> meet-left (Q.inc a) (cl p) ;
+  suc i -> le-trans (meet (Q.inc a) (cl p)) (cl p) (Q.inc (PL.coef p i)) (meet-right (Q.inc a) (cl p)) (r.1 i) } ;
+ cl-is : (p : PL.P) -> IsCont (cl p) (PL.coef p) = split {
+  nil -> (\ i -> le-refl zeroM, \ d h -> le-top d) ;
+  cons a p | r -> (\ i -> le-eq-left (meet (Q.inc a) (cl p)) (cl (cons a p)) (Q.inc (PL.coef (cons a p) i)) (sym (cl-cons a p)) (cl-below a p r i),
+                   \ d h -> le-eq-right d (meet (Q.inc a) (cl p)) (cl (cons a p)) (sym (cl-cons a p))
+                             (meet-univ (Q.inc a) (cl p) d (h zero) (r.2 d (\ i -> h (suc i))))) } ;
+ cl-ext (p q : PL.P) (h : PL.peq p q) : Id Q.Q (cl p) (cl q) =
+  cont-unique (cl p) (cl q) (PL.coef q) (iscont-ext (cl p) (PL.coef p) (PL.coef q) h (cl-is p)) (cl-is q) ;
+
+ -- d <= u [p_i] for all i gives d <= u cl(p), by (D)
+ content-M (u d : Q.Q) : (p : PL.P) -> ((i : Nat) -> Le d (mulM u (Q.inc (PL.coef p i)))) -> Le d (mulM u (cl p)) = split {
+  nil -> \ h -> le-eq-right d zeroM (mulM u zeroM) (sym (mul-zeroM u)) (le-top d) ;
+  cons a p | r -> \ h -> le-eq-right d (mulM u (meet (Q.inc a) (cl p))) (mulM u (cl (cons a p))) (ap (mulM u) (sym (cl-cons a p)))
+                          (lemma-M u (Q.inc a) (cl p) d (h zero) (r (\ i -> h (suc i)))) } ;
+ scal-coef (c : R) (p : PL.P) (i : Nat) : Id Q.Q (Q.inc (PL.coef (ML.scal c p) i)) (mulM (Q.inc c) (Q.inc (PL.coef p i))) =
+  trans (ap Q.inc (ML.coef-scal c p i)) (sym (mul-beta c (PL.coef p i))) ;
+ scal-is (c : R) (p : PL.P) : IsCont (mulM (Q.inc c) (cl p)) (PL.coef (ML.scal c p)) =
+  (\ i -> le-eq-right (mulM (Q.inc c) (cl p)) (mulM (Q.inc c) (Q.inc (PL.coef p i))) (Q.inc (PL.coef (ML.scal c p) i))
+            (sym (scal-coef c p i)) (le-mul (Q.inc c) (cl p) (Q.inc (PL.coef p i)) ((cl-is p).1 i)),
+   \ d h -> content-M (Q.inc c) d p (\ i -> le-eq-right d (Q.inc (PL.coef (ML.scal c p) i)) (mulM (Q.inc c) (Q.inc (PL.coef p i)))
+            (scal-coef c p i) (h i))) ;
+ cl-scal (c : R) (p : PL.P) : Id Q.Q (cl (ML.scal c p)) (mulM (Q.inc c) (cl p)) =
+  cont-unique (cl (ML.scal c p)) (mulM (Q.inc c) (cl p)) (PL.coef (ML.scal c p)) (cl-is (ML.scal c p)) (scal-is c p) ;
+
+ ---------------------------------------------------------------------
+ -- (C) cl(pq) <= cl(p) cl(q)
+
+ Prod (p q : PL.P) : U l = Le (cl (ML.pmul p q)) (mulM (cl p) (cl q)) ;
+ Prim (p : PL.P) : U l = Le (cl p) oneM ;
+ Rec (N : Nat) : U l = (p q : PL.P) -> Id Nat (plus (PL.plen p) (PL.plen q)) N -> Prod p q ;
+
+ -- t <= [a] and t below the coefficients of (a + X p) q: t is below those of p q
+ tail-le (a : R) (p q : PL.P) (i : Nat) (t : Q.Q) : Le t (Q.inc a) ->
+   ((k : Nat) -> Le t (Q.inc (PL.coef (ML.pmul (cons a p) q) k))) -> Le t (Q.inc (PL.coef (ML.pmul p q) i)) =
+  Q.induction @l (\ x -> Le x (Q.inc a) -> ((k : Nat) -> Le x (Q.inc (PL.coef (ML.pmul (cons a p) q) k))) -> Le x (Q.inc (PL.coef (ML.pmul p q) i)))
+   (\ x -> FE.isProp-Pi (Le x (Q.inc a)) (\ ha -> ((k : Nat) -> Le x (Q.inc (PL.coef (ML.pmul (cons a p) q) k))) -> Le x (Q.inc (PL.coef (ML.pmul p q) i)))
+     (\ ha -> FE.isProp-Pi ((k : Nat) -> Le x (Q.inc (PL.coef (ML.pmul (cons a p) q) k))) (\ h -> Le x (Q.inc (PL.coef (ML.pmul p q) i)))
+       (\ h -> le-prop x (Q.inc (PL.coef (ML.pmul p q) i)))))
+   (\ d ha h -> le-inc d (PL.coef (ML.pmul p q) i)
+      (Tail[a,p,q,d,inc-le d a ha,\ k -> inc-le d (PL.coef (ML.pmul (cons a p) q) k) (h k),i].result)) t ;
+
+ module PrimStep (N : Nat) (r : Rec N) (a : R) (p : PL.P) (b : R) (q : PL.P)
+   (e : Id Nat (plus (PL.plen (cons a p)) (PL.plen (cons b q))) (suc N))
+   (pp : Prim (cons a p)) (pq : Prim (cons b q)) {
+   c : Q.Q = cl (ML.pmul (cons a p) (cons b q)) ;
+   ef : Id Nat (plus (PL.plen p) (PL.plen (cons b q))) N = suc-inj e ;
+   es : Id Nat (plus (PL.plen q) (PL.plen (cons a p))) N =
+     trans (plus-comm (PL.plen q) (suc (PL.plen p)))
+       (trans (sym (plus-suc (PL.plen p) (PL.plen q))) ef) ;
+   -- c /\ [a0] <= 1, from the induction hypothesis on p0, q0
+   module One (a0 : R) (p0 q0 : PL.P) (ep : Id Nat (plus (PL.plen p0) (PL.plen q0)) N)
+     (prim0 : Prim (cons a0 p0)) (prim1 : Prim q0)
+     (hh : (i : Nat) -> Le c (Q.inc (PL.coef (ML.pmul (cons a0 p0) q0) i))) {
+     t : Q.Q = meet c (Q.inc a0) ;
+     ht (i : Nat) : Le t (Q.inc (PL.coef (ML.pmul (cons a0 p0) q0) i)) =
+       le-trans t c (Q.inc (PL.coef (ML.pmul (cons a0 p0) q0) i)) (meet-left c (Q.inc a0)) (hh i) ;
+     tail (i : Nat) : Le t (Q.inc (PL.coef (ML.pmul p0 q0) i)) = tail-le a0 p0 q0 i t (meet-right c (Q.inc a0)) ht ;
+     tc : Le t (mulM (cl p0) (cl q0)) =
+       le-trans t (cl (ML.pmul p0 q0)) (mulM (cl p0) (cl q0)) ((cl-is (ML.pmul p0 q0)).2 t tail) (r p0 q0 ep) ;
+     ct : Le t (cl p0) = le-trans t (mulM (cl p0) (cl q0)) (cl p0) tc
+       (le-eq-right (mulM (cl p0) (cl q0)) (mulM (cl p0) oneM) (cl p0) (mulM-one (cl p0)) (le-mul (cl p0) (cl q0) oneM prim1)) ;
+     coeffs : Le t (cl (cons a0 p0)) = le-eq-right t (meet (Q.inc a0) (cl p0)) (cl (cons a0 p0)) (sym (cl-cons a0 p0))
+       (meet-univ (Q.inc a0) (cl p0) t (meet-right c (Q.inc a0)) ct) ;
+     result : Le t oneM = le-trans t (cl (cons a0 p0)) oneM coeffs prim0 ;
+   } ;
+   below (i : Nat) : Le c (Q.inc (PL.coef (ML.pmul (cons a p) (cons b q)) i)) = (cl-is (ML.pmul (cons a p) (cons b q))).1 i ;
+   cpA : Le (meet c (Q.inc a)) oneM = One[a,p,cons b q,ef,pp,pq,below].result ;
+   hs (i : Nat) : Le c (Q.inc (PL.coef (ML.pmul (cons b q) (cons a p)) i)) =
+     le-eq-right c (Q.inc (PL.coef (ML.pmul (cons a p) (cons b q)) i)) (Q.inc (PL.coef (ML.pmul (cons b q) (cons a p)) i))
+       (ap Q.inc (RM.mul-comm (cons a p) (cons b q) i)) (below i) ;
+   cpB : Le (meet c (Q.inc b)) oneM = One[b,q,cons a p,es,pq,pp,hs].result ;
+   ab : Le c (mulM (Q.inc a) (Q.inc b)) =
+     le-eq-right c (Q.inc (PL.coef (ML.pmul (cons a p) (cons b q)) zero)) (mulM (Q.inc a) (Q.inc b))
+       (trans (ap Q.inc (ML.coef0-pmul (cons a p) (cons b q))) (sym (mul-beta a b))) (below zero) ;
+   db : Le c (Q.inc b) = euclid c (Q.inc a) (Q.inc b) cpA ab ;
+   result : Prim (ML.pmul (cons a p) (cons b q)) =
+     le-trans c (meet c (Q.inc b)) oneM (meet-univ c (Q.inc b) c (le-refl c) db) cpB ;
+ } ;
+ -- the empty list is not primitive, since 1 /= 0
+ not-prim-nil (h : Prim nil) : Empty = G.nontrivial (div-of-zero o (inc-le z o h)) ;
+ primitive (N : Nat) (r : Rec N) : (p q : PL.P) ->
+   Id Nat (plus (PL.plen p) (PL.plen q)) (suc N) -> Prim p -> Prim q -> Prim (ML.pmul p q) = split {
+   nil -> \ q e pp pq -> efq (not-prim-nil pp) ;
+   cons a p -> split {
+     nil -> \ e pp pq -> efq (not-prim-nil pq) ;
+     cons b q -> \ e pp pq -> PrimStep[N,r,a,p,b,q,e,pp,pq].result } } ;
+
+ -- the primitive part, for a representative c0 /= 0 of cl(p)
+ module Part (p : PL.P) (c0 : R) (ec : Id Q.Q (Q.inc c0) (cl p)) (nc : Not (Id R c0 z)) {
+   w (i : Nat) : Div c0 (PL.coef p i) =
+     inc-le c0 (PL.coef p i) (le-eq-left (cl p) (Q.inc c0) (Q.inc (PL.coef p i)) (sym ec) ((cl-is p).1 i)) ;
+   qs : PL.P = divL c0 p w ;
+   length : Id Nat (PL.plen qs) (PL.plen p) = div-len c0 p w ;
+   scaled : PL.peq p (ML.scal c0 qs) = \ i -> trans (divL-coef c0 p w i) (sym (ML.coef-scal c0 qs i)) ;
+   -- [c0] cl(qs) = cl(p) = [c0] 1; cancel [c0]
+   eq : Id Q.Q (mulM (Q.inc c0) (cl qs)) (mulM (Q.inc c0) oneM) =
+     trans (sym (cl-scal c0 qs)) (trans (sym (cl-ext p (ML.scal c0 qs) scaled)) (trans (sym ec) (sym (mulM-one (Q.inc c0))))) ;
+   prim : Prim qs = cancel-le (Q.inc c0) (cl qs) oneM (\ h -> nc (zero-of-inc c0 h))
+     (le-eq-right (mulM (Q.inc c0) (cl qs)) (mulM (Q.inc c0) (cl qs)) (mulM (Q.inc c0) oneM) eq (le-refl (mulM (Q.inc c0) (cl qs)))) ;
+ } ;
+ module Nonzero (N : Nat) (r : Rec N) (p q : PL.P) (e : Id Nat (plus (PL.plen p) (PL.plen q)) (suc N))
+   (c0 : R) (ec : Id Q.Q (Q.inc c0) (cl p)) (nc : Not (Id R c0 z))
+   (d0 : R) (ed : Id Q.Q (Q.inc d0) (cl q)) (nd : Not (Id R d0 z)) {
+   module Pp = Part[p,c0,ec,nc] ; module Pq = Part[q,d0,ed,nd] ;
+   u : R = mul c0 d0 ;
+   len' : Id Nat (plus (PL.plen Pp.qs) (PL.plen Pq.qs)) (suc N) =
+     trans (Presentations[l].cong2 Nat plus _ _ _ _ Pp.length Pq.length) e ;
+   prim : Prim (ML.pmul Pp.qs Pq.qs) = primitive N r Pp.qs Pq.qs len' Pp.prim Pq.prim ;
+   scaled : PL.peq (ML.pmul p q) (ML.scal u (ML.pmul Pp.qs Pq.qs)) =
+     PL.peq-trans _ _ _ (RM.mul-cong p (ML.scal c0 Pp.qs) q (ML.scal d0 Pq.qs) Pp.scaled Pq.scaled)
+       (PL.peq-trans _ _ _ (RM.mul-scal-left c0 Pp.qs (ML.scal d0 Pq.qs))
+         (PL.peq-trans _ _ _ (RW.scal-cong c0 _ _ (RM.mul-scal-right d0 Pp.qs Pq.qs))
+           (RW.scal-scal c0 d0 (ML.pmul Pp.qs Pq.qs)))) ;
+   -- cl(pq) = [u] cl(p* q*) <= [u] 1 = [c0][d0] = cl(p) cl(q)
+   value : Id Q.Q (cl (ML.pmul p q)) (mulM (Q.inc u) (cl (ML.pmul Pp.qs Pq.qs))) =
+     trans (cl-ext (ML.pmul p q) (ML.scal u (ML.pmul Pp.qs Pq.qs)) scaled) (cl-scal u (ML.pmul Pp.qs Pq.qs)) ;
+   bound : Id Q.Q (mulM (Q.inc u) oneM) (mulM (cl p) (cl q)) =
+     trans (mulM-one (Q.inc u)) (trans (sym (mul-beta c0 d0)) (Presentations[l].cong2 Q.Q mulM _ _ _ _ ec ed)) ;
+   result : Prod p q =
+     le-eq-left (mulM (Q.inc u) (cl (ML.pmul Pp.qs Pq.qs))) (cl (ML.pmul p q)) (mulM (cl p) (cl q)) (sym value)
+       (le-eq-right (mulM (Q.inc u) (cl (ML.pmul Pp.qs Pq.qs))) (mulM (Q.inc u) oneM) (mulM (cl p) (cl q)) bound
+         (le-mul (Q.inc u) (cl (ML.pmul Pp.qs Pq.qs)) oneM prim)) ;
+ } ;
+ module Step (N : Nat) (r : Rec N) (p q : PL.P) (e : Id Nat (plus (PL.plen p) (PL.plen q)) (suc N)) {
+   top (h : Id Q.Q (mulM (cl p) (cl q)) zeroM) : Prod p q =
+     le-eq-right (cl (ML.pmul p q)) zeroM (mulM (cl p) (cl q)) (sym h) (le-top (cl (ML.pmul p q))) ;
+   p-zero (h : Id Q.Q (cl p) zeroM) : Prod p q = top (trans (ap (\ x -> mulM x (cl q)) h) (zeroM-mul (cl q))) ;
+   q-zero (h : Id Q.Q (cl q) zeroM) : Prod p q = top (trans (ap (mulM (cl p)) h) (mul-zeroM (cl p))) ;
+   nonzero (np : Not (Id Q.Q (cl p) zeroM)) (nq : Not (Id Q.Q (cl q) zeroM)) (rp : Rep (cl p)) (rq : Rep (cl q)) : Prod p q =
+     Nonzero[N,r,p,q,e,rp.1,rp.2,\ h -> np (trans (sym rp.2) (ap Q.inc h)),
+             rq.1,rq.2,\ h -> nq (trans (sym rq.2) (ap Q.inc h))].result ;
+   prop : Pr.isProp (Prod p q) = le-prop (cl (ML.pmul p q)) (mulM (cl p) (cl q)) ;
+   result : Prod p q =
+     zero-cases (cl p) (Prod p q) prop p-zero (\ np ->
+       zero-cases (cl q) (Prod p q) prop q-zero (\ nq ->
+         MT.mere-elim (Rep (cl p)) (Prod p q) prop (\ rp ->
+           MT.mere-elim (Rep (cl q)) (Prod p q) prop (nonzero np nq rp) (rep (cl q))) (rep (cl p)))) ;
+ } ;
+ at-zero : (p q : PL.P) -> Id Nat (plus (PL.plen p) (PL.plen q)) zero -> Prod p q = split {
+   nil -> \ q e -> le-eq-right (cl (ML.pmul nil q)) zeroM (mulM zeroM (cl q)) (sym (zeroM-mul (cl q))) (le-top (cl (ML.pmul nil q))) ;
+   cons a p -> \ q e -> efq (suc-zero (plus (PL.plen p) (PL.plen q)) e) } ;
+ induction : (N : Nat) -> Rec N = split {
+   zero -> at-zero ; suc N | r -> \ p q e -> Step[N,r,p,q,e].result } ;
+ content-le (p q : PL.P) : Prod p q = induction (plus (PL.plen p) (PL.plen q)) p q (refl (plus (PL.plen p) (PL.plen q))) ;
+
+ ---------------------------------------------------------------------
+ -- cl(p) cl(q) <= cl(pq), and Gauss's lemma on lists
+
+ module Easy (p q : PL.P) (k : Nat) (rp : Rep (cl p)) (rq : Rep (cl q)) {
+   hp : Common rp.1 p = \ i -> inc-le rp.1 (PL.coef p i) (le-eq-left (cl p) (Q.inc rp.1) (Q.inc (PL.coef p i)) (sym rp.2) ((cl-is p).1 i)) ;
+   hq : Common rq.1 q = \ i -> inc-le rq.1 (PL.coef q i) (le-eq-left (cl q) (Q.inc rq.1) (Q.inc (PL.coef q i)) (sym rq.2) ((cl-is q).1 i)) ;
+   value : Id Q.Q (Q.inc (mul rp.1 rq.1)) (mulM (cl p) (cl q)) =
+     trans (sym (mul-beta rp.1 rq.1)) (Presentations[l].cong2 Q.Q mulM _ _ _ _ rp.2 rq.2) ;
+   result : Le (mulM (cl p) (cl q)) (Q.inc (PL.coef (ML.pmul p q) k)) =
+     le-eq-left (Q.inc (mul rp.1 rq.1)) (mulM (cl p) (cl q)) (Q.inc (PL.coef (ML.pmul p q) k)) value
+       (le-inc (mul rp.1 rq.1) (PL.coef (ML.pmul p q) k) (multiply-common rp.1 rq.1 p hp q hq k)) ;
+ } ;
+ content-ge (p q : PL.P) : Le (mulM (cl p) (cl q)) (cl (ML.pmul p q)) =
+   (cl-is (ML.pmul p q)).2 (mulM (cl p) (cl q)) (\ k ->
+     MT.mere-elim (Rep (cl p)) (Le (mulM (cl p) (cl q)) (Q.inc (PL.coef (ML.pmul p q) k)))
+       (le-prop (mulM (cl p) (cl q)) (Q.inc (PL.coef (ML.pmul p q) k))) (\ rp ->
+       MT.mere-elim (Rep (cl q)) (Le (mulM (cl p) (cl q)) (Q.inc (PL.coef (ML.pmul p q) k)))
+         (le-prop (mulM (cl p) (cl q)) (Q.inc (PL.coef (ML.pmul p q) k))) (\ rq -> Easy[p,q,k,rp,rq].result) (rep (cl q))) (rep (cl p))) ;
+ gauss-lists (p q : PL.P) : Id Q.Q (cl (ML.pmul p q)) (mulM (cl p) (cl q)) =
+   antisym (cl (ML.pmul p q)) (mulM (cl p) (cl q)) (content-le p q) (content-ge p q) ;
+
+ ---------------------------------------------------------------------
+ -- the content on A[X], by unique choice, and Gauss's lemma
+
+ content-exists (x : B.Carrier) : ContentOf (CP.coef x) =
+   B.Q.induction @l (\ y -> ContentOf (CP.coef y)) (\ y -> content-prop (CP.coef y))
+     (\ p -> (cl p, iscont-ext (cl p) (PL.coef p) (CP.coef (B.include p)) (\ i -> sym (CP.coef-include p i)) (cl-is p))) x ;
+ cont (x : B.Carrier) : Q.Q = (content-exists x).1 ;
+ cont-is (x : B.Carrier) : IsCont (cont x) (CP.coef x) = (content-exists x).2 ;
+ cont-include (p : PL.P) : Id Q.Q (cont (B.include p)) (cl p) =
+   cont-unique (cont (B.include p)) (cl p) (CP.coef (B.include p)) (cont-is (B.include p))
+     (iscont-ext (cl p) (PL.coef p) (CP.coef (B.include p)) (\ i -> sym (CP.coef-include p i)) (cl-is p)) ;
+ cont-mul-include (p q : PL.P) : Id Q.Q (cont (B.mulQ (B.include p) (B.include q))) (cl (ML.pmul p q)) =
+   cont-unique (cont (B.mulQ (B.include p) (B.include q))) (cl (ML.pmul p q)) (CP.coef (B.mulQ (B.include p) (B.include q)))
+     (cont-is (B.mulQ (B.include p) (B.include q)))
+     (iscont-ext (cl (ML.pmul p q)) (PL.coef (ML.pmul p q)) (CP.coef (B.mulQ (B.include p) (B.include q)))
+       (\ k -> sym (coef-mul-include p q k)) (cl-is (ML.pmul p q))) ;
+ -- Gauss's lemma: c(fg) = c(f) c(g) in M
+ gauss (x y : B.Carrier) : Id Q.Q (cont (B.mulQ x y)) (mulM (cont x) (cont y)) =
+   B.forall2 (\ x' y' -> Id Q.Q (cont (B.mulQ x' y')) (mulM (cont x') (cont y')))
+     (\ x' y' -> Q.set (cont (B.mulQ x' y')) (mulM (cont x') (cont y')))
+     (\ p q -> trans (cont-mul-include p q)
+       (trans (gauss-lists p q) (sym (Presentations[l].cong2 Q.Q mulM _ _ _ _ (cont-include p) (cont-include q))))) x y ;
+ -- the product of primitive polynomials is primitive
+ primitive-product (x y : B.Carrier) (hx : Id Q.Q (cont x) oneM) (hy : Id Q.Q (cont y) oneM) :
+   Id Q.Q (cont (B.mulQ x y)) oneM =
+   trans (gauss x y) (trans (Presentations[l].cong2 Q.Q mulM _ _ _ _ hx hy) (mulM-one oneM)) ;
+} ;

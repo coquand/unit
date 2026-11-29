@@ -149,3 +149,206 @@ Remaining fronts:
     exit through Loop/LoopNakayama;
  4. assembling the cover's Local from the chart (descent to the base,
     etale-monic-rescaling) -- not started for either regime.
+
+## rad up to a split (2 November 2026, night) -- DONE
+Front 3.  The local proof takes
+  rad : (a : A.R) -> m a -> Plus (unit (1 - a)) Bot
+right after q-prime (Introduction, FiniteIntroduction, Local, TheoremLocal,
+FiniteFlatLocal, SelectedFlatLocal, SelectedLocalLift, LocalFieldComplete,
+OriginalSLocalBridge).  rad's only use is LoopNakayama (det M a unit); the
+exit is data-level, through the loop:
+  LoopNakayama.At: one-minus = 1 - det M (in m), det-from, Unit[du];
+  Loop.Run[Bot,rad].theorem : Result + Bot  (Loop.Local[rad] = old one);
+  LoopQprime.Section1 / LoopInputs.Section1.Given take the Result;
+  LoopInputs.Section1.outcome Bot rad runs the loop;
+  Introduction..Cl: loop : Result + Bot, Given[res] the old conclusions;
+  Local/FiniteFlatLocal.Field.theorem : Trunc (Outcome Bot) (loop-case),
+  passed on by TheoremLocal, SelectedFlatLocal (Outcome), SelectedLocalLift,
+  LocalFieldComplete, OriginalSLocalBridge.
+HornerValues, ClearDenominators, LoopInputs, LoopQprime, Loop.Over and
+LoopNakayama.Over no longer take rad.  Old theorem = Bot Empty, rad = inl o
+rad (FlatLocal, FlatTheoremLocal, TheoremLocalZMT, Section1Eg, regressions
+with strict-case).  All 39 directories linking an edited file check;
+.opens verified: etale-field-local-interface (regenerated, 558/558),
+etale-field-selected-lift, etale-field-local-complete (2 entries added),
+etale-flat-unramified (selection, unchanged).  Details: etale-local/README.txt
+"rad up to Bot".
+For (B): in R = A_M, a = a'/t in m (a' in p, t in M): 1 - a = (t - a')/t;
+t - a' is in M unless t = t_1..t_k has a prefix product in p, which gives
+the split (t_1..t_(i-1), t_i) -- decided by q-dec, finite.
+Remaining fronts: 2 (fibre prime / selected chain) and 4 (assembling the
+cover's Local from the chart).
+
+## Front 4 plan (2 November 2026, night): descend DATA, not the chart
+The doc's step "descend the standard presentation and its two inverse
+maps from (R0)_p to R0[1/f]" is avoided.  ShortLocalEtale
+(etale-monic-local) works over ANY ring R: from E an R-algebra, y in E,
+G in R[T], full (every x in E merely r(y)/G(y)^n), integral (a monic
+relation of y), unique/fp/smooth (or flat) it gives E[1/G(y)] monic
+standard over R.  So the certificate is Certificate h = that Result with
+h = G(y), over the ORIGINAL base A.
+ 4.1 Local data without the loop: Introduction..Chosen already has y, G,
+     Full (CDE.full), integrality of y (char poly, LoopInputs.Integral at
+     integralE) and g-out : q G(y) -> Bot, all before the loop.  Feeding
+     them to ShortLocalEtale over the local ring gives a MONIC chart with
+     no loop and no rad.  (Front 3 is then not needed on this route; it
+     stays valid for the old Local.seg ending.)
+ 4.2 Data descent A_M -> A (elementwise, MonoidLocalization.kernel):
+     y = y0/t; u c y0 integral over A (u, c in M); Full at the finitely
+     many generators of E with one common W in M folded into G' = W G~;
+     Full for all x by closure; h = G'(y') has h/1 = (unit) G(y), so
+     q h -> Bot from q_M G(y) -> Bot, no primality used.
+ 4.3 Localisation adapter: A_M, E_M = M^{-1}E, m, dec, q_M and the other
+     inputs of the local proof (ZMT data, field case) at A_M; overlaps
+     front 2.  In (B), q-dec and q-proper on E_M hold only up to a split
+     (u x in q with u in M: scan the factors of u).
+ 4.1 DONE (2 November 2026, night): sag/etale-local-monic/MonicFiniteLocal
+     .Field[x0,F0,fp,unique,flat].theorem : || h, q h -> Bot, E[1/h] monic
+     standard over A ||, from FiniteIntroduction's data + ShortLocalEtale.
+     No loop, no rad (rad is now only an argument of Introduction..Cl.loop,
+     not of Introduction.Over).  Adds the hypothesis unique.  Checked,
+     218 modules.  Next: 4.2 (data descent A_M -> A), then 4.3.
+ 4.2 DONE (2 November 2026, night): sag/etale-local-descent/LocalDescent
+     .Over[A,..,M,..].Algebra[E,..,E',..,iota',phi,compat,fractions,equalizer]
+     .Chart[y,cs,full,integral,fp,unique,flat].theorem : || h in E, c in M,
+     phi h = c G(y), E[1/h] monic standard over A ||, and .Relative[q,q',Bot,
+     q-phi,q'-scale,g-out].certified : || h, q h -> Bot, chart ||.  E' is
+     abstract (fractions + equalizer = the two properties of M^{-1}E used).
+     Integrality by MonicRescalingMap/Values (T Q avoids degree 0); Full by
+     "descended values" (w z = phi(p(y1))) closed under +, *, constants, y,
+     common W by induction on Fin n.  6930 decls, 0 failed, 2.66 s.
+     Next: 4.3 (instance E_M = M^{-1}E with iota' : A_M -> E_M, fractions,
+     equalizer from MonoidLocalization.effective; base change of fp/unique/
+     flat to A_M for 4.1; q_M on E_M).
+ 4.3 DONE in the exact regime (2 November 2026, night): sag/etale-local-adapter
+     /LocalisedAlgebra.  Over[A,..,E,..,iota,M,..]: EM = M^{-1}E (MonoidLocalization
+     at the image of M), iota' by MonoidLocalizationMap, fractions, equalizer
+     (effectiveness) -> D = LocalDescent...Algebra[..EM..] (the instance);
+     .Ideal[q..]: q' z = || t z = phi e, q e || (zero, add, scale, q-phi), m = q' o iota';
+     .Strip[Bot,strip]: move (a membership between two fractions of z, up to Bot);
+     .Exact[exit : Bot -> Empty, q-prime, q-proper, q-dec, outside]: q'-dec, q'-proper,
+     q'-prime, dec on A_M (descend: disjoint props) and
+     .Certificate[B..zmt].Field[x0,F0,fp,unique,flat].theorem :
+       || h, q h -> Bot, E[1/h] monic standard over A ||.
+     Canonical[..]: M = Strips (t strips: q(t x) -> q x + Bot), outside by primality.
+     MonicFiniteLocal now exports Data[x0,F0].theorem : || ChartData || (no fp/unique/
+     flat needed at A_M).  223 modules, 0 failed; max 0.01 s per declaration.
+     NOT for (B): without exit, q'-dec/q'-proper/q'-prime/dec hold on representatives
+     only up to Bot and do not descend to E_M/A_M as functions; the local proof
+     (FiniteIntroduction, HornerValues, LoopInputs, ClearDenominators, IdempotentModM)
+     must take dec and q-dec merely or relative to Bot -- the remaining work for (B),
+     with ZMT data + Factor at (A_M, E_M, q') (still hypotheses of Certificate).
+
+## Decisions at A_M / E_M for (B): measurement pilot (2 November 2026, night)
+DONE: FiniteIntroduction takes q-proper : q 1 -> Bot and
+q-dec : q a + (q a -> Bot) (Generator / Main.x-out : q (j x) -> Bot; Shift.out
+: Bot).  Relative[Bot].negation/decision convert exact ones (FiniteFlatLocal,
+SelectedFlatLocal); MonicFiniteLocal takes the Bot-relative forms, the adapter
+converts.  The 6 linking dirs check; etale-field-local-interface.opens +3
+entries (560/560), selected-lift and local-complete .opens verified.
+MEASURED, on the Data route (MonicFiniteLocal.Data):
+ - q-prime: every use is eliminated into Bot (prime-out; DeterminantLemma
+   .Prime.power-out via Jq-prime).  The full form q(ac) -> (q a + q c) + Bot is
+   needed only by q-J (the loop's Qprime-out).  So the Over hypothesis can be
+   the eliminator  (q a -> Bot) -> (q c -> Bot) -> q (ac) -> Bot,  available
+   in (B) from a MERE q'-prime when Bot is a proposition (Bot := || Split s ||,
+   harmless: the cover's goal is a proposition); the full form moves to Cl.loop.
+ - q-dec: one use (choose, at j(x0)); a mere decision suffices if FieldCase
+   takes || Generator || (one more Into in the three consumers).
+ - dec: one consuming site, IdempotentModM.by-dec in strip (Lemma 1 mod m B),
+   at the coefficients of chi, inside Main.Step0[c0] (after the mere Choice0).
+   Mere dec gives || Relation ||: a further mere choice next to Choice0.
+   Consumers of Step0: FiniteFlatLocal, SelectedFlatLocal, MonicFiniteLocal
+   (22 references).  LoopStep's use of dec is loop-only.
+ - In (B) with Bot a proposition the adapter gives, for every element:
+   || dec ||, || q'-dec ||, || q'-prime || and q'-proper : q' 1 -> Bot exactly.
+(i)-(iii) DONE (2 November 2026, night).  FiniteIntroduction.Over takes
+  dec : || m a + unit a ||,  q-prime-out : (q a -> Bot) -> (q c -> Bot) ->
+  q (ac) -> Bot,  q-proper : q 1 -> Bot,  q-dec : || q a + (q a -> Bot) ||.
+ (i) prime-out = q-prime-out; p-out by the new DeterminantLemma..Congruence
+     .PrimeOut (eliminator).  The full form, q-J and hG moved into
+     Chosen.Cl[exact-dec,q-prime,cl] (the loop part only).
+ (ii) choose x0 F0 : || Generator ||; Main[gen] takes a Generator;
+     FieldCase.generator is the mere one.
+ (iii) dec left the plumbing: HornerValues/LoopInputs/ClearDenominators.Over
+     have no dec (LoopInputs.Section1[dec,..] has it); IdempotentModM.Over is
+     decision-free with Given[dec] (exact strip, Lemma), Mere[dec].relation :
+     || Relation ||, FromRelation[rel0].  Main.Choice0 = (c : Coords0) *
+     RelationS c (the relation for s, chosen merely with the coordinates);
+     Step0 uses RS.IM.FromRelation[c0.2].Ide.
+ Consumers: FiniteFlatLocal / SelectedFlatLocal convert their exact
+ hypotheses (FiniteIntroduction.mere, Relative[Bot].elim / mere-decision),
+ choose the generator exactly, call Cl[dec,q-prime,cl] (statements
+ unchanged).  MonicFiniteLocal.Over takes the weak forms itself (Data.Gen
+ [gen]: one more Into).  LocalisedAlgebra.Exact converts.  Introduction and
+ Section1Eg: new instantiations only.  All 41 directories linking an edited
+ file check, 0 failed (etale-local, -monic, -adapter, -field-local-interface
+ and the 37 others); etale-field-local-interface.opens 570/570 (28 added,
+ 13 stale removed), selected-lift 340/340 and flat-unramified 93/93
+ unchanged.  Details: etale-field-local-interface/README.txt ("weak
+ decisions before the loop"), etale-local/README.txt.
+Next: the adapter's Certificate without exit (LocalisedAlgebra.Strip):
+|| dec ||, || q'-dec ||, the eliminator from a mere q'-prime with Bot :=
+|| Split s || a proposition, q'-proper : q' 1 -> Bot; then the ZMT data and
+Factor at (A_M, E_M, q') (front 2).
+DONE (2 November 2026, night): the adapter's Certificate without exit.
+sag/etale-local-adapter/LocalisedAlgebra: Over..Ideal..Strip[Bot,strip].Mere
+[bot-prop, q-prime-out, q-proper : q 1 -> Bot, q-dec : || q a + (q a -> Bot) ||,
+outside : (q (iota a) -> Bot) -> M a] gives || q'-dec ||, q'-proper : q' 1 -> Bot,
+q'-prime-out (eliminator) and || dec || on A_M, each decided on representatives
+inside the truncation (Bot a proposition), and Mere.Certificate[..].Field[..]
+.theorem : || h, q h -> Bot, E[1/h] monic standard over A || with no exit.
+Exact.Weak = Mere[..] (exit makes Bot a proposition); Exact's own Certificate
+removed (one notion).  frac-of/unit-of/LocalDecision lifted to Ideal (decision-
+free); Stripping.outside takes q(iota a) -> Bot; Canonical[..,Bot,q-prime] has
+.Mere[bot-prop,q-proper,q-dec].X and .Exact[exit,q-proper,q-dec].X.
+223 modules, 0 failed; fresh --opened 10549 declarations, 4.62 s, every
+LocalisedAlgebra declaration 0.00 s.  No other directory links LocalisedAlgebra.
+Next: the ZMT data and Factor at (A_M, E_M, q') (front 2), i.e. the remaining
+hypotheses of Mere.Certificate (s, s-out, zmt, coord, x0, F0) and fp/unique/
+flat over A; then plug Canonical.Mere into HitOrSplitCover.Local with
+Bot := || Split s ||.
+
+
+## ZMT at the localisation and the cover (2 November 2026, late night) -- DONE
+All checked; no new axioms.  Remaining hypothesis of the whole (B) route:
+the field case at A_M (front 2).
+ - LocalResidueField.Over / FiniteSpecialFibre.Over take the local decision
+   MERELY (local : || a in I + unit a ||); Proper.decide descends by rec.
+ - TheoremLocalZMT.Data[A,..,m,m-prop,..,E,..,p,ps,fo]: the decision-free
+   steps 1-3 (Z, At[c]: B, bs, coord, sB, s-one, zmt); Over uses it.
+ - etale-local-adapter/LocalisedPresentation: Agree (maps out of S^{-1}A
+   determined on constants), ScalarExtension.At..Presented (generic: the
+   universal property of scalar extension gives the mapped presentation, FP,
+   Unique), Over.Scalar = E_M over A_M.
+ - LocalDescent.Monic[A,..,E,..].MonicChart: the M-free notion (Algebra opens
+   it); LocalisedAlgebra Strip.Certified (one name; Mere.Certificate uses it).
+ - sag/etale-local-adapter-zmt (union tree, 610 modules, 22 s):
+   LocalisedZMT.Over[A,..,E,..,p,ps,unique,flat,q,..,Bot,bot-prop,q-prime,
+   q-proper,q-dec].FieldCase[field].theorem : || h, q h -> Bot, E[1/h] monic
+   standard over A ||, field : (c : ZMT output at A_M) -> || x0 * Factor x0 ||.
+ - sag/etale-hit-or-split (union tree, 624 modules, 23 s; All.seg by etale-hit-or-split/union-all.py): HitOrSplitLocal
+   .Over[A,..,E,..,p,ps,unique,flat].Given[field].local : HitOrSplitCover.Local
+   (q = (s), Bot = || Split s ||) and .theorem K0 cfn : || Cover ||.
+ - Union trees exposed name clashes (no shadowing); renamed, all linking dirs
+   rechecked and .opens verified: the local Transfer aliases removed
+   (FlatAveraging, FlatSeparableRetraction, FlatBaseStandardQuotient),
+   GeneratedFiniteInduction's F[S].Span alias inlined, the local module
+   Affine of the zmt section files renamed AffineChart (7 files).
+   Union All.seg files are generated in dependency order (a nested
+   declaration must precede the file module of the same name).
+Next: front 2, the field case at A_M (HitOrSplitLocal.Fields).  Exact route
+for comparison: LocalFieldComplete / SelectedLocalLift get a Selected
+certificate on C = (B/mB)[1/s] over k = A_M/m from UnramifiedFieldSelected,
+which needs the Field record (exact decide, 1 /= 0), fp/unique of C over k,
+an exact PrimeIdempotents.Prime of C (proper, prime, decide) and prime-map;
+SelectedFlatLocal.Selected then refines s to s' = s eps.  In (B): k has
+only a mere decide and 1 = 0 gives Bot; the prime of C (from q') is prime,
+proper and decided only relative to Bot.  So: (a) state Fields with the
+refinement (|| e, x, q'(e) -> Bot, Piece e x ||, s' = s e as in
+SelectedFlatLocal.Selected); (b) generalise the selected chain
+(SelectedFactorStatement.Field/Selected.outside, PrimeIdempotents.Prime,
+UnramifiedFieldStructure, UnramifiedFieldSelected and consumers; ~60 files
+mention decide/nonzero/proper/outside) to a falsum Bot, as front 1 did for
+the local proof; (c) the quasi-inverse (OriginalSQuasiInverse) and fp/unique
+of C over k (QuotientFibreBaseChange + PowerLocalization) at A_M.

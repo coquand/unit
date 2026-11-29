@@ -150,6 +150,16 @@ divisibilité n'est pas supposée décidable ; seul le test x = 0 sert.
   Content       contenu d'une suite finie, corollaire 5
   PolyBase      A[X], coefficients (CharPoly.coef), Prim, Scalar
   Gauss         lemmes 7 et 8
+  MereGcd       variante quotient : pgcd en simple existence ||GcdOf a b||,
+                M = A/~ (Quotient.Quot), produit, ordre, inf par choix
+                unique ; (D) distributivité, (E) Euclide
+  GaussQuotient contenu dans M par choix unique (sur les listes puis sur
+                A[X]) ; GaussQuotient.Over.gauss : c(fg) = c(f) c(g),
+                égalité dans M (doc/gauss-content.tex, section 1)
+  GodementUFD   Godement, ex. 31 du § 32 : premiers (p | ab => p | a ou
+                p | b), UFD1 en simple existence avec unité, p | a
+                décidable ; pgcd en simple existence (domain), (a) LemmaA,
+                (b) primitive-product, (c) gauss-c ; UFD2 inutile
   Elimination   lemme 10
   Degree        degré sur le quotient
   PolyGcd       théorème 11

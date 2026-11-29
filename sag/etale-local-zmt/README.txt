@@ -28,4 +28,9 @@ TheoremLocalZMT.seg  Over[A,setA,m,m-prop,..,dec,rad,E,setE,iota,q,..,q-dec,
   TheoremLocal.Over[..these..]; theorem eliminates || Z.Conclusion || and
   || FieldData ||.
 
+Data[A,setA,m,m-prop,..,E,setE,iota,p,ps,fo] (steps 1-3, no decision, no
+prime): Z (ZMT), At[c] (B, bs, coord, sB, s-one, zmt).  Over uses it
+(D = Data[..etale.2.1,etale.2.2,fo]); LocalisedZMT (../etale-local-adapter-zmt)
+uses it at a localisation.
+
 Remaining hypothesis: the field case (fo and field).

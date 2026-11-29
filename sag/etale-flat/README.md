@@ -11,7 +11,7 @@ theorem over Z, Coquand--Persson), following canonicity-69's
 Check from `unit/`:
 
     cabal build exe:seg --offline
-    ./segc sag/etale-flat all          # 121 modules, 0 failed, about 2 s
+    ./segc sag/etale-flat all          # 126 modules, 0 failed, about 2.3 s
     # fresh process, no --only filter:
     SEG=$(cabal list-bin exe:seg); cd sag/etale-flat; timeout 55 "$SEG" All.seg
     # All.seg: 6742 declarations, 0 failed, 2.31 s
@@ -53,6 +53,18 @@ equivalent to the library's predicate for the underlying module:
         E.flat        : FlatRelations[l].Over[A,E.B,E.QF.HB].Flat
         E.module-flat : DescentFlat[l].Over[A,setA].At[E.UB.M].Flat
         E.regularity  : F, G regular pair modulo every (a_1..a_m)S  (RegularCoded)
+
+   Theorem 1.1 of `doc/jacobian-regularity.tex` (`JacobianRegularity`, no
+   hypothesis; S = `LocalizationFlat.Fractions[R,J].S`, f, g the images):
+
+        module T = JacobianRegularity[l].Over[A,setA,F,G]
+        T.f-regular, T.g-regular            : h s = 0 -> s = 0
+        T.f-regular-mod-g, T.g-regular-mod-f : h s = k t -> || (c : S) * s = k c ||
+        T.divisibility                       : F u = G v -> || J^e u = G w ||   (FiniteCoefficients)
+
+   The regularity of g uses RegularCoded for (G, F) in the same S: the
+   Jacobian of (G, F) is -J (unit-swapped).  PrincipalQuotient,
+   JacobianDivisibility and FiniteCoefficients are links to ../jacobian.
 
    The only parameters are those of `All.seg` (univalence, images,
    surjectivity of images), as in every `sag/` directory.

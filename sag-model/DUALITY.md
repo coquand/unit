@@ -1,5 +1,10 @@
 # The SAG axioms in the presheaf model: a conditional verification
 
+For the current one-generator polynomial duality strategy using S,
+read [DUALITY-GX-HANDOFF.txt](DUALITY-GX-HANDOFF.txt). It separates
+the checked internal and external results and gives the remaining
+steps to prove equivalence of canonical evaluation for `G[X]`.
+
 Ruling (2026-11-10): the immediate goal of the SAG-model work is a
 checked proof of the three presheaf axioms of jonas.pdf §6.3 in
 PSh(C)_DT: duality (Axiom 2, **Theorem 62**) first, then constancy of N
@@ -1663,3 +1668,141 @@ the free-generator equivalence. The closed representative existence half
 is checked. No contradiction or need for stable truncation has appeared
 in this F3 step. The F3 equivalence, its compatibility with
 precomposition, and associativity of G remain unproved.
+
+### F3 generator evaluation completed in an isolated checker (2026-11-13)
+
+The files in `sag-model/assoc-proof/`, checked in `.assoc-work/`, now close the missing injectivity
+step above. `CF3Proj` supplies the three natural projections of the product;
+`CF3Images` extracts the identity between the evaluations of two generic
+homomorphisms; `CF3ImageRead` identifies its endpoints with the evaluation
+map. `CF3GenPaths` projects that identity, identifies each component with
+the image of the corresponding free generator, and supplies all three
+paths required by `CF3Fibre.FromGen.Use`. The comparison at the terminal
+context must be split on its `Top` point: without this, the checker cannot
+identify the fibre at an arbitrary point with the fibre at `tt`.
+
+`CF3Complete` consequently constructs a centre and a contraction of every
+fibre of `HomT(F3,y) -> Q_y^3`. `CF3Eval7` and `CF3Eval8` prove its two
+inverse round trips; `CF3EvalEq` packages these as a presheaf homotopy
+equivalence. Each new module was checked by the Seg checker in the isolated
+copy. This proves the free-three-generator evaluation theorem, with no
+additional truncation premise.
+
+Associativity for `G = D(yo F1)` is still open. The next precise step is to
+identify the checked evaluation equivalence with the precomposition map
+`CF3HomCmp.cmpI : HomT(F3,y) -> HomT(F1,y)^3`, using the already checked
+one-generator evaluation equivalence `CEv8`. Then the existing `CF3P13`,
+`CF3DComp`, and `CF3DInv` can transport the comparison through `D`.
+Finally the generic F3 associativity path must be descended along that
+equivalence and matched with the actual binary operation chosen in `CGRing`.
+
+### Pointwise associativity shortcut audited (2026-11-13)
+
+`CAssocUnderlying` verifies that generator evaluation is natural as a
+map of underlying total-site presheaves. The quotient operations and
+their associativity are internal CwF terms and paths. A total-site
+`CTPsh.TSub`, however, asks for strict metatheoretic naturality;
+`CMorX.Fn.Bin` only supplies internal preservation paths. Therefore
+the previously asserted pointwise ring operation on `yo F1` has not been
+constructed, and `D` cannot be applied to it. The preceding section
+rejecting this shortcut remains the correct assessment.
+
+`CDAssocLift` and `CDAssocRead` now check generic strict transfer lemmas:
+if a presheaf operation is strictly natural and its law is a strict
+equality of stage values, its `D` operation is strictly associative;
+alternatively an existing `D` operation is strictly associative when
+its readings satisfy a strict compatible law. Their hypotheses do not
+follow from the available internal quotient laws. The free-three-
+generator comparison and descent route above remains the active proof
+of associativity for the operation already defined in `CGops`.
+Its next required square is `(ev1)^3 ∘ cmpI ~ ev3`, with `cmpI` the
+three precomposition maps of `CF3HomCmp` and `ev3` the checked map of
+`CF3EvalEq`. The square must be an internal homotopy, not a strict
+equality of stagewise functions.
+
+### Commutativity pilot (2026-11-13)
+
+`COMMUTATIVITY-STATUS.md` records the two-generator argument for the
+existing addition on `G`. `assoc-proof/CF2CommGeneric.seg` checks the
+generic homotopy from `x1+x2` to `x2+x1` on `yo F2`, using `CE1Rel`
+and the free algebra's `addCommP`. Its two endpoint readings reduce
+definitionally to the `CGops` operation at the generic generator maps.
+`assoc-proof/CF2CommGoal.seg` checks the exact internal path type for
+the global law and the swap substitution on `G²`.
+`assoc-proof/CF2CommDTerm.seg` checks that the generic path can be
+applied through the explicit cobar `D`, yielding a section of
+`D(PathP)` over `D(yo F2)`. The next bridge is from that type to the
+path type of `D G`, followed by the inverse of `tau_G` from Lemma 16.
+`assoc-proof/CF2CommDLineValues.seg` now checks the value part of this
+bridge: for every `d : D(yo F2)` and interval coordinate `j`, it builds
+an actual point of `D G`, proving its base naturality, inner face, and
+top face equations. This uses an explicit lemma comparing evaluation
+before and after restriction of the original path. Both endpoint
+equations hold at each cobar coordinate. The remaining bridge
+obligations are naturality of these points as an interval line and
+assembling the coordinate endpoints into equalities in `D G`.
+The remaining step is to extend this homotopy along
+`yo F2 -> D(yo F2)` and descend through the checked binary comparison
+equivalence `D(yo F2) ≃ G²`; the needed modal path extension is not
+yet packaged as a checked Seg lemma.
+
+
+### Spectrum-first components on the actual exponential (2026-11-15)
+
+The active route is `GX-SPECTRUM-FIRST.txt`: start from the actual
+`T=G^G`, with pointwise operations, constant coefficients and generator
+`id_G`. `GX-SPECTRUM-FIRST-PROOF.txt` gives the mathematical argument
+through freeness, the spectrum equivalence and canonical evaluation,
+and distinguishes it from the remaining checked semantic assembly.
+
+`GXPointwise` now checks all eight pointwise ring laws and internal
+h-setness on that actual exponential in arbitrary contexts, reusing
+the existing G. `IFunctionSet` proves the required function-set closure
+without a universe premise. `GXFreeExtensionTerms` checks evaluation
+of the syntactic one-generator extension with no new relations,
+including the old-term reading and respect for all derivations.
+
+`SRelativeStrictSourceMapping` constructs the native weak/strict map
+correspondence for an actual strict h-set source, with both inverse
+Path homotopies and path actions. Its target is explicitly an internal
+h-set with equivalence on its actual relative D unit. `GXStrictSourceMapping`
+instantiates this at the actual exponential and discharges source
+h-setness. No replacement polynomial source is introduced.
+
+The internal free-algebra equivalence and canonical-duality endpoint
+remain unassembled. The main missing bridge is contextual quotient
+evaluation and free-extension representation, with the named
+operation/base-change squares, followed by the internal Law/Sigma
+packaging. Internal operation/coefficient-map terms and the exact G
+modality adapter also remain. No completed checked duality is claimed.
+Validation is reproducible with `python3 assoc-proof/check-gx-spectrum-first.py`;
+the selected source copies, commands and zero-failure results are in
+`GX-SPECTRUM-FIRST-VALIDATION.txt`. Default declaration limits are
+retained, and unselected dependencies are trusted.
+
+### Jonas's proof at one generator (2026-11-16)
+
+At the user's request the selected continuation now follows `jonas.pdf`:
+`GX-JONAS-PROOF.txt` spells out abstract free existence, preservation
+by the contextual algebra adjunction, the locally represented spectrum,
+and Remark 60's evaluation square. It keeps the actual `T=G^G` and
+identifies the canonical map from the auxiliary free algebra with it;
+freeness, `Sp(T)≃G` and canonical duality then follow. The target class
+remains relatively D-modal internal h-set G-algebras.
+
+`GXGenericSubstitution`, `GXGenericQuotient` and `GXGenericAlgebra`
+check the generic-variable calculation: the substitutions respect
+inherited equations, descend to the actual presentation quotients,
+and give the two retraction identities on quotient function terms.
+The same substitutions are supplied as actual site algebra morphisms
+with stage naturality and checked carrier readings. These three
+modules check 109 declarations with zero failures. The full component
+driver now checks 28 modules, 1450 declarations, zero failures at the
+default limits. It also retains a checked `--opened` diagnostic.
+
+The full Seg endpoint is still unassembled. In particular, the abstract
+free equational-model construction must be implemented, rather than
+assumed, and its operation-compatible local reading and the actual
+modal-Yoneda evaluation square must be connected. The new local triangle
+does not supply those semantic comparisons. See the implementation
+boundary at the end of `GX-JONAS-PROOF.txt` for the exact remaining work.

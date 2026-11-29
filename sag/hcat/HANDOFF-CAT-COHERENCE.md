@@ -525,3 +525,262 @@ done. The degree-2/3 data do not need it (only existence of boundary paths).
 Also open: (C2)/(C3) (comparison of dcomp, dassoc with the given comp, comp-assoc).
 
 Not committed.
+
+## 2026-11-27: degree 4 (cell4/horn4) -- conditional; obstruction found
+
+**Proved (checked): the degree-4 instance and the pentagon of `dcomp`/`dassoc`,
+RELATIVE TO a boundary map `bd4` of diagrams over Delta 4 whose horn part has
+the spine of the diagram. NOT proved: such a `bd4` read off diagrams (its
+tetrahedra as the 3-faces). Stuck on the face-of-face coherence, which I now
+believe needs the pentagon of the ambient Cat (Coh2) for the first legs of
+pasted pullbacks: TP-set does not suffice (analysis below, not formalised).**
+Nothing in Coh2/Coh3; nothing in sag/hcat-segal modified; no existing file
+modified except All.seg (one import line after DiagramCells3).
+
+### New file
+- `DiagramCells4` (segment Straighten, after DiagramCells3), 62 decl, 0.03-0.06 s:
+  `contr-sigma` (a sum of contractibles over a contractible is contractible,
+  level l+); `Ch4`; **`Fill4[c].Rest`** (the fields of a Lambda^4_1 horn over a
+  chain c: six singletons (edge, composition path) e02 e13 e24 e03 e14 e04,
+  then the four (missing face, normalized tetrahedron) pairs 0123, 1234, 0124,
+  0134, the last depending on the missing face 134), `Fill4[c].Rest-contr`;
+  **`prS4`** (spine of a horn), `hor c r`, `rest-of`, `eta4` (split, refl),
+  `prS4-hor` (isTop), `inv4 c = hor c centre`, `ret4`, **`inv4-equiv`**.
+  **`module Level4 (bd4 : CC 4 -> (h : B4.Horn[tt]) * B4.Missing tt h)
+  (spine : (X : CC 4) -> prS4 (bd4 X).1 = ch4 X)`**: `hp4`, `hp4-inv`
+  (hp4 ~ inv4 o ch4), `hp4-equiv` (with SegalSpine.ch4-equiv), `cell4` (fibre
+  of bd4), `horn4` (sig-contr, as horn3), `cell4g`, `horn4g`,
+  **`module W4 = W3.Four[cell4g, horn4g]`**, **`dpentagon f g h k`** : the
+  pentagon equation written out with `SegalInstance.dcomp` and
+  `DiagramCells3.dassoc` (= W4.SemiSegalPentagon.pentagon).
+  So the interface side of degree 4 is closed: any bd4 with the right spine
+  gives the pentagon of dcomp.
+
+### Check
+`./segc sag/hcat check DiagramCells4`: ok, 62 declarations. `./segc sag/hcat changed`:
+210 modules, 1 failed -- the failure is `Delta3Horn.iota-g-cone` (hidden argument of
+WildCat.ccr), a file of the other worker added to All.seg concurrently, not
+touched here; DiagramCells2/3/4, SegalSpine (1.32 s, as before), SegalInstance ok.
+
+### Open, and the obstruction (why bd4 is not built)
+bd4 X needs, for each 3-face sigma of X with Y = sigma^* X, a path
+bd3 Y = (X's data on sigma) in Horn3 * Missing3; its triangle components say:
+the cell of Tri[3, Y, rho] moved by (fv, fedge) of sigma equals the cell of
+Tri[4, X, sigma rho] (or of any fixed X-triangle shared by the two tetrahedra
+containing it). Equality of these cells = a 2-path in Bd2 whose edge
+components compare 1-paths in Map built (inside BC) from 2-paths of categories
+`vt-bc`, i.e. from `dr = assocH.2` (ap Th of the pasting reassociator is refl).
+Writing every point as an X-point, the comparison runs around the Mac Lane
+pentagon of reassociators of the four pastings
+sigma (3-face), rho (2-face of Y), e (edge point of the 2-face), v (vertex v0/top):
+  sigma(rho(e v)) -> sigma((rho e) v) -> (sigma(rho e)) v -> ((sigma rho) e) v
+  <- (sigma rho)(e v) <- sigma(rho(e v)),
+the five edges being (lifts of) assocH; the first is the d inside
+FaceOf.fedge of Tri[3, Y] (fixed by DiagramCells3), the second the d of the
+transfer Y -> X, the others come with the X-side. The points lie in the set
+TP X 0, so the pentagon of the d's is free; what is needed is that the five
+null-homotopies dr of their Th-images compose to the Th-image of that free
+2-path: a "dr-pentagon", an equation between 2-paths in Over (Delta 0), i.e.
+3-dimensional in Cat. It is not free: the fibre of Th over O = (E, r) is
+equivalent to Sigma w f sq up (pullback cones with apex E and leg r fixed),
+whose loops are loops of the first leg f (w and sq are in sets, up is a
+proposition); assocH is J on the first-leg path comp-assoc (mk-d), so the
+defect of the dr-pentagon is the defect of the comp-assoc pentagon (Coh2
+`pentagonator`) at the first legs (f_sigma, f_rho, f_e, f_v) of the four
+pasted pullbacks (Restriction.Paste composes first legs with comp). The
+same loop appears whatever X-side data are chosen: each X-triangle lies in
+two tetrahedra, and Tri[3, Y] fixes the bracketing sigma(rho(e v)) on each
+side. Hence (informal analysis, not formalised): "fedge along a composite
+face = composite of fedges" follows from this pentagonator instance (naturality
+is free by J), and I see no proof without it; the obstruction is the
+dr-pentagon, not an interface mismatch.
+Possible ways on (not tried): (i) accept it, i.e. degree 4 in a segment with
+Coh2 (then (C2)/(C3) would transport the pentagon anyway, so little gained);
+(ii) a notion of restriction whose pasting is strictly associative on the
+data seen by Th (no first legs: e.g. points as maps into a set with the
+Over-object as a function of the map only), so that the dr's are refl; I
+did not find one -- storing an identification O = restrict w X instead of
+first legs moves the same defect into the coherence of restrict-restrict;
+(iii) Segal-only arguments avoiding 3-faces (none known).
+
+## 2026-11-27: composites of cocartesian edges (decisive question for (R)/(C2))
+
+**Verdict.** A composite of cocartesian edges is cocartesian at level 1 (no Coh2)
+**given one 3-dimensional input on shapes**: that Delta 3 is the (SW14) colimit of
+two of its pieces. That input is genuinely needed and is not available at level 1;
+the pentagon is not needed beyond it. Precisely:
+- *Some* 3-dimensional input is unavoidable: with data of dimension <= 2 only
+  (2-simplices, Segal at n = 2) the statement is false. Over P = One, f is
+  cocartesian iff l |-> (composite of f and l) is a bijection; in the magma
+  {0,1,2} with L_0 = id, L_1 = the 3-cycle, L_2 = const 0 (read as a one-object
+  Segal-2 structure), L_1 is bijective and L_(1 1) = L_2 is not.
+- The input used is **two hypotheses, iso-K and iso-Y, properties of canonical maps
+  between shapes; no E, no reassociator, no unit law**:
+  `kappa : Kp -> Delta3` (Kp = Delta^{012} u_{02} Delta^{023}) and
+  `psi : Y2 -> Delta3` (Y2 = the inner horn Lambda^3_1 = 012 u 013 u 123) are
+  isomorphisms (WildCat.isIso). Classically true: both inclusions are inner anodyne.
+  They are parameters of the module `CocartComp.Composite`, NOT new axioms of a
+  segment.
+- They are not derivable at level 1: isIso of a map into/out of an SW14 pushout needs
+  maps into a pushout, which no axiom provides (I-detects-equiv reduces it to
+  Mor Kp -> Mor Delta3, unknown). Their n = 2 analogue (Delta 2 is the pushout of its
+  spine, SegalGeom.base-Sq1) is proved in Coh2 with the pentagon (at
+  (h, face 1, eval-pt-inv, I1) and (h, lastedge 1, eval-pt-inv, I0)), and the n >= 3
+  forms (Lemma26, SpineSquare.pushout-is-equiv) use cone functoriality
+  (ConeAlg/ConeComp, pentagon) and TimesICone (prod-pent-C). Deriving iso-K / iso-Y
+  from Lemma 26 in Coh2 is NOT done either (it needs a comparison of pushout shapes,
+  i.e. maps into Kp, Y2).
+- Hence the exact place where coherence enters is not an equation between
+  reassociators in the cocartesian argument but the shape statement "Delta 3 is the
+  colimit of its faces". Recommended axiom, if one is wanted: Segal for shapes in iso
+  form (e.g. inner horns Lambda^n_k -> Delta n, or Lemma 26 as "the comparison
+  po (top n) v0 -> Delta (n+1) is an isomorphism"), a property with no reassociator.
+  Whether iso-K, iso-Y follow from Lemma 26 in iso form at level 1 (pasting of
+  pushouts into an arbitrary X) was not examined.
+
+New files (segment **Structure.Pushouts**, All.seg line after `import CocartOne ;`:
+`import PushoutFibre ; import Delta3Horn ; import CocartComp ;`). Nothing else modified.
+Check: `./segc sag/hcat check PushoutFibre Delta3Horn CocartComp`: ok (57 + 58 + 57
+declarations, each 0.00-0.01 s, at most 21 definitions opened: PoFibre.l-from-r,
+Phi-Psi). `./segc sag/hcat changed`: 211 modules, 0 failed. Fresh `seg All.seg
+--opened`: 5392 declarations, 0 failed, 23.4 s.
+
+`PushoutFibre` (generic, set base P: Map X P sets):
+- `contr-equiv`, `sigma-contr-contr`, **`fib-comp-contr`** (fibres of g o f), `ap-sigma-eq`,
+  `po-square`, **`po-map-eq`** (maps out of a pushout into X with Map A X a set are
+  determined by the legs).
+- `Over[E,P,p,sP]`: `mo-eq`, `sigma-eq-ap`, `rebase`, `rebase-equiv`, `fib-res-move`;
+  `ResIso[Y,T,psi,iso,s].equiv : MapOver T s ~ MapOver Y (s psi)` (restriction along an
+  iso); **`PoFibre[A,B,C,t,k,s]`**: maps over s out of po t k ~ cones over P (`to-equiv`),
+  restriction along po-r = projection `pr-r`, `fibre-equiv`, and **`r-from-l`,
+  `l-from-r`**: the fibre of restriction along po-r over w is contractible iff that of
+  restriction along k over `wt w` is.
+`Delta3Horn`: `Delta3`, faces `f012 f013 f023 f123` (cofaces), edge identities
+`e01 e02 e03 e12 e13` (mor-eq-by-ends); shapes `Zs` (012 + edge 03), `Y1` (+013 on the
+horn `iota-f` = (01,03)), `Y2` (+123 on the horn `iota-g` = (12,13)), `Kp` (+023 on the
+horn zb = (02,03)); maps `zT`, `y1T`, **`psi : Y2 -> Delta3`**, **`kappa : Kp -> Delta3`**,
+`kappa-r`, `psi-zT` (all squares in sets, Delta3 posetal).
+`CocartComp`: **`Composite[iso-K, iso-Y].cocart-comp E P p pP sigma cf cg :
+is-cocart p (sigma d02)`** for P posetal, cf : is-cocart p (sigma d01),
+cg : is-cocart p (sigma d12) (horn form, HornLambda). Proof (`Fill`): z0 : Zs -> E from
+(sigma, the horn y); base s3 = sK kappa^-1; (A) restriction Delta3 -> Zs through psi is
+restriction along r2 then r1, each with contractible fibres by PoFibre + cf / cg
+(`fib-r1`, `fib-r2`, `fib-G`, `fib-A`); (B) through kappa, restriction Kp -> Zs
+(`fib-K`); (C) PoFibre at Kp backwards gives the horn fibre (`fill`). Every path
+compared lies in Map X P or Map X Delta3 (sets).
+
+Not done:
+- (R) recognition principle and (C2): not attempted formally. With cocart-comp, the
+  remaining ingredients for (R) by I-detects-equiv are: identity edges cocartesian over
+  a posetal base (CocartOne's argument plus the set component), uniqueness of
+  cocartesian lifts (composites + identities + Rezk), and the decomposition
+  Mor E ~ Sigma over the three arrows of Delta 1 (factorisation through a cocartesian
+  lift, a Delta 2 horn over (0,1,1)). All would be conditional on iso-K, iso-Y.
+  (C2) further needs the comparison map Coll(g o f) -> E|02 out of the collage.
+- iso-K, iso-Y from Coh2 (Lemma 26) or from a single shape axiom.
+
+Not committed.
+
+## 2026-11-27: the shape scheme (inner horns / spines are isos) vs bd4
+
+Question tested: does replacing pentagon/triangle by "canonical maps from glued
+shapes to simplices are isomorphisms" (n <= 4) give bd4, hence the pentagon of
+dcomp, without Coh2?
+
+**Answer: no, not along this route; the shape scheme does not enter bd4 at all.
+Proved (checked, level 1, no Coh2): bd4 with the spine property, and dpentagon,
+from ONE face-of-face statement `TriFace` about restriction of diagrams; TriFace
+mentions no map between shapes. NOT proved: TriFace. Stuck on it: its content is
+the Mac Lane pentagon of comp-assoc at the first legs of four pasted pullbacks
+(informal analysis below, not formalised), which no statement about shapes can
+supply.**
+
+New files (nothing in Coh2/Coh3, nothing in sag/hcat-segal; no existing file
+modified except All.seg):
+- `ShapeMaps.seg` (segment Structure.Pushouts, line `import ShapeMaps ;` after
+  CocartComp), 6 decl: `glue-cone n`, **`glue-map n : po (top n) v0 -> Delta (n+1)`**
+  (comparison map of the Lemma-26 square Sq n), `glue-legs`, `glue-r`, `glue-b`.
+- NEW nested segment **`Structure.Pushouts.Shapes`** (after ShapeMaps), parameters:
+  `glue-iso (n : Nat) : isIso (ShapeMaps.glue-map n)` (Lemma 26 in iso form,
+  Delta (n+1) = Delta n u_pt Delta 1; n = 1, 2, 3 are Delta 2, 3, 4),
+  `iso-K : isIso Delta3Horn.kappa`, `iso-Y : isIso Delta3Horn.psi`. Contains
+  `ShapeCocart.seg` (1 decl): **`cocart-comp`** = CocartComp.Composite[iso-K, iso-Y]
+  (composites of cocartesian edges are cocartesian, now a theorem of the segment).
+- `Boundary4.seg` (segment Straighten, line `import Boundary4 ;` after
+  DiagramCells4), 110 decl, 0.2 s, at most 51 definitions opened (Tet.path).
+
+Choice of the scheme. Uniform statement: Lemma 26 in iso form for all n (one
+parameter; spine decomposition one vertex at a time). iso-K and iso-Y are kept as
+separate parameters because they are NOT derivable from glue-iso at level 1: isIso
+is post-composition (maps INTO Kp, Y2), and the Yoneda route needs functoriality of
+cones out of pushouts into arbitrary categories (ConeAlg.cone-post-comp, which
+uses the pentagonator). No degree-4 inner horn was added: bd4 needs none (below).
+glue-iso is not used by anything yet.
+
+`Boundary4` (all checked):
+- `Qf b` (triangle paths dcomp f g = h over a boundary b : Bd2), `cfam b` (cells
+  over b), `tp`, **`tp-nat`** (moving a cell along a path of boundaries moves its
+  triangle path; J).
+- `TF[n, X, tau, phi, hv, c]` (a 3-face of X : CC n, FaceOf): `tb i j k ..` (the
+  path in Bd2 from the triangle (i,j,k) of Y = tau^* X to the triangle
+  (phi i, phi j, phi k) of X, bd2-path of fv/fedge); **`TriFace i j k ..`** =
+  `Id (cell2 X-edges) (substH cfam tb Tri[3, Y, i, j, k].cell) Tri[n, X, phi i, phi j, phi k].cell`;
+  `tq` (its triangle-path form, by tp-nat). **`TriFaceAll`** = TriFace for every
+  n, X, 3-face, triangle.
+- `HM`, `hm3`, **`Move3[..].move`**: a path of (Lambda^3_1 horn, missing face)
+  from paths of 4 vertices, 6 edges (mv) and 4 triangle paths moved along the
+  bd2-paths (10 J's; at refl, bd2-path and substH reduce).
+- `tet-ord`, `TetMono`, `tet-map` (Delta 3 -> Delta n on i0<i1<i2<i3, as tri-map).
+- **`FromTriFace[tf : TriFaceAll]`**: `Tet[X, i0, i1, i2, i3, ..].path :
+  bd3 Y = hX` (X's vertices, edges, triangle paths Tri[4, X, ..].q on the face),
+  `cell` (a 3-cell over hX), `tet` (normalized tetrahedron, NZ.Compare.to);
+  `t0123, t1234, t0124, t0134, t0234` (types written on the vertices of Delta 4);
+  **`bd4 X`** (horn: Simp vertices/edges, Tri[4,X,..].q, tetrahedra t0123..t0134;
+  missing: t0234); **`spine X = refl (ch4 X)`**; `module L4 = DiagramCells4.Level4[bd4, spine]`;
+  **`dpentagon f g h k`** (the pentagon of dcomp/dassoc, = L4.dpentagon).
+
+So: dpentagon <= TriFaceAll, checked, level 1. (A first version with faces as
+cofaces, ord-face, took 3.5 s in bd4: conversions unfolded ord-face 20000 times;
+tet-map with the vertices as parameters fixes it.)
+
+Where the coherence is (TriFace; informal, not formalised). Let t be the point of
+X pasted from tau and rho (DiagramPoints.Hl), so that rho^* (tau^* X) is Th t by
+definition.
+- (B) free: the cell of X at the point t and at the canonical point of tau o rho
+  agree, the two points lying over the same map in the set TP X 2 (J; needs a
+  FaceOf at non-canonical points, not written).
+- (A) the content: at t both cells have the same diagram, and differ by their
+  boundary paths: DiagramCells3's (Face.BC inside Y, with assocH(rho, e, v))
+  followed by FaceOf of tau (assocH(tau, rho e, v)), against X's at t
+  (assocH(tau rho, e, v)). Vertex components agree (TP-set and one assocH). Edge
+  components are ap arr of 2-paths in Cat built from the image-refl proofs `dr`
+  of the five reassociations of the four-fold pasting (tau, rho, edge e, vertex
+  v): tau(rho(ev)) -> tau((rho e)v) -> (tau(rho e))v -> ((tau rho)e)v ->
+  (tau rho)(ev) -> tau(rho(ev)). Since TP X 0 is a set, the loop is free; what is
+  needed is that the five dr's compose to the image of the free 2-path. Through
+  the fibration TP -> Over (TP a set), 2-loops in Over(Delta 0) at (E, r) are
+  loops of the first leg f in Map E X.1, and dr of mk-d with path ef : f = f1 is
+  the image of ef; so the defect is the Mac Lane pentagon of comp-assoc at
+  (f_tau, f_rho, f_e, f_v), the first legs (pb-pr1) of the four pullbacks.
+- Choosing the reassociation paths differently does not help: the families must
+  be natural (generic in the pasted point: EdgeNat/BC are proved by J), and
+  natural corrections (loops whiskered from a fixed loop on f_tau f_rho) cancel by
+  naturality of comp-assoc; the one fixed by DiagramCells3 (inside Y) is
+  assocH(rho, e, v), and dassoc depends on it.
+- Hence no shape-level property covers TriFace: the defect lives in loops of
+  functors between total spaces of fibrations (maps E -> X.1), not in maps between
+  posets or pushouts of posets. What would cover it: the pentagonator restricted
+  to quadruples of first legs of pullbacks along maps of simplices (a coherence of
+  comp in Cat), or a different notion of restriction whose pasting is strictly
+  associative on the data seen by Th.
+
+Sanity check (glue-iso etc. true in Coh2): NOT done. Lemma26.S-pushout (Coh2)
+gives that Sq (n+1) is a pushout square; the iso form needs the comparison of two
+pushouts of one span (inverse by the UP of Sq; g o glue = id needs
+ConeAlg.cone-post-comp and a unit law for cone-post, i.e. Coh2), and ShapeMaps
+cannot be imported a second time inside Coh2 (one insertion per file).
+
+Check: `./segc sag/hcat check ShapeMaps ShapeCocart Boundary4`: ok.
+`./segc sag/hcat all`: 214 modules, 0 failed, 17.2 s.
+
+Not committed.
