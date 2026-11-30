@@ -56,7 +56,7 @@ groups us@(u : rest) = case u of
 -- the body of a data definition: its number of indices and constructors
 dataBody :: Exp -> Maybe (Int, [(Name, Tel, [Exp])])
 dataBody e = case e of
-  Lam _ b -> dataBody b
+  Lam _ _ b -> dataBody b
   LLam _ b -> dataBody b
   Sum _ ix cs -> Just (length ix, cs)
   _ -> Nothing
@@ -83,7 +83,7 @@ dataParams k e0 = take (length all' - k) all'
  where
   all' = go e0
   go e = case e of
-    Lam x b -> Left x : go b
+    Lam x _ b -> Left x : go b
     LLam x b -> Right x : go b
     _ -> []
 

@@ -83,7 +83,8 @@ data R
   | RU R
   | RApp R R
   | RLApp R R
-  | RLam [Name] R
+  | RLam [(Name, Maybe R)] R                -- \ x (y z : A) -> t : a binder without
+                                           -- its type gets it from the filling pass
   | RPi [TItem] R
   | RArr R R
   | RSig [TItem] R
@@ -285,10 +286,10 @@ expr :: P R
 expr ts
   | isSym "\\" ts = do
       ((), r1) <- sym "\\" ts
-      (xs, r2) <- many1 ident r1
+      (xss, r2) <- many1 lamBinders r1
       ((), r3) <- sym "->" r2
       (b, r4)  <- expr r3
-      Right (RLam xs b, r4)
+      Right (RLam (concat xss) b, r4)
   | isSym "<" ts = do
       ((), r1) <- sym "<" ts
       (xs, r2) <- many1 ident r1
@@ -443,16 +444,32 @@ calcStep ts = do
   (y, r5)  <- expr r4
   Right ((p, y), r5)
 
+-- the binders of an abstraction: x, or (x y : A)
+lamBinders :: P [(Name, Maybe R)]
+lamBinders ts
+  | isSym "(" ts = do
+      ((), ts1) <- sym "(" ts
+      (xs, ts2) <- many1 ident ts1
+      ((), ts3) <- sym ":" ts2
+      (a, ts4)  <- expr ts3
+      ((), ts5) <- sym ")" ts4
+      Right ([ (x, Just a) | x <- xs ], ts5)
+  | otherwise = do
+      (x, ts1) <- ident ts
+      Right ([(x, Nothing)], ts1)
+
 calcChain :: R -> R -> [(R, R)] -> R
 calcChain a x steps = case steps of
-  [(p, y)] -> RIdJ a x (RLam ["%w", "%r"] (RId a x (RVar "%w"))) (RRefl x) y p
+  [(p, y)] -> RIdJ a x (motive x x) (RRefl x) y p
   _        -> go x steps
  where
   go _ []               = error "calcChain"
   go _ [(p, _)]         = p
   go x0 ((p, y) : rest) =
-    RIdJ a y (RLam ["%w", "%r"] (RId a x0 (RVar "%w"))) p (lastPt rest) (go y rest)
+    RIdJ a y (motive y x0) p (lastPt rest) (go y rest)
   lastPt = snd . last
+  -- the motive of J at the base point b:  \ (w : A) (r : Id A b w) -> Id A x0 w
+  motive b x0 = RLam [("%w", Just a), ("%r", Just (RId a b (RVar "%w")))] (RId a x0 (RVar "%w"))
 
 -- c x1 .. xn -> e   or   c x1 .. xn | r1 .. rk -> e  (the recursive results)
 branches :: P [(Name, [Name], [Name], RBody)]
@@ -696,6 +713,16 @@ resLv rs r = case r of
 resCs :: RS -> RCs -> Rz Cs
 resCs rs (RCs l rel m) = do l' <- resLv rs l; m' <- resLv rs m; Right (Cs l' rel m')
 
+-- an abstraction: each domain in the scope of the binders before it; a
+-- domain not written is a hole, which the filling pass writes
+resLam :: RS -> [(Name, Maybe R)] -> R -> Rz Exp
+resLam rs xs b = case xs of
+  [] -> resE rs b
+  (x, ma) : rest -> do
+    a <- maybe (Right Hole) (resE rs) ma
+    b' <- resLam (bindS rs [(x, SVar)]) rest b
+    Right (Lam x a b')
+
 -- telescopes: returns the binders (for the Pi/Lam) and the scope inside
 data Bind = BVar Name Exp | BLvl Name | BCs [Cs]
 
@@ -723,7 +750,7 @@ piB bs b = foldr f b bs
 
 lamB :: [Bind] -> Exp -> Exp
 lamB bs b = foldr f b bs
- where f (BVar x _) e = Lam x e
+ where f (BVar x a) e = Lam x a e
        f (BLvl x) e   = LLam x e
        f (BCs _) e    = e
 
@@ -871,8 +898,7 @@ resE0 rs r = case spine r [] of
     RU l -> fmap U (resLv rs l)
     RApp a b -> do a' <- resE rs a; b' <- resE rs b; Right (App a' b')
     RLApp a l -> do a' <- resE rs a; l' <- resLv rs l; Right (LApp a' l')
-    RLam xs b -> do b' <- resE (bindS rs [ (x, SVar) | x <- xs ]) b
-                    Right (foldr Lam b' xs)
+    RLam xs b -> resLam rs xs b
     RLLam xs b -> do b' <- resE (bindS rs [ (x, SLvl) | x <- xs ]) b
                      Right (foldr LLam b' xs)
     RLPi xs b -> do b' <- resE (bindS rs [ (x, SLvl) | x <- xs ]) b
@@ -1059,7 +1085,7 @@ resDef' rs local u = case u of
                               | otherwise -> do tg' <- resE rsC tg
                                                 targetIdx x i bs k c tg'
                     Right (c, tel', es)) ls
-    Right (UDef i x (piB bs ty') (lamB bs (foldr Lam (Sum i ix ls') (map fst ix))))
+    Right (UDef i x (piB bs ty') (lamB bs (foldr (uncurry Lam) (Sum i ix ls') ix)))
   _ -> Left "not a definition"
  where
   idOf x o = rsPath rs ++ x ++ (if local then "#" ++ show o else "")
@@ -1540,7 +1566,7 @@ pathUnits = map unit
 
 pathE :: Id -> [[String]] -> Exp -> Exp
 pathE i p e = case e of
-  Lam x b       -> Lam x (pathE i (p ++ [["v", x]]) b)
+  Lam x a b     -> Lam x a (pathE i (p ++ [["v", x]]) b)
   LLam x b      -> LLam x (pathE i (p ++ [["l", x]]) b)
   Split _ k bs on -> Split (pathId i p) k [ (c, (xs, rs, pathE i (p ++ [("c" : c : xs)]) b)) | (c, (xs, rs, b)) <- bs ] on
   Sum _ ix cs -> Sum (pathId i p) ix cs
@@ -1593,7 +1619,7 @@ splitReport = concatMap unit
     MSub n _  -> margs n
     MApp n as -> margs n ++ [ a | ATm a <- as ]
   canon i e = case e of
-    Lam _ b        -> canon i b
+    Lam _ a b      -> other i a ++ canon i b
     LLam _ b       -> canon i b
     Split _ _ bs _ -> concat [ canon i b | (_, (_, _, b)) <- bs ]
     Sum _ ix cs  -> concat [ other i t | (_, t) <- ix ]
@@ -1631,7 +1657,7 @@ shadowReport = units "" S.empty
   new w sc x = [ w ++ ": " ++ x ++ (if S.member ('%' : x) sc then " (a level)" else " (a variable)") | x /= "_", S.member x sc ]
   binds w sc xs k = concat [ new w sc x | x <- xs ] ++ k (foldr S.insert sc xs)
   expr w sc e = case e of
-    Lam x b      -> binds w sc [x] (\sc' -> expr w sc' b)
+    Lam x a b    -> expr w sc a ++ binds w sc [x] (\sc' -> expr w sc' b)
     Pi x a b     -> expr w sc a ++ binds w sc [x] (\sc' -> expr w sc' b)
     Sig x a b    -> expr w sc a ++ binds w sc [x] (\sc' -> expr w sc' b)
     LPi x a      -> binds w sc [x] (\sc' -> expr w (S.insert ('%' : x) sc') a)
@@ -1686,7 +1712,7 @@ binderE pre e0 = snd (go M.empty 0 e0)
   go ren n e = case e of
     Var x        -> (n, Var (M.findWithDefault x x ren))
     U l          -> (n, U (lv ren l))
-    Lam x b      -> let (x', ren', n1) = bind ren n x; (n2, b') = go ren' n1 b in (n2, Lam x' b')
+    Lam x a b    -> let (n1, a') = go ren n a; (x', ren', n2) = bind ren n1 x; (n3, b') = go ren' n2 b in (n3, Lam x' a' b')
     Pi x a b     -> let (n1, a') = go ren n a; (x', ren', n2) = bind ren n1 x; (n3, b') = go ren' n2 b in (n3, Pi x' a' b')
     Sig x a b    -> let (n1, a') = go ren n a; (x', ren', n2) = bind ren n1 x; (n3, b') = go ren' n2 b in (n3, Sig x' a' b')
     LPi x a      -> let (x', ren', n1) = bind ren n x; (n2, a') = go ren' n1 a in (n2, LPi x' a')
@@ -1826,7 +1852,7 @@ surveyRecords rus = do
     Let vs b -> concatMap unitUses vs ++ expUses b
     Split _ _ bs _ -> concat [ expUses b | (_, (_, _, b)) <- bs ]
     Sum _ ix cs -> concat [ expUses a | (_, a) <- ix ] ++ concat [ expUses a | (_, t, es) <- cs, a <- map snd t ++ es ]
-    Lam _ b -> expUses b
+    Lam _ a b -> expUses a ++ expUses b
     Pi _ a b -> expUses a ++ expUses b
     Sig _ a b -> expUses a ++ expUses b
     LPi _ a -> expUses a
