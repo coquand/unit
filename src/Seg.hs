@@ -253,36 +253,85 @@ recTyExp t c j k ft = go 1 [] ft
     _ -> App (foldl App (Var (recMot t c j)) (map (renameVars ren) (lastArgs k e)))
              (foldl App (Var (recFld t c j)) [ Var y | (_, y) <- reverse ren ])
 
+-- THE traversal of expressions: the immediate subexpressions, left to
+-- right, rebuilt by f with a state threaded through.  It enters the
+-- definitions of a let (type, then body), the telescopes and targets of a
+-- sum, the indices of the recursive results and the bodies of a split,
+-- and the term arguments of a module expression.  Every other traversal
+-- states its own cases (binders, lets) and leaves the rest to this one.
+descendS :: (s -> Exp -> (s, Exp)) -> s -> Exp -> (s, Exp)
+descendS f s0 e = case e of
+  App a b -> two App a b
+  Lam x b -> one (Lam x) b
+  Pi x a b -> two (Pi x) a b
+  Let us b -> let (s1, us') = list unit s0 us; (s2, b') = f s1 b in (s2, Let us' b')
+  Sum i ix cs -> let (s1, ix') = list tel1 s0 ix
+                     (s2, cs') = list (\s (c, t, es) -> let (s', t') = list tel1 s t; (s'', es') = list f s' es
+                                                         in (s'', (c, t', es'))) s1 cs
+                 in (s2, Sum i ix' cs')
+  Con c as -> let (s1, as') = list f s0 as in (s1, Con c as')
+  Split i k bs on -> let (s1, bs') = list branch s0 bs in (s1, Split i k bs' on)
+  Sig x a b -> two (Sig x) a b
+  Pair a b -> two Pair a b
+  Fst a -> one Fst a
+  Snd a -> one Snd a
+  Proj a l -> one (\a' -> Proj a' l) a
+  ProjU a l -> one (\a' -> ProjU a' l) a
+  Id a x y -> let (s1, [a', x', y']) = list f s0 [a, x, y] in (s1, Id a' x' y')
+  Refl a -> one Refl a
+  IdJ a x c d y p -> let (s1, [a', x', c', d', y', p']) = list f s0 [a, x, c, d, y, p]
+                     in (s1, IdJ a' x' c' d' y' p')
+  LPi x a -> one (LPi x) a
+  LLam x a -> one (LLam x) a
+  LApp a l -> one (\a' -> LApp a' l) a
+  CPi cs a -> one (CPi cs) a
+  Acc m x -> let (s1, m') = mexp s0 m in (s1, Acc m' x)
+  SegT m fs -> let (s1, m') = mexp s0 m
+                   (s2, fs') = list (\s (x, a) -> let (s', a') = arg s a in (s', (x, a'))) s1 fs
+               in (s2, SegT m' fs')
+  New m -> let (s1, m') = mexp s0 m in (s1, New m')
+  Mem m as x a -> let (s1, m') = mexp s0 m; (s2, as') = list arg s1 as; (s3, a') = f s2 a
+                  in (s3, Mem m' as' x a')
+  _ -> (s0, e)
+ where
+  one c a = let (s1, a') = f s0 a in (s1, c a')
+  two c a b = let (s1, a') = f s0 a; (s2, b') = f s1 b in (s2, c a' b')
+  tel1 s (x, a) = let (s', a') = f s a in (s', (x, a'))
+  unit s u = case u of
+    UDef i x a b -> let (s1, a') = f s a; (s2, b') = f s1 b in (s2, UDef i x a' b')
+    _ -> (s, u)
+  branch s (c, (xs, rs, b)) =
+    let (s1, rs') = list (\t (RecR j n es y) -> let (t', es') = list f t es in (t', RecR j n es' y)) s rs
+        (s2, b') = f s1 b
+    in (s2, (c, (xs, rs', b')))
+  arg s a = case a of { ATm x -> let (s', x') = f s x in (s', ATm x'); _ -> (s, a) }
+  mexp s m = case m of
+    MVar _ -> (s, m)
+    MSub n x -> let (s', n') = mexp s n in (s', MSub n' x)
+    MApp n as -> let (s1, n') = mexp s n; (s2, as') = list arg s1 as in (s2, MApp n' as')
+  list g s xs = case xs of
+    [] -> (s, [])
+    (x : rest) -> let (s1, y) = g s x; (s2, ys) = list g s1 rest in (s2, y : ys)
+
+-- the immediate subexpressions rebuilt by f
+descend :: (Exp -> Exp) -> Exp -> Exp
+descend f = snd . descendS (\_ x -> ((), f x)) ()
+
+-- the immediate subexpressions
+subExps :: Exp -> [Exp]
+subExps e = fst (descendS (\k x -> (k . (x :), x)) id e) []
+
 -- the holes of a term whose filling failed: Unfilled (an error when used),
 -- so that they make no equalities in a run that trusts that definition
 unfilledHoles :: Exp -> Exp
 unfilledHoles e = case e of
   Hole -> Unfilled
-  App a b -> App (go a) (go b); Lam x b -> Lam x (go b); Pi x a b -> Pi x (go a) (go b)
-  Let us b -> Let (map unit us) (go b)
-  Sum i ix cs -> Sum i [ (x, go a) | (x, a) <- ix ] [ (c, [ (x, go a) | (x, a) <- tel ], map go es) | (c, tel, es) <- cs ]
-  Con c as -> Con c (map go as)
-  Split i k bs on -> Split i k [ (c, (xs, [ RecR j n (map go es) y | RecR j n es y <- rs ], go b)) | (c, (xs, rs, b)) <- bs ] on
-  Sig x a b -> Sig x (go a) (go b); Pair a b -> Pair (go a) (go b); Fst a -> Fst (go a); Snd a -> Snd (go a)
-  Proj a l -> Proj (go a) l; ProjU a l -> ProjU (go a) l
-  Id a x y -> Id (go a) (go x) (go y); Refl a -> Refl (go a)
-  IdJ a x c d y p -> IdJ (go a) (go x) (go c) (go d) (go y) (go p)
-  LPi x a -> LPi x (go a); LLam x a -> LLam x (go a); LApp a l -> LApp (go a) l; CPi cs a -> CPi cs (go a)
-  Acc m x -> Acc (unfilledM m) x
-  SegT m fs -> SegT (unfilledM m) [ (x, arg a) | (x, a) <- fs ]
-  New m -> New (unfilledM m)
-  Mem m as x a -> Mem (unfilledM m) (map arg as) x (go a)
-  _ -> e
- where
-  go = unfilledHoles
-  arg a = case a of { ATm x -> ATm (go x); _ -> a }
-  unit u = case u of { UDef i x a b -> UDef i x (go a) (go b); _ -> u }
+  _ -> descend unfilledHoles e
 
 unfilledM :: MExp -> MExp
-unfilledM m = case m of
-  MVar _ -> m
-  MSub n x -> MSub (unfilledM n) x
-  MApp n as -> MApp (unfilledM n) [ case a of { ATm x -> ATm (unfilledHoles x); _ -> a } | a <- as ]
+unfilledM m = case unfilledHoles (Acc m "") of
+  Acc m' _ -> m'
+  _ -> m
 
 -- rename free variables (the binders of the program are unique, so no
 -- capture: Wang's no-shadowing rule)
@@ -290,26 +339,7 @@ renameVars :: [(Name, Name)] -> Exp -> Exp
 renameVars [] e = e
 renameVars ren e = case e of
   Var x -> Var (fromMaybe x (lookup x ren))
-  App a b -> App (go a) (go b); Lam x b -> Lam x (go b); Pi x a b -> Pi x (go a) (go b)
-  Let us b -> Let (map unit us) (go b)
-  Sum i ix cs -> Sum i [ (x, go a) | (x, a) <- ix ] [ (c, [ (x, go a) | (x, a) <- tel ], map go es) | (c, tel, es) <- cs ]
-  Con c as -> Con c (map go as)
-  Split i k bs on -> Split i k [ (c, (xs, [ RecR j n (map go es) y | RecR j n es y <- rs ], go b)) | (c, (xs, rs, b)) <- bs ] on
-  Sig x a b -> Sig x (go a) (go b); Pair a b -> Pair (go a) (go b); Fst a -> Fst (go a); Snd a -> Snd (go a)
-  Proj a l -> Proj (go a) l; ProjU a l -> ProjU (go a) l
-  Id a x y -> Id (go a) (go x) (go y); Refl a -> Refl (go a)
-  IdJ a x c d y p -> IdJ (go a) (go x) (go c) (go d) (go y) (go p)
-  LPi x a -> LPi x (go a); LLam x a -> LLam x (go a); LApp a l -> LApp (go a) l; CPi cs a -> CPi cs (go a)
-  Acc m x -> Acc (mexp m) x
-  SegT m fs -> SegT (mexp m) [ (x, arg a) | (x, a) <- fs ]
-  New m -> New (mexp m)
-  Mem m as x a -> Mem (mexp m) (map arg as) x (go a)
-  _ -> e
- where
-  go = renameVars ren
-  arg a = case a of { ATm x -> ATm (go x); _ -> a }
-  mexp m = case m of { MVar _ -> m; MSub n x -> MSub (mexp n) x; MApp n as -> MApp (mexp n) (map arg as) }
-  unit u = case u of { UDef i x a b -> UDef i x (go a) (go b); _ -> u }
+  _ -> descend (renameVars ren) e
 
 ------------------------------------------------------------------------
 -- 2.  Values
@@ -2359,40 +2389,11 @@ hasHole :: Exp -> Bool
 hasHole e = case e of
   Hole         -> True
   ProjU _ _    -> True
-  Mem _ _ _ a  -> hasHole a
-  App a b      -> hasHole a || hasHole b
-  Lam _ b      -> hasHole b
-  Pi _ a b     -> hasHole a || hasHole b
-  Let us b     -> any unitHole us || hasHole b
-  Sum _ ix cs -> any (hasHole . snd) ix || any (\(_, tel, es) -> any (hasHole . snd) tel || any hasHole es) cs
-  Con _ as     -> any hasHole as
   -- a split whose recursive results are not yet annotated is filled too,
   -- and one whose number of indices is not known (INDEXED.md), and one
   -- that may be on a record
-  Split _ k bs on -> k < 0 || on == OnUnknown || any (\(_, (_, rs, b)) -> any (\(RecR j _ _ _) -> j < 0) rs || hasHole b) bs
-  Sig _ a b    -> hasHole a || hasHole b
-  Pair a b     -> hasHole a || hasHole b
-  Fst a        -> hasHole a
-  Snd a        -> hasHole a
-  Proj a _     -> hasHole a
-  Id a x y     -> any hasHole [a, x, y]
-  Refl a       -> hasHole a
-  IdJ a x c d y p -> any hasHole [a, x, c, d, y, p]
-  LPi _ a      -> hasHole a
-  LLam _ a     -> hasHole a
-  LApp a _     -> hasHole a
-  CPi _ a      -> hasHole a
-  Acc m _      -> mHole m
-  SegT m fs    -> mHole m || any (argHole . snd) fs
-  New m        -> mHole m
-  _            -> False
- where
-  argHole (ATm a) = hasHole a
-  argHole _       = False
-  mHole m = case m of
-    MVar _    -> False
-    MSub n _  -> mHole n
-    MApp n as -> mHole n || any argHole as
+  Split _ k bs on | k < 0 || on == OnUnknown || any (\(_, (_, rs, _)) -> any (\(RecR j _ _ _) -> j < 0) rs) bs -> True
+  _            -> any hasHole (subExps e)
 
 unitHole :: Unit -> Bool
 unitHole u = case u of
@@ -3127,24 +3128,14 @@ freeNamesE e0 = go [] e0
   go bs e = case e of
     Var x        -> [ x | x `notElem` bs ]
     U l          -> lv bs l
-    App a b      -> go bs a ++ go bs b
     Lam x b      -> go (x : bs) b
     Pi x a b     -> go bs a ++ go (x : bs) b
     Sig x a b    -> go bs a ++ go (x : bs) b
     Let us b     -> let bs' = [ unitName u | u <- us ] ++ bs
                     in concat [ go bs' a ++ go bs' t | UDef _ _ a t <- us ] ++ go bs' b
     Sum _ ix cs -> tel bs ix ++ concat [ tel bs t ++ concatMap (go (map fst t ++ bs)) es | (_, t, es) <- cs ]
-    Con _ as     -> concatMap (go bs) as
     Split _ _ br _ -> concat [ go (xs ++ recNames rs ++ bs) b | (_, (xs, rs, b)) <- br ]
-    Pair a b     -> go bs a ++ go bs b
-    Fst a        -> go bs a
-    Snd a        -> go bs a
-    Proj a _     -> go bs a
-    ProjU a _    -> go bs a
     Mem m as _ a -> me bs m ++ concatMap (arg bs) as ++ go bs a
-    Id a x y     -> go bs a ++ go bs x ++ go bs y
-    Refl a       -> go bs a
-    IdJ a x c d y p -> concatMap (go bs) [a, x, c, d, y, p]
     LPi x a      -> go (x : bs) a
     LLam x a     -> go (x : bs) a
     LApp a l     -> go bs a ++ lv bs l
@@ -3152,7 +3143,7 @@ freeNamesE e0 = go [] e0
     Acc m _      -> me bs m
     SegT m fs    -> me bs m ++ concat [ arg bs a | (_, a) <- fs ]
     New m        -> me bs m
-    Hole         -> []
+    _            -> concatMap (go bs) (subExps e)
   tel _ [] = []
   tel bs ((x, a) : t) = go bs a ++ tel (x : bs) t
   lv bs l = case l of

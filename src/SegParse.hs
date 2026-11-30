@@ -1492,50 +1492,10 @@ numE0 pre e = snd (numE pre 0 e)
 
 numE :: String -> Int -> Exp -> (Int, Exp)
 numE pre n e = case e of
-  U _          -> (n, e)
-  Var _        -> (n, e)
-  Hole         -> (n, e)
-  App a b      -> two App a b
-  Lam x b      -> one (Lam x) b
-  Pi x a b     -> two (Pi x) a b
-  Sig x a b    -> two (Sig x) a b
   Let us b     -> let us' = numberUnits (pre ++ "#" ++ show n ++ "let") us
                       (n', b') = numE pre (n + 1) b
                   in (n', Let us' b')
-  Sum t ix cs -> let (n0, ix') = numTel n ix
-                     (n', cs') = mapL (\m (c, tel, es) -> let (m', tel') = numTel m tel
-                                                              (m'', es') = numL m' es
-                                                          in (m'', (c, tel', es'))) n0 cs
-                 in (n', Sum t ix' cs')
-  Con c as     -> let (n', as') = numL n as in (n', Con c as')
-  Split t k bs on -> let (n', bs') = mapL (\m (c, (xs, rs, b)) -> let (m', b') = numE pre m b in (m', (c, (xs, rs, b')))) n bs
-                   in (n', Split t k bs' on)
-  Pair a b     -> two Pair a b
-  Fst a        -> one Fst a
-  Snd a        -> one Snd a
-  Proj a l     -> one (\a' -> Proj a' l) a
-  ProjU a l    -> one (\a' -> ProjU a' l) a
-  Mem m as l a -> one (\a' -> Mem m as l a') a      -- never in source
-  Id a x y     -> let (n', [a', x', y']) = numL n [a, x, y] in (n', Id a' x' y')
-  Refl a       -> one Refl a
-  IdJ a x c d y p -> let (n', [a', x', c', d', y', p']) = numL n [a, x, c, d, y, p]
-                     in (n', IdJ a' x' c' d' y' p')
-  LPi x a      -> one (LPi x) a
-  LLam x a     -> one (LLam x) a
-  LApp a l     -> one (\a' -> LApp a' l) a
-  CPi cs a     -> one (CPi cs) a
-  Acc m x      -> let (n', m') = numM pre n m in (n', Acc m' x)
-  SegT m fs    -> let (n1, m') = numM pre n m
-                      (n2, fs') = mapL (\k (x, a) -> let (k', a') = numA pre k a in (k', (x, a'))) n1 fs
-                  in (n2, SegT m' fs')
-  New m        -> let (n', m') = numM pre n m in (n', New m')
- where
-  one f a = let (n', a') = numE pre n a in (n', f a')
-  two f a b = let (n1, a') = numE pre n a
-                  (n2, b') = numE pre n1 b
-              in (n2, f a' b')
-  numL m as = mapL (numE pre) m as
-  numTel m tel = mapL (\k (x, a) -> let (k', a') = numE pre k a in (k', (x, a'))) m tel
+  _            -> descendS (numE pre) n e
 
 numM :: String -> Int -> MExp -> (Int, MExp)
 numM pre n m = case m of
@@ -1576,7 +1536,7 @@ pathUnits = map unit
   -- local definitions inside other expressions
   inner e = case e of
     Let us b -> Let (pathUnits us) (inner b)
-    _        -> mapExp inner e
+    _        -> descend inner e
 
 pathE :: Id -> [[String]] -> Exp -> Exp
 pathE i p e = case e of
@@ -1590,18 +1550,6 @@ pathE i p e = case e of
 -- the id of the split or sum at a path in a definition
 pathId :: Id -> [[String]] -> Id
 pathId i p = i ++ "\0" ++ show p
-
--- one level of subexpressions
-mapExp :: (Exp -> Exp) -> Exp -> Exp
-mapExp f e = case e of
-  App a b -> App (f a) (f b); Lam x b -> Lam x (f b); Pi x a b -> Pi x (f a) (f b)
-  Sig x a b -> Sig x (f a) (f b); Pair a b -> Pair (f a) (f b); Fst a -> Fst (f a); Snd a -> Snd (f a)
-  Con c as -> Con c (map f as)
-  Proj a l -> Proj (f a) l; ProjU a l -> ProjU (f a) l
-  Id a x y -> Id (f a) (f x) (f y); Refl a -> Refl (f a)
-  IdJ a x c d y p -> IdJ (f a) (f x) (f c) (f d) (f y) (f p)
-  LPi x a -> LPi x (f a); LLam x a -> LLam x (f a); LApp a l -> LApp (f a) l; CPi cs a -> CPi cs (f a)
-  _ -> e
 
 -- the data types and splits in a record body, at any position.  Data
 -- types, records and splits are compared by name; a record body holds
@@ -1658,14 +1606,6 @@ splitReport = concatMap unit
     Let us b       -> concatMap local us ++ other i b
     _              -> concatMap (other i) (subExps e)
   shortI = takeWhile (/= '#')
-  subExps e = case e of
-    App a b -> [a, b]; Lam _ b -> [b]; Pi _ a b -> [a, b]; Sig _ a b -> [a, b]
-    Pair a b -> [a, b]; Fst a -> [a]; Snd a -> [a]; Con _ as -> as
-    Proj a _ -> [a]; ProjU a _ -> [a]
-    Id a x y -> [a, x, y]; Refl a -> [a]; IdJ a x c d y p -> [a, x, c, d, y, p]
-    LPi _ a -> [a]; LLam _ a -> [a]; LApp a _ -> [a]; CPi _ a -> [a]
-    SegT _ fs -> [ a | (_, ATm a) <- fs ]
-    _ -> []
 
 ------------------------------------------------------------------------
 -- No shadowing between variables and levels (Wang).  The dependencies of
@@ -1709,12 +1649,7 @@ shadowReport = units "" S.empty
     MVar _    -> []
     MSub a _  -> mexp w sc a
     MApp a as -> mexp w sc a ++ concat [ expr w sc e | ATm e <- as ]
-  subs e = case e of
-    App a b -> [a, b]; Pair a b -> [a, b]; Fst a -> [a]; Snd a -> [a]; Con _ as -> as
-    Proj a _ -> [a]; ProjU a _ -> [a]
-    Id a x y -> [a, x, y]; Refl a -> [a]; IdJ a x c d y p -> [a, x, c, d, y, p]
-    LApp a _ -> [a]; CPi _ a -> [a]
-    _ -> []
+  subs = subExps
 
 ------------------------------------------------------------------------
 -- Code identities.  Every binder local to an expression (lambda, Pi,
@@ -1751,7 +1686,6 @@ binderE pre e0 = snd (go M.empty 0 e0)
   go ren n e = case e of
     Var x        -> (n, Var (M.findWithDefault x x ren))
     U l          -> (n, U (lv ren l))
-    App a b      -> two App a b
     Lam x b      -> let (x', ren', n1) = bind ren n x; (n2, b') = go ren' n1 b in (n2, Lam x' b')
     Pi x a b     -> let (n1, a') = go ren n a; (x', ren', n2) = bind ren n1 x; (n3, b') = go ren' n2 b in (n3, Pi x' a' b')
     Sig x a b    -> let (n1, a') = go ren n a; (x', ren', n2) = bind ren n1 x; (n3, b') = go ren' n2 b in (n3, Sig x' a' b')
@@ -1759,11 +1693,6 @@ binderE pre e0 = snd (go M.empty 0 e0)
     LLam x a     -> let (x', ren', n1) = bind ren n x; (n2, a') = go ren' n1 a in (n2, LLam x' a')
     LApp a l     -> let (n1, a') = go ren n a in (n1, LApp a' (lv ren l))
     CPi cs a     -> let (n1, a') = go ren n a in (n1, CPi [ Cs (lv ren l) r (lv ren m) | Cs l r m <- cs ] a')
-    Let us b     -> let (n1, us') = mapL (\k u -> case u of
-                                          UDef i x a t -> let (k1, a') = go ren k a; (k2, t') = go ren k1 t in (k2, UDef i x a' t')
-                                          _ -> (k, u)) n us
-                        (n2, b') = go ren n1 b
-                    in (n2, Let us' b')
     -- the indices: the names the lambdas bound (renamed there), their
     -- types; a target is in the scope of the fields (kept)
     Sum t ix cs  -> let (n0, ix') = mapL (\k (x, a) -> let (k', a') = go ren k a in (k', (M.findWithDefault x x ren, a'))) n ix
@@ -1772,31 +1701,18 @@ binderE pre e0 = snd (go M.empty 0 e0)
                                           ren' = foldr M.delete ren (map fst tel)
                                           (k'', es') = mapL (go ren') k' es
                                       in (k'', (c, tel', es'))) n0 cs in (n1, Sum t ix' cs')
-    Con c as     -> let (n1, as') = mapL (go ren) n as in (n1, Con c as')
     Split t sk bs on -> let (n1, bs') = mapL (\k (c, (xs, rs, b)) ->
                                       let (xs', ren', k1) = foldl (\(acc, r, kk) x -> let (x', r', kk') = bind r kk x in (acc ++ [x'], r', kk')) ([], ren, k) xs
                                           (ys', ren'', k1') = foldl (\(acc, r, kk) x -> let (x', r', kk') = bind r kk x in (acc ++ [x'], r', kk')) ([], ren', k1) (recNames rs)
                                           (k2, b') = go ren'' k1' b
                                       in (k2, (c, (xs', [ RecR j m es y | (RecR j m es _, y) <- zip rs ys' ], b')))) n bs
                     in (n1, Split t sk bs' on)
-    Pair a b     -> two Pair a b
-    Fst a        -> one Fst a
-    Snd a        -> one Snd a
-    Proj a l     -> one (\a' -> Proj a' l) a
-    ProjU a l    -> one (\a' -> ProjU a' l) a
-    Mem m as l a -> one (\a' -> Mem m as l a') a      -- never in source
-    Id a x y     -> let (n1, [a', x', y']) = mapL (go ren) n [a, x, y] in (n1, Id a' x' y')
-    Refl a       -> one Refl a
-    IdJ a x c d y p -> let (n1, [a', x', c', d', y', p']) = mapL (go ren) n [a, x, c, d, y, p] in (n1, IdJ a' x' c' d' y' p')
     Acc m x      -> let (n1, m') = goM ren n m in (n1, Acc m' x)
     SegT m fs    -> let (n1, m') = goM ren n m
                         (n2, fs') = mapL (\k (x, a) -> let (k', a') = goA ren k a in (k', (x, a'))) n1 fs
                     in (n2, SegT m' fs')
     New m        -> let (n1, m') = goM ren n m in (n1, New m')
-    Hole         -> (n, Hole)
-   where
-    one f a = let (n1, a') = go ren n a in (n1, f a')
-    two f a b = let (n1, a') = go ren n a; (n2, b') = go ren n1 b in (n2, f a' b')
+    _            -> descendS (go ren) n e
   -- a constructor telescope: its names are kept (they are its fields)
   telG _ k [] = (k, [])
   telG ren k ((x, a) : t) = let (k1, a') = go ren k a; (k2, t') = telG (M.delete x ren) k1 t in (k2, (x, a') : t')
@@ -1916,9 +1832,4 @@ surveyRecords rus = do
     LPi _ a -> expUses a
     LLam _ a -> expUses a
     _ -> concatMap expUses (subE e)
-  subE e = case e of
-    App a b -> [a, b]; Pair a b -> [a, b]; Fst a -> [a]; Snd a -> [a]; Con _ as -> as
-    Proj a _ -> [a]; ProjU a _ -> [a]
-    Id a x y -> [a, x, y]; Refl a -> [a]; IdJ a x c d y p -> [a, x, c, d, y, p]
-    LApp a _ -> [a]; CPi _ a -> [a]
-    _ -> []
+  subE = subExps
