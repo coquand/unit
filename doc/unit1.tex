@@ -99,7 +99,8 @@ kind, and to use a theorem stated in a context one gives an instance of
 the context; the body is neither copied nor checked again.
 Section~\ref{sec:defs} describes what distinguishes \sys\ from other
 systems, its treatment of definitions, compared with that of Frege and
-of HOL. Section~\ref{sec:method} shows how the checker traces how many
+of HOL, and its implementation by closures, one form for every kind of
+declaration. Section~\ref{sec:method} shows how the checker traces how many
 times each definition is unfolded, and how this trace is compared with
 an informal proof. Section~\ref{sec:results} lists the examples and the
 developments checked, with tables of times and unfoldings.
@@ -123,10 +124,14 @@ x\,(\Delta) : A = t & \text{a definition}\\
 \end{array}
 \]
 A file is a module. Terms are those of a dependent type theory with
-typed abstraction $\lambda(x:A).\,t$, $\Pi$, $\Sigma$, an identity type
-with its eliminator $J$, cumulative universes \kw{U}\,$l$ indexed by
-level expressions, and products over levels and over constraints
-between levels~\cite{BCDE}.
+typed abstraction $\lambda(x:A).\,t$, written \verb|\ (x : A) -> t|, $\Pi$,
+$\Sigma$, an identity type with its eliminator $J$, cumulative universes
+\kw{U}\,$l$ indexed by level expressions, and products over levels and over
+constraints between levels~\cite{BCDE}. The domain of an abstraction may
+be omitted, \verb|\ x -> t|: it is then the domain of the product the
+abstraction is checked against, written back as a term before checking
+(Section~\ref{sec:conv}). The checker always sees the domain, checks that
+it is a type and that it is the domain of that product.
 
 A list of declarations is checked in order, each in the context of the
 declarations before it, and then added to it; a definition stays a
@@ -210,8 +215,10 @@ The body of a record contains only parameters, its fields, and
 definitions. A record type $R[\vec p]$ gives the parameters of the
 header, and \kw{new}\,$R[\vec p,\vec v]$ gives the fields. Fixing a
 field, $R[\vec p][x:=e]$, gives the type of the elements whose field $x$
-is $e$, and for every such element the field $x$ computes to $e$
-(Section~\ref{sec:values}). Records, data types and definitions by
+is $e$: a projection $t.x$ from an element of this type is read as $e$
+(Section~\ref{sec:values}). There is no subtyping: an element of
+$R[\vec p]$ is not one of $R[\vec p][x:=e]$, nor conversely, and the
+passage between them gives the fields again. Records, data types and definitions by
 cases are compared by name, so they are declarations, never terms; they
 occur in modules, not in records.
 
@@ -295,37 +302,90 @@ the first lemmas of the \emph{Begriffsschrift} translated into
 \textsc{Automath} notation, type checking felt similar to what one does
 when trying to understand a proof.
 
-\subsection{Values}
+\subsection{Closures}\label{sec:values}
 
-The checker computes with values. A definition is not replaced by its
-body: a use of a definition $f$ is a value of its own,
-$\langle f;\rho\rangle$, which records $f$ and the values $\rho$ of the
-variables in scope at its declaration, the \emph{arguments} of the use.
-The body is computed only where it is needed. This representation, a
-closure, comes from~\cite{C96,Wang} and was used in the implementation
-of \texttt{cubicaltt}~\cite{cubicaltt}. Computing with values in this way is
-explained, with small implementations, by Kov\'acs~\cite{Kov}. A member $M[\vec a].f$ of an
-instance is $\langle f;\rho,\vec a\rangle$. Nothing is copied: $f$ keeps
-one identity wherever it is used, so two uses of $f$ can be recognised
-as the same by comparing their arguments.
+The checker computes with values, and a value that is not built by a
+constructor is a \emph{closure} $\langle c;\rho\rangle$: a piece of code
+$c$, which has an identity, and an environment $\rho$, which gives the
+values of the variables in scope at $c$. This representation comes
+from~\cite{C96,Wang} and was used in the implementation of
+\texttt{cubicaltt}~\cite{cubicaltt}; computing with values in this way
+is explained, with small implementations, by Kov\'acs~\cite{Kov}. In
+\sys\ one form serves for every kind of declaration:
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+the code $c$ & the closure $\langle c;\rho\rangle$\\
+\midrule
+an abstraction $\lambda(x:A).t$, a product, a $\Sigma$ & a function (with its domain), a family of types\\
+a definition $f$ & a use of $f$\\
+a data type, a \kw{split} & the type, the function by cases\\
+a module, a record & an instance, a record type, an element \kw{new}\,$R[\dots]$\\
+\bottomrule
+\end{tabular}
+\end{center}
+Every declaration, and every binder occurring in a term, has an identity
+given by the resolver; two declarations with the same text are
+different code.
 
-\paragraph{Neutral values carry their type.}\label{sec:values} A value
-that is not an introduction is \emph{neutral}: a variable, a parameter, a
-use $\langle f;\rho\rangle$ of a definition, or a \kw{split} at a value
-that is not a constructor, followed by eliminations (applications,
-projections, $J$). Its head carries its type: a variable the type of its
-binder, a parameter its declared type, $\langle f;\rho\rangle$ the type of
-$f$ in $\rho$, a \kw{split} the type of the definition whose body it is.
-The type of an elimination is computed from the type of its head (the
-codomain at the argument, the type of the field), only when it is asked
-for and only to its outer form. An abstraction value carries the type of
-its variable. These types are never compared or printed.
+\paragraph{Static and dynamic parts.} An environment consists of the
+values of variables and levels, its \emph{dynamic} part, and of groups
+of definitions, its \emph{static} part. A group is entered as written,
+and nothing in it is evaluated; it is determined by the variables
+before it. Two closures with the same code are therefore equal when
+their dynamic parts are equal. This is the first stage of conversion
+(Section~\ref{sec:conv}), and it is one rule for a lemma, a data type,
+a \kw{split}, a record type and an abstraction. It compares all the
+variables of the environment, not only those that $c$ uses: it is a
+sufficient condition, and when it fails conversion opens the
+definition, unless the definition is locked.
 
-They give the rule of fixed fields: a projection $e.x$ from a neutral $e$
-whose type is $R[\vec p][x:=a]$ is $a$, and a definition $d$ of the body
-of $R$ at $e$ is $\langle d;\vec p,e\rangle$, the parameters being those
-the type gives. So $e.x\equiv a$ for every neutral $e : R[\vec p][x:=a]$,
-a variable as well as an application or a projection, by computation.
+\paragraph{No substitution.} Applying a closure extends its
+environment, and so does an instance: $M[\vec a]$ binds the parameters
+of $M$ to $\vec a$, and a member $M[\vec a].f$ is
+$\langle f;\rho,\vec a\rangle$. No term is substituted, copied or
+checked again; substitution, a theorem about the calculus, is not an
+operation of its implementation. In \texttt{examples/closures.seg},
+\begin{verbatim}
+  module M (n : N) { h : N -> N = \ x -> n ; } ;
+  module M1 = M[zero] ;
+  good : Id (N -> N) (M[zero].h) (M1.h) = refl M1.h ;
+\end{verbatim}
+both sides are the closure $\langle h;n:=\kw{zero}\rangle$, equal at
+the first stage, with nothing opened. Two modules \kw{A} and \kw{B}
+declaring \verb|g : N -> N = \ x -> f| with different
+definitions of \kw{f} give \kw{A.g} and \kw{B.g}, which are different.
+
+\paragraph{Unfolding and locks.} The body of $\langle f;\rho\rangle$ is
+evaluated only when weak head reduction needs its head. Evaluation never
+consults the locks (Section~\ref{sec:checker}); only weak head reduction
+does. So a value is the same whatever the strategy, and a lock declared
+after a module applies to the members of its instances.
+
+\paragraph{Terms are read in an environment.} A value computed while
+checking contains the generic variables of the checking context. It
+means nothing in another environment, for instance in an instance of
+the module being checked, where those variables are the arguments. This
+is why an omitted argument is written back as a term of the current
+scope (Section~\ref{sec:conv}), and why a solution that cannot be named
+there is an error.
+
+\paragraph{Neutral values.} A value that is not an introduction is
+\emph{neutral}: a variable, a parameter, a use $\langle f;\rho\rangle$
+of a definition, or a \kw{split} at a value that is not a constructor,
+followed by eliminations (applications, projections, $J$). Its type is
+not stored, with one exception: a variable of a record type carries its
+record and the parameters its type gives. A definition $d$ of the body
+of $R$ at an element $e$ is the closure $\langle d;\vec p,e\rangle$,
+compared by $d$, $\vec p$ and $e$, never by the fields of $e$.
+
+\paragraph{Fixed fields.} For $e : R[\vec p][x:=a]$, a projection $e.x$
+is written as $a$ where it is checked: the type, known there, gives the
+field. This holds for every $e$ of this type, a variable as well as an
+application or a projection. The value $e.x$ itself is not $a$:
+conversion is not given the types of what it compares, so it does not
+see fixed fields, and an equality holds at every instance of a module if
+it holds in the module.
 
 \subsection{Conversion}\label{sec:conv}
 
@@ -367,12 +427,11 @@ of univalent type theory takes more than 30~s instead of 1.5--4~s.
 by its non-manifest fields, those declared $x : A$; a manifest field,
 declared $x : A = e$, is computed from them. An element
 $\kw{new}\,R[\vec p,\vec v]$ is equal to a value $e$ not of this form
-when each $v_i$ is equal to $e.x_i$. Two neutrals are compared by their
-heads and eliminations, except when their types fix every non-manifest
-field: then their fields compute to the fixed values, and they are equal
-when these are. Conversion is not given the type of what it compares;
-it can decide this case because a neutral carries its type
-(Section~\ref{sec:values}).
+when each $v_i$ is equal to $e.x_i$. A \kw{split} on a record computes
+on every element, binding its pattern variables to the projections, and
+two variables of a record with no fields are equal. As for $\Sigma$, the
+rule is untyped: the two sides have the same type, so the parameters are
+not compared.
 
 \paragraph{The expected type is opened only for introductions.} An elimination (an application, a
 projection) is checked by inferring its type and comparing it with the
@@ -384,7 +443,8 @@ has been applied.
 \paragraph{Notation.} Omitted arguments are filled by one-way matching
 of the inferred types of the explicit arguments against the domains,
 never by unification; two different solutions for a hole are an error.
-A solution is written back as a term in the current scope. The names in
+A solution is written back as a term in the current scope, since a
+value has a meaning only in its environment (Section~\ref{sec:values}). The names in
 scope are recognised by a restriction of stage~1 that opens nothing at
 any depth: strict equality, or the same definition at arguments compared
 in the same way, with no head step. A reader who writes an omitted
@@ -438,11 +498,11 @@ during its check, with multiplicities. We distinguish the
 definitions opened: \kw{opened 2: Frege.her*3 Frege.Rplus*2} is five unfoldings of
 two definitions. The unfolding of a data type to
 its constructors is not counted: it is reading a declaration, not
-opening a construction. The counters are active while a declaration's
-checking result is evaluated, including argument matching and writing
-back inferred arguments when these are forced in that interval. They
-are not restricted to the final comparison of the inferred and expected
-types. Parsing and name resolution are outside this interval; diagnostic
+opening a construction. The counters are active while the filled
+declaration is checked: the filling pass, which finds the omitted
+arguments and the domains of abstractions and writes them back as terms,
+is not counted. They are not restricted to the final comparison of the
+inferred and expected types. Parsing and name resolution are outside this interval; diagnostic
 printing after the result is obtained is also outside it. With lazy
 evaluation, shared work is attributed to the declaration that forces it.
 The reported times are CPU times for these intervals. Unfolding counts
@@ -563,10 +623,8 @@ no comparison. Step~4 of the method traced it to the checker: a
 variable bound by $\lambda$, here \kw{h3 : her @a P}, was tested for
 having a record type, and the test put its type in weak head normal
 form. This is the third case of~(H2), unnecessary work in the checker,
-and not counting it removed 167\,702 unfoldings from the model of
-Table~\ref{tab:totals}. A variable now carries its type, which is put
-in weak head normal form only when a projection from it asks for a
-field, and this is not counted as an opening. Finally,
+and not counting it removed 167\,702 unfoldings from the model. Deciding whether a variable has a record type
+is work of the checker, and is not counted as an opening. Finally,
 Frege's proof of transitivity takes for $P$ the closure
 \kw{Rplus x} itself, which is in \kw{U (a+)} and not in \kw{U a}; the
 formal proof keeps the given $P$ and uses \kw{lem1} at the instance
@@ -580,20 +638,20 @@ The method was applied to the following developments.
 \begin{itemize}
 \item A model of univalent type theory over a base category with an
   interval, with finite posets and simplicial sets as instances, and the
-  localisation at a modality of Sattler (18\,051 declarations).
+  localisation at a modality of Sattler (18\,104 declarations).
 \item Synthetic algebraic geometry \cite{SAG}: schemes, the \'etale
   topology and Severi--Brauer varieties, up to the theorem that a
   Severi--Brauer variety with a point is projective space, from the
   axioms and a left exact sheafification for the \'etale
-  topology (15\,770 declarations).
+  topology (15\,914 declarations).
 \item Synthetic Stone duality~\cite{SSD}: Stone spaces and countably
   presented Boolean algebras up to its Theorem~4.18, and sequential
-  colimits and first cohomology up to its Theorem~5.16 (3310 and 4466
+  colimits and first cohomology up to its Theorem~5.16 (3397 and 4507
   declarations in its two parts, which share some files).
 \item Cohomology in synthetic Stone duality~\cite{CCA}, on top of the
   previous one: the cohomology of compact Hausdorff spaces, up to the
   comparison of $H^n$ with \v{C}ech cohomology as a natural isomorphism
-  of groups (8564 declarations with the files it reuses).
+  of groups (8605 declarations with the files it reuses).
 \item Commutative algebra includes finite free resolutions~\cite{CQ},
   \S\S2--8: McCoy's theorems, the Buchsbaum--Eisenbud structure theorem
   and Hilbert--Burch, also without bases. Other developments cover
@@ -604,7 +662,7 @@ The method was applied to the following developments.
   theorem of~\cite{ACL}, done by \v{C}ech cohomology; Jacobian
   regularity and the flatness of $A[X,Y][1/J]/(F,G)$ over any
   commutative ring. These share a library of polynomials, determinants
-  and exterior algebra (6752 to 14\,190 declarations in six parts).
+  and exterior algebra (7036 to 14\,233 declarations in six parts).
 \item Quasi-compact quasi-separated schemes as locally ringed
   lattices~\cite{Zeu}: $\operatorname{Spec}$ and its universal property,
   gluing, the line with doubled origin and the projective line (qcqs and
@@ -613,19 +671,19 @@ The method was applied to the following developments.
   points~\cite{ZH}, fully faithful, with its essential image, giving an
   equivalence between the univalent categories of qcqs schemes as
   locally ringed lattices and as functors, also relative to a base ring;
-  and Serre's affineness criterion (16\,141 declarations).
+  and Serre's affineness criterion (22\,434 declarations).
 \item Zariski's main theorem in the form of~\cite{ACL}, over any
   commutative ring and in every dimension, by lifting finite sections.
   Its application is the local structure of \'etale algebras: an \'etale
   algebra over a residually discrete local ring is standard \'etale near
   a prime above the maximal ideal, checked with ZMT proved, and for a
-  flat unramified algebra by a flatness transfer theorem (21\,057 and
-  7076 declarations). Over any commutative ring $A$, a finitely
+  flat unramified algebra by a flatness transfer theorem (21\,224 and
+  7144 declarations). Over any commutative ring $A$, a finitely
   presented, formally \'etale $A$-algebra $E$ is locally standard \'etale:
   there merely are $h_1,\dots,h_n$ in $E$ with $\sum c_ih_i=1$ and each
   $E[1/h_i]$ isomorphic to $A[X]_{gf'}/(f)$ with $f$ monic. This includes
   the field case, the structure of finite \'etale algebras over a
-  discrete field (41\,274 declarations).
+  discrete field (20\,134 declarations).
 \end{itemize}
 The gcd-domain development now follows the direct content induction of
 Mines--Richman--Ruitenburg (Chapter~IV, \S4, Lemma~4.3), removing the
@@ -636,7 +694,7 @@ no longer imports Dedekind--Mertens. The proof and its correspondence
 with the checked declarations are described in
 \texttt{doc/gcd-polynomial.tex} and \texttt{doc/zmt-gcd-cech.tex}.
 In the first two, about half of the declarations open no definition at
-all (10\,026 and 9072). Stone duality, its cohomology and the later
+all (10\,158 and 9239). Stone duality, its cohomology and the later
 developments were written from the start by the
 rules of Section~\ref{sec:method}, comparing after each file what its
 declarations open with what their texts cite.
@@ -664,27 +722,29 @@ checker described here.
 \toprule
 development & entry point & declarations & time\\
 \midrule
-model of univalent type theory & \texttt{core} & 18\,051 & 46.5 s\\
-schemes, \'etale, Severi--Brauer & \texttt{sag/chatelet} & 15\,770 & 7.3 s\\
-Stone duality & \texttt{sag/stone} & 3\,310 & 1.0 s\\
-sequential colimits, $H^1$ & \texttt{sag/stoneseq} & 4\,466 & 1.4 s\\
-cohomology, \v{C}ech comparison & \texttt{sag/ccacoh} & 8\,564 & 4.1 s\\
-finite free resolutions & \texttt{sag/cffr} & 9\,622 & 5.6 s\\
-\quad without bases & \texttt{sag/cffru} & 14\,190 & 8.5 s\\
-grade, Wiebe's theorem & \texttt{sag/wiebe} & 8\,354 & 3.2 s\\
-depth 2, Sharpe's theorem & \texttt{sag/depth2} & 8\,386 & 3.4 s\\
-gcd domains, Zariski main theorem & \texttt{sag/acl-zmt} & 7\,199 & 6.2 s\\
-Jacobian, flatness & \texttt{sag/etale-flat} & 6\,752 & 2.5 s\\
-qcqs schemes, functor of points & \texttt{sag/qcqs} & 16\,141 & 19.1 s\\
-Zariski main theorem, \'etale & \texttt{sag/etale-local-zmt} & 21\,057 & 14.4 s\\
-flat and unramified & \texttt{sag/etale-flat-unramified} & 7\,076 & 2.6 s\\
-\'etale, locally standard & \texttt{sag/etale-field-product-mere} & 41\,274 & 30.2 s\\
+model of univalent type theory & \texttt{core} & 18\,104 & 63.3 s\\
+schemes, \'etale, Severi--Brauer & \texttt{sag/chatelet} & 15\,914 & 6.8 s\\
+Stone duality & \texttt{sag/stone} & 3\,397 & 1.1 s\\
+sequential colimits, $H^1$ & \texttt{sag/stoneseq} & 4\,507 & 1.5 s\\
+cohomology, \v{C}ech comparison & \texttt{sag/ccacoh} & 8\,605 & 4.5 s\\
+finite free resolutions & \texttt{sag/cffr} & 9\,641 & 6.3 s\\
+\quad without bases & \texttt{sag/cffru} & 14\,233 & 9.5 s\\
+grade, Wiebe's theorem & \texttt{sag/wiebe} & 8\,391 & 3.3 s\\
+depth 2, Sharpe's theorem & \texttt{sag/depth2} & 8\,423 & 3.5 s\\
+gcd domains, Zariski main theorem & \texttt{sag/acl-zmt} & 7\,317 & 5.1 s\\
+Jacobian, flatness & \texttt{sag/etale-flat} & 7\,036 & 2.6 s\\
+qcqs schemes, functor of points & \texttt{sag/qcqs} & 22\,434 & 33.8 s\\
+Zariski main theorem, \'etale & \texttt{sag/etale-local-zmt} & 21\,224 & 15.9 s\\
+flat and unramified & \texttt{sag/etale-flat-unramified} & 7\,144 & 2.6 s\\
+\'etale, locally standard & \texttt{sag/etale-field-product-mere} & 20\,134 & 10.2 s\\
 \bottomrule
 \end{tabular}
 \caption{The developments checked by the current checker, none with a
   failure: declarations (with the files they use) and CPU time of the
   whole run, loading included; single runs under macOS on arm64, GHC 9.6.7,
-  \texttt{-O1}.}
+  \texttt{-O1}. The model is checked in five runs, each a quarter of its
+  files (the rest trusted) or its top-level files, and its time is the
+  sum of the five.}
 \label{tab:valid}
 \end{table}
 
@@ -702,46 +762,50 @@ number of unfoldings in one declaration.
 \toprule
 development & declarations & open nothing & unfoldings & above 500 & largest\\
 \midrule
-model of univalent type theory & 18\,051 & 10\,026 & 1\,858\,930 & 601 & 171\,693\\
-schemes, \'etale, Severi--Brauer & 15\,770 & 9\,072 & 255\,647 & 61 & 3\,130\\
-Stone duality & 3\,310 & 1\,785 & 44\,622 & 5 & 953\\
-sequential colimits, $H^1$ & 4\,466 & 2\,443 & 56\,966 & 5 & 953\\
-cohomology, \v{C}ech comparison & 8\,564 & 4\,917 & 102\,630 & 5 & 953\\
-finite free resolutions & 9\,622 & 5\,492 & 134\,666 & 14 & 1\,700\\
-\quad without bases & 14\,190 & 7\,866 & 210\,940 & 24 & 1\,987\\
-grade, Wiebe's theorem & 8\,354 & 4\,705 & 107\,787 & 10 & 1\,360\\
-depth 2, Sharpe's theorem & 8\,386 & 4\,824 & 107\,598 & 10 & 1\,360\\
-gcd domains, Zariski main theorem & 7\,199 & 3\,882 & 1\,968\,137 & 49 & 407\,664\\
-Jacobian, flatness & 6\,752 & 4\,817 & 73\,190 & 9 & 8\,910\\
-qcqs schemes, functor of points & 16\,141 & 9\,892 & 287\,203 & 88 & 8\,280\\
-Zariski main theorem, \'etale & 21\,057 & 12\,378 & 414\,805 & 72 & 25\,673\\
-flat and unramified & 7\,076 & 3\,954 & 89\,940 & 8 & 1\,987\\
-\'etale, locally standard & 41\,274 & 24\,820 & 650\,911 & 102 & 25\,673\\
+model of univalent type theory & 18\,104 & 10\,158 & 1\,514\,063 & 525 & 131\,298\\
+schemes, \'etale, Severi--Brauer & 15\,914 & 9\,239 & 185\,205 & 32 & 3\,131\\
+Stone duality & 3\,397 & 1\,858 & 36\,167 & 3 & 867\\
+sequential colimits, $H^1$ & 4\,507 & 2\,504 & 43\,336 & 2 & 867\\
+cohomology, \v{C}ech comparison & 8\,605 & 5\,009 & 78\,889 & 2 & 867\\
+finite free resolutions & 9\,641 & 5\,569 & 97\,972 & 8 & 1\,657\\
+\quad without bases & 14\,233 & 7\,977 & 155\,330 & 12 & 1\,657\\
+grade, Wiebe's theorem & 8\,391 & 4\,785 & 78\,098 & 5 & 921\\
+depth 2, Sharpe's theorem & 8\,423 & 4\,906 & 77\,909 & 5 & 921\\
+gcd domains, Zariski main theorem & 7\,317 & 4\,084 & 1\,034\,356 & 40 & 203\,861\\
+Jacobian, flatness & 7\,036 & 5\,014 & 61\,153 & 4 & 8\,910\\
+qcqs schemes, functor of points & 22\,434 & 14\,119 & 690\,770 & 95 & 188\,137\\
+Zariski main theorem, \'etale & 21\,224 & 12\,656 & 324\,947 & 44 & 25\,673\\
+flat and unramified & 7\,144 & 4\,076 & 62\,596 & 2 & 910\\
+\'etale, locally standard & 20\,134 & 12\,480 & 167\,180 & 13 & 11\,176\\
 \bottomrule
 \end{tabular}
 \caption{Unfoldings in checking the developments of
   Table~\ref{tab:valid} (\kw{--opened}), with the files they use;
   each $\delta$-step counts once, so a definition opened $n$ times
-  counts $n$ times.}
+  counts $n$ times; only the check of the filled declarations is
+  counted (Section~\ref{sec:method}).}
 \label{tab:totals}
 \end{table}
 Stone duality and its cohomology, written by the rules of
-Section~\ref{sec:method}, have five declarations with more than 500
-unfoldings, all on Boolean algebras and shared by all three. The model was written
+Section~\ref{sec:method}, have at most three declarations with more than
+500 unfoldings; the largest, 867, is on presented Boolean algebras and is
+shared by all three. The model was written
 before these rules. In most of its files what is opened is the decoding
 of element types: a text writes an element of an extension $\Gamma.A$
 as a pair $(\gamma,a)$ without comment, while the checker opens the code
-of the extension at each projection. Its largest declaration opens one definition
-140\,464 times; such declarations have not yet been read against their
-texts. The exterior algebra and determinants of the algebraic
-geometry (2122 declarations with the files they use) cause 29\,801
-unfoldings; the largest declaration causes 1360, almost all of them (1255)
+of the extension at each projection. Its largest declaration causes
+131\,298 unfoldings of 41 definitions, none opened more than 7056 times;
+such declarations have not yet been read against their texts, nor has
+the largest declaration of the qcqs schemes (188\,137 unfoldings, in
+the descent along covers). The exterior algebra and determinants of the
+algebraic geometry (2140 declarations with the files they use) cause
+22\,699 unfoldings; the largest declaration causes 910, of which 829 are
 of two aliases, \kw{Alg} and \kw{Ext}, of notions that have names.
 In the commutative algebra, the largest numbers come from the example of
 the Zariski main theorem: its polynomial identities in five variables
 are checked by computing normal forms, and each opens the multiplication
-and addition of the normal forms some $10^5$ times (407\,664 for the
-largest). This is computation stated as such in the text, not a
+and addition of the normal forms some $5\cdot10^4$ times (203\,861
+unfoldings for the largest). This is computation stated as such in the text, not a
 definition opened silently. In the proof of Zariski's main theorem the
 largest declaration, 25\,673 unfoldings, compares two presentations of
 the same polynomial ring, and 24\,044 of its unfoldings are of the two
@@ -817,7 +881,18 @@ $\lambda$-calculus, with a reduction of their own, and his
 to the way mathematics is written. The declarations and
 modules of \sys\ are inspired by \textsc{Automath}. The theories of \textsc{Half}
 \cite{Ced} are lists of declarations; Wang~\cite{Wang} implements a type
-theory with definitions as closures, which \sys\ follows.
+theory with definitions as closures, which \sys\ follows. The calculi
+formulated between 1984 and 1987~\cite{LFM} separate declarations and
+definitions from the pure calculus: a theory is a list of typed
+constants, where \textsc{Automath} and Barendregt and Rezus~\cite{BR83}
+had rules of their own for books, contexts and defined constants. \sys\
+puts definitions and segments back into the calculus, but adds no rule
+for them: each is a closure (Section~\ref{sec:values}), compared by the
+same three stages. The question raised in~\cite{LFM}, which information
+a checked term should keep so that a reader recovers the mathematical
+choices of a proof, is the question of Section~\ref{sec:method}; the
+answer proposed here is the names, kept as closures, the arguments,
+which are never guessed, and the report of what checking opens.
 
 \paragraph{Controlling unfolding.} Implementations of type theory decide
 what to unfold by heuristics: the kernel described in~\cite{Lean4} unfolds
@@ -905,20 +980,20 @@ open point is the restrictions on local units (a local block cannot
 introduce a data type or a module).
 
 The checker, the examples and the developments are available at
-\url{https://github.com/coquand/unit}. The implementation is about 5700
+\url{https://github.com/coquand/unit}. The implementation is about 6300
 lines of Haskell:
 \begin{center}
 \begin{tabular}{lr}
 \toprule
 part & lines\\
 \midrule
-syntax, values, evaluation, conversion, checking of units and segments & 1850\\
-omitted arguments: matching and writing back & 980\\
+syntax, values, evaluation, conversion, checking of units and segments & 2230\\
+omitted arguments: matching and writing back & 1110\\
 universe levels: the decision of constraints~\cite{BC} & 170\\
-parser and resolver & 1740\\
-printer, with the read-back of values to terms & 170\\
+parser and resolver & 1860\\
+printer, with the read-back of values to terms & 160\\
 strict positivity & 130\\
-driver, checking server and reports & 620\\
+driver, checking server and reports & 670\\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -933,7 +1008,7 @@ files and those depending on them.
 
 \section{Conclusion}
 
-\sys\ is a type checker of about 5700 lines for a dependent type theory
+\sys\ is a type checker of about 6300 lines for a dependent type theory
 with modules in the tradition of \textsc{Automath}, with one treatment of
 definitions and nothing guessed. It has checked a model of univalent
 type theory, synthetic algebraic geometry (schemes, the \'etale topology,
@@ -999,6 +1074,8 @@ the author's responsibility.
   \emph{Theoretical Computer Science} 913, 2022.
 \bibitem{BCDE} M.~Bezem, T.~Coquand, P.~Dybjer and M.~Escard\'o. Type
   theory with explicit universe polymorphism. arXiv:2212.03284.
+\bibitem{BR83} H.~Barendregt and A.~Rezus. Semantics for classical AUTOMATH
+  and related systems. \emph{Information and Control} 59:127--147, 1983.
 \bibitem{OTT} B.~van~den~Berg and M.~den~Besten. Quadratic type checking
   for objective type theory. arXiv:2102.00905, 2021.
 \bibitem{BCH} A.~Bastounis, F.~Circelli and A.~C.~Hansen. Navier--Stokes
@@ -1029,6 +1106,9 @@ the author's responsibility.
   prover. In \emph{Intelligent Computer Mathematics (CICM 2020)},
   LNCS 12236, Springer, 2020, 71--88.
   \href{https://doi.org/10.1007/978-3-030-53518-6_5}{doi:10.1007/978-3-030-53518-6\_5}.
+\bibitem{LFM} T.~Coquand. Notation, computation and the representation of
+  proof: the emergence of a language for formal mathematics, 1971--1987.
+  Draft, November 2026. \url{https://www.cse.chalmers.se/~coquand/lfm.pdf}.
 \bibitem{Rem} T.~Coquand. Some remarks about dependent type theory. In
   B.~Meyer, editor, \emph{The French School of Programming}, Springer,
   2023, 175--202.
