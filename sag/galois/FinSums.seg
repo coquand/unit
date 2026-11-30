@@ -1,0 +1,154 @@
+-- Finite sums over Fin n, reindexed.  Informal proof.
+--  (skip)   skip n j : Fin n -> Fin (n+1) is the increasing injection
+--           missing j; it is injective and never hits j, and every i /= j
+--           is skip n j (unskip n j i).
+--  (pull)   sum_{n+1} f = f j + sum_n (f . skip n j), by induction on n.
+--  (reindex) For an injective s : Fin n -> Fin n, sum f.s = sum f: with
+--           j = s none, s . some misses j, so s (some k) = skip j (t k)
+--           with t injective; induction and (pull).
+--  (delta)  If f vanishes off j then sum f = f j, by (pull).
+--  (swap)   sum_i sum_k h i k = sum_k sum_i h i k.
+level l ; open Base ; open Prelude[l] ; open Paths[l] ; open FinChoice[l] ;
+module A7 = Alg73[l] ;
+
+-- the constructors of Opt
+get (A : U l) (a : A) : Opt A -> A = split { none -> a ; some b -> b } ;
+some-inj (A : U l) (a b : A) (p : Id (Opt A) (some a) (some b)) : Id A a b = apH (get A a) p ;
+isNone (A : U l) : Opt A -> U l = split { none -> Top ; some b -> Empty } ;
+none-some (A : U l) (a : A) (p : Id (Opt A) none (some a)) : Empty = substH (isNone A) p tt ;
+some-none (A : U l) (a : A) (p : Id (Opt A) (some a) none) : Empty = none-some A a (symH p) ;
+
+-- (skip)
+skip : (n : Nat) -> Fin (suc n) -> Fin n -> Fin (suc n) = split {
+ zero -> \ j k -> absurd (Fin (suc zero)) k ;
+ suc n | r -> split {
+  none -> \ k -> some k ;
+  some j -> split { none -> none ; some k -> some (r j k) } } } ;
+unskip : (n : Nat) (j i : Fin (suc n)) -> (Id (Fin (suc n)) i j -> Empty) -> Fin n = split {
+ zero -> split {
+  none -> split { none -> \ h -> absurd Empty (h (refl none)) ; some i -> \ h -> i } ;
+  some j -> \ i h -> j } ;
+ suc n | r -> split {
+  none -> split { none -> \ h -> absurd (Fin (suc n)) (h (refl none)) ; some k -> \ h -> k } ;
+  some j -> split { none -> \ h -> none ;
+   some i -> \ h -> some (r j i (\ q -> h (apH (\ x -> some x) q))) } } } ;
+skip-unskip : (n : Nat) (j i : Fin (suc n)) (h : Id (Fin (suc n)) i j -> Empty) ->
+ Id (Fin (suc n)) (skip n j (unskip n j i h)) i = split {
+ zero -> split {
+  none -> split { none -> \ h -> absurd _ (h (refl none)) ; some i -> \ h -> absurd _ i } ;
+  some j -> \ i h -> absurd _ j } ;
+ suc n | r -> split {
+  none -> split { none -> \ h -> absurd _ (h (refl none)) ; some k -> \ h -> refl (some k) } ;
+  some j -> split { none -> \ h -> refl none ;
+   some i -> \ h -> apH (\ x -> some x) (r j i (\ q -> h (apH (\ x -> some x) q))) } } } ;
+skip-inj : (n : Nat) (j : Fin (suc n)) (k k' : Fin n) ->
+ Id (Fin (suc n)) (skip n j k) (skip n j k') -> Id (Fin n) k k' = split {
+ zero -> \ j k -> absurd _ k ;
+ suc n | r -> split {
+  none -> \ k k' p -> some-inj (Fin (suc n)) k k' p ;
+  some j -> split {
+   none -> split { none -> \ p -> refl none ; some k' -> \ p -> absurd _ (none-some (Fin (suc n)) (skip n j k') p) } ;
+   some k -> split { none -> \ p -> absurd _ (some-none (Fin (suc n)) (skip n j k) p) ;
+    some k' -> \ p -> apH (\ x -> some x) (r j k k' (some-inj (Fin (suc n)) _ _ p)) } } } } ;
+skip-miss : (n : Nat) (j : Fin (suc n)) (k : Fin n) -> Id (Fin (suc n)) (skip n j k) j -> Empty = split {
+ zero -> \ j k -> absurd _ k ;
+ suc n | r -> split {
+  none -> \ k p -> some-none (Fin (suc n)) k p ;
+  some j -> split { none -> \ p -> none-some (Fin (suc n)) j p ;
+   some k -> \ p -> r j k (some-inj (Fin (suc n)) _ _ p) } } } ;
+
+-- families over Fin m x Fin r, flattened to Fin (m r)
+plus : Nat -> Nat -> Nat = split { zero -> \ b -> b ; suc a | r -> \ b -> suc (r b) } ;
+times : Nat -> Nat -> Nat = split { zero -> \ b -> zero ; suc a | r -> \ b -> plus b (r b) } ;
+app (X : U l) : (a b : Nat) -> (Fin a -> X) -> (Fin b -> X) -> Fin (plus a b) -> X = split {
+ zero -> \ b f g -> g ;
+ suc a | r -> \ b f g -> combine (plus a b) (\ i -> X) (f none) (r b (\ i -> f (some i)) g) } ;
+flat (X : U l) : (m r : Nat) -> (Fin m -> Fin r -> X) -> Fin (times m r) -> X = split {
+ zero -> \ r F i -> absurd X i ;
+ suc m | t -> \ r F -> app X r (times m r) (F none) (t r (\ k -> F (some k))) } ;
+app-map (X Y : U l) (h : X -> Y) : (a b : Nat) (f : Fin a -> X) (g : Fin b -> X) (i : Fin (plus a b)) ->
+ Id Y (h (app X a b f g i)) (app Y a b (\ j -> h (f j)) (\ j -> h (g j)) i) = split {
+ zero -> \ b f g i -> refl (h (g i)) ;
+ suc a | r -> \ b f g -> split { none -> refl (h (f none)) ; some i -> r b (\ j -> f (some j)) g i } } ;
+flat-map (X Y : U l) (h : X -> Y) : (m r : Nat) (F : Fin m -> Fin r -> X) (q : Fin (times m r)) ->
+ Id Y (h (flat X m r F q)) (flat Y m r (\ k j -> h (F k j)) q) = split {
+ zero -> \ r F q -> absurd _ q ;
+ suc m | t -> \ r F q -> transH (app-map X Y h r (times m r) (F none) (flat X m r (\ k -> F (some k))) q)
+  (ap (Fin (times m r) -> Y) Y (\ g1 -> app Y r (times m r) (\ j -> h (F none j)) g1 q)
+   (\ q1 -> h (flat X m r (\ k -> F (some k)) q1)) (flat Y m r (\ k j -> h (F (some k) j)))
+   (Axioms[l].FunExtLemmas[fe @l].funext (Fin (times m r)) (\ q1 -> Y) _ _ (t r (\ k -> F (some k))))) } ;
+
+module Over (Rg : A7.CRing) (Md : A7.Mod[Rg]) {
+ open Md ; open A7.MA[Rg,Md] ;
+ left-swap (a b c : M) : Id M (madd a (madd b c)) (madd b (madd a c)) = calc M {
+  madd a (madd b c) =< maddA a b c > madd (madd a b) c
+   =< apH (\ t -> madd t c) (maddC a b) > madd (madd b a) c
+   =< symH (maddA b a c) > madd b (madd a c) } ;
+ sum-zero : (n : Nat) -> Id M (sumM n (\ k -> mz)) mz = split {
+  zero -> refl mz ; suc n | r -> transH (apH (madd mz) r) (maddZ mz) } ;
+ -- (pull)
+ pull : (n : Nat) (j : Fin (suc n)) (f : Fin (suc n) -> M) ->
+  Id M (sumM (suc n) f) (madd (f j) (sumM n (\ k -> f (skip n j k)))) = split {
+  zero -> split { none -> \ f -> refl (madd (f none) mz) ; some j -> \ f -> absurd _ j } ;
+  suc n | r -> split {
+   none -> \ f -> refl (sumM (suc (suc n)) f) ;
+   some j -> \ f -> transH (apH (madd (f none)) (r j (\ i -> f (some i))))
+    (left-swap (f none) (f (some j)) (sumM n (\ k -> f (some (skip n j k))))) } } ;
+ -- (reindex)
+ Injective (n : Nat) (s : Fin n -> Fin n) : U l = (a b : Fin n) -> Id (Fin n) (s a) (s b) -> Id (Fin n) a b ;
+ module Step (n : Nat) (s : Fin (suc n) -> Fin (suc n)) (inj : Injective (suc n) s) {
+  j : Fin (suc n) = s none ;
+  off (k : Fin n) (q : Id (Fin (suc n)) (s (some k)) j) : Empty = some-none (Fin n) k (inj (some k) none q) ;
+  t (k : Fin n) : Fin n = unskip n j (s (some k)) (off k) ;
+  t-eq (k : Fin n) : Id (Fin (suc n)) (skip n j (t k)) (s (some k)) = skip-unskip n j (s (some k)) (off k) ;
+  t-inj : Injective n t = \ a b q -> some-inj (Fin n) a b (inj (some a) (some b)
+   (transH (symH (t-eq a)) (transH (apH (skip n j) q) (t-eq b)))) ;
+ } ;
+ reindex : (n : Nat) (f : Fin n -> M) (s : Fin n -> Fin n) -> Injective n s ->
+  Id M (sumM n (\ k -> f (s k))) (sumM n f) = split {
+  zero -> \ f s inj -> refl mz ;
+  suc n | r -> \ f s inj -> calc M {
+   sumM (suc n) (\ k -> f (s k))
+    =< apH (madd (f (Step[n,s,inj].j))) (sum-ext n (\ k -> f (s (some k))) (\ k -> f (skip n Step[n,s,inj].j (Step[n,s,inj].t k)))
+      (\ k -> apH f (symH (Step[n,s,inj].t-eq k)))) >
+     madd (f Step[n,s,inj].j) (sumM n (\ k -> f (skip n Step[n,s,inj].j (Step[n,s,inj].t k))))
+    =< apH (madd (f Step[n,s,inj].j)) (r (\ k -> f (skip n Step[n,s,inj].j k)) Step[n,s,inj].t Step[n,s,inj].t-inj) >
+     madd (f Step[n,s,inj].j) (sumM n (\ k -> f (skip n Step[n,s,inj].j k)))
+    =< symH (pull n Step[n,s,inj].j f) > sumM (suc n) f } } ;
+ -- (delta)
+ delta : (n : Nat) (j : Fin n) (f : Fin n -> M) -> ((k : Fin n) -> (Id (Fin n) k j -> Empty) -> Id M (f k) mz) ->
+  Id M (sumM n f) (f j) = split {
+  zero -> \ j -> absurd _ j ;
+  suc n -> \ j f v -> calc M {
+   sumM (suc n) f =< pull n j f > madd (f j) (sumM n (\ k -> f (skip n j k)))
+    =< apH (madd (f j)) (transH (sum-ext n (\ k -> f (skip n j k)) (\ k -> mz) (\ k -> v (skip n j k) (skip-miss n j k)))
+      (sum-zero n)) > madd (f j) mz
+    =< maddZ (f j) > f j } } ;
+ -- scalars add up: sum_i c_i v = (sum_i c_i) v
+ sum-smr (v : M) : (n : Nat) (c : Fin n -> Rg.R) ->
+  Id M (sumM n (\ i -> sm (c i) v)) (sm (A7.MA[Rg,A7.Reg[Rg].reg].sumM n c) v) = split {
+  zero -> \ c -> symH (sm-zl v) ;
+  suc n | r -> \ c -> transH (apH (madd (sm (c none) v)) (r (\ i -> c (some i))))
+   (symH (smE (c none) (A7.MA[Rg,A7.Reg[Rg].reg].sumM n (\ i -> c (some i))) v)) } ;
+ sum-app : (a b : Nat) (f : Fin a -> M) (g : Fin b -> M) -> Id M (sumM (plus a b) (app M a b f g)) (madd (sumM a f) (sumM b g)) = split {
+  zero -> \ b f g -> symH (mzl (sumM b g)) ;
+  suc a | r -> \ b f g -> transH (apH (madd (f none)) (r b (\ i -> f (some i)) g))
+   (maddA (f none) (sumM a (\ i -> f (some i))) (sumM b g)) } ;
+ sum-flat : (m r : Nat) (F : Fin m -> Fin r -> M) -> Id M (sumM (times m r) (flat M m r F)) (sumM m (\ k -> sumM r (F k))) = split {
+  zero -> \ r F -> refl mz ;
+  suc m | t -> \ r F -> transH (sum-app r (times m r) (F none) (flat M m r (\ k -> F (some k))))
+   (apH (madd (sumM r (F none))) (t r (\ k -> F (some k)))) } ;
+ -- (swap)
+ sum-swap : (m n : Nat) (h : Fin m -> Fin n -> M) ->
+  Id M (sumM m (\ i -> sumM n (h i))) (sumM n (\ k -> sumM m (\ i -> h i k))) = split {
+  zero -> \ n h -> symH (sum-zero n) ;
+  suc m | r -> \ n h -> transH (apH (madd (sumM n (h none))) (r n (\ i -> h (some i))))
+   (sum-add n (h none) (\ k -> sumM m (\ i -> h (some i) k))) } ;
+} ;
+-- additive maps between modules (over two rings) commute with sums
+module Map (R1 : A7.CRing) (M1 : A7.Mod[R1]) (R2 : A7.CRing) (M2 : A7.Mod[R2]) (f : M1.M -> M2.M)
+ (fz : Id M2.M (f M1.mz) M2.mz) (fa : (x y : M1.M) -> Id M2.M (f (M1.madd x y)) (M2.madd (f x) (f y))) {
+ sum : (n : Nat) (h : Fin n -> M1.M) -> Id M2.M (f (A7.MA[R1,M1].sumM n h)) (A7.MA[R2,M2].sumM n (\ k -> f (h k))) = split {
+  zero -> \ h -> fz ;
+  suc n | r -> \ h -> transH (fa (h none) (A7.MA[R1,M1].sumM n (\ k -> h (some k)))) (apH (M2.madd (f (h none))) (r (\ k -> h (some k)))) } ;
+} ;
