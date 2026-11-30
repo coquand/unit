@@ -860,9 +860,9 @@ convCount = unsafePerformIO (newIORef (0, 0, 0))
 {-# NOINLINE countConv #-}
 -- (the two values compared are arguments, and are used, only so that a
 -- use is not a constant expression, which GHC would evaluate once)
-countConv :: Int -> Val -> Val -> Bool -> Bool
-countConv k u v b
-  | not convOnce = b
+countConv :: Bool -> Int -> Val -> Val -> Bool -> Bool
+countConv on k u v b
+  | not on || not convOnce = b
   | otherwise = u `seq` v `seq` unsafePerformIO $ do
       modifyIORef' convCount (\(x, y, z) -> case k of
         0 -> (x + 1, y, z)
@@ -907,12 +907,12 @@ blockingRef s v = case v of
 
 -- open the blocking definition (one delta step), then the beta steps this
 -- exposes
-unfold1 :: Locks -> Val -> Val
-unfold1 s v0 = whnfFolded (go v0)
+unfold1 :: Bool -> Locks -> Val -> Val
+unfold1 on s v0 = whnfFolded (go v0)
  where
   go v = case v of
     VRef r e | Set.notMember (defId r) s ->
-      (if isDataDef r then id else countUnfold (defId r)) (unfoldRef r e)
+      (if not on || isDataDef r then id else countUnfold (defId r)) (unfoldRef r e)
     VApp f a -> case f of
       VSplit{} | saturated f -> VApp f (go a)
       _        -> VApp (go f) a
@@ -946,14 +946,15 @@ headStep c u v = case (blockingRef s u, blockingRef s v) of
   (Nothing, Nothing) -> Nothing
   -- the other side is in weak head normal form: opening this side cannot
   -- meet it halfway, so it is opened to its form at once
-  (Just _, Nothing)  -> Just (whnf s u, v)
-  (Nothing, Just _)  -> Just (u, whnf s v)
+  (Just _, Nothing)  -> Just (whnfC on (`Set.notMember` s) u, v)
+  (Nothing, Just _)  -> Just (u, whnfC on (`Set.notMember` s) v)
   (Just a, Just b)   -> case (rank a, rank b) of
-    (Just i, Just j) | i > j -> Just (unfold1 s u, v)
-                     | j > i -> Just (u, unfold1 s v)
-    _ -> Just (unfold1 s u, unfold1 s v)
+    (Just i, Just j) | i > j -> Just (unfold1 on s u, v)
+                     | j > i -> Just (u, unfold1 on s v)
+    _ -> Just (unfold1 on s u, unfold1 on s v)
  where
   s = ccS c
+  on = ccCount c
   rank r = Map.lookup (defId r) (ccRank c)
 
 -- a comparison, once the names have been tried (convNames): the beta
@@ -963,12 +964,12 @@ compareBy :: CC -> (Val -> Val -> Bool) -> Val -> Val -> Bool
 compareBy c structural u v =
   let u1 = whnfFolded u
       v1 = whnfFolded v
-  in if (not (same u u1) || not (same v v1)) && eqVal u1 v1 then countConv 0 u1 v1 True
+  in if (not (same u u1) || not (same v v1)) && eqVal u1 v1 then countConv (ccCount c) 0 u1 v1 True
      else step u1 v1
  where
   -- after a head step only strict equality is tried before the next step
   step u v = case headStep c u v of
-    Just (u2, v2) | eqVal u2 v2 -> countConv 0 u2 v2 True
+    Just (u2, v2) | eqVal u2 v2 -> countConv (ccCount c) 0 u2 v2 True
                   | otherwise   -> step u2 v2
     Nothing -> structural u v
 
@@ -1028,20 +1029,21 @@ whnfC c u v = case v of
 -- scope: a definition mentions only definitions of smaller rank)
 -- ccOpen: whether definitions may be opened (False when writing a value
 -- back as a term: the names in scope are recognised, not computed)
-data CC = CC { ccK :: Int, ccTh :: Theory, ccS :: Locks, ccRank :: Map.Map Id Int, ccOpen :: Bool }
+data CC = CC { ccK :: Int, ccTh :: Theory, ccS :: Locks, ccRank :: Map.Map Id Int, ccOpen :: Bool
+             , ccCount :: Bool }
 
 conv :: CC -> Val -> Val -> Bool
 conv c u v
   | convNames c u v = True
-  | otherwise       = countConv 2 u v (traceConv u v (compareBy c (conv' c) u v))
+  | otherwise       = countConv (ccCount c) 2 u v (traceConv u v (compareBy c (conv' c) u v))
 
 -- the first two stages of conversion, which open nothing: strict equality,
 -- and the same definition at convertible arguments
 convNames :: CC -> Val -> Val -> Bool
 convNames c u v
   | thLoop (ccTh c) = True
-  | eqVal u v       = countConv 0 u v True      -- cubicaltt:  conv ns u v | u == v
-  | sameDef u v     = countConv 1 u v True      -- lazy delta: the same definition at convertible arguments
+  | eqVal u v       = countConv (ccCount c) 0 u v True      -- cubicaltt:  conv ns u v | u == v
+  | sameDef u v     = countConv (ccCount c) 1 u v True      -- lazy delta: the same definition at convertible arguments
   | otherwise       = False
  where
   -- two eliminations of accesses to the same definition, in environments
@@ -1430,10 +1432,12 @@ data Cx = Cx
   , cxSegSort :: [(Id, [(Name, Res Lvl)])]  -- per segment, its parameters' sorts
   , cxRank  :: Map.Map Id Int        -- the order of the definitions (ranksOf)
   , cxDataFill :: [Id]               -- the data type whose body is being filled
+  , cxCount :: Bool                  -- whether unfoldings are counted (--opened): in
+                                     -- the checker, not in the filling pass
   }
 
 emptyCx :: Cx
-emptyCx = Cx 0 ENil [] emptyTheory Set.empty [] [] [] Map.empty []
+emptyCx = Cx 0 ENil [] emptyTheory Set.empty [] [] [] Map.empty [] True
 
 -- the context for checking a program: empty, with the order of its
 -- definitions
@@ -1452,10 +1456,10 @@ ranksOf us0 = Map.fromList (zip (go us0) [0 ..])
     _ -> []
 
 cc :: Cx -> CC
-cc cx = CC (cxK cx) (cxTh cx) (cxLocks cx) (cxRank cx) True
+cc cx = CC (cxK cx) (cxTh cx) (cxLocks cx) (cxRank cx) True (cxCount cx)
 
 force :: Cx -> Val -> Val
-force cx = whnf (cxLocks cx)
+force cx = whnfC (cxCount cx) (`Set.notMember` cxLocks cx)
 
 ev :: Cx -> Exp -> Val
 ev cx = eval (cxEnv cx)
@@ -2279,7 +2283,7 @@ checkUnitsF cx (u : us) = case u of
             (cx'', evs, us') = checkUnitsF cx' us
         in (cx'', Event "constraint" (Right note) : evs, u : us')
   UPar i x a0 ->
-    let fa = inCtx ("in the type of " ++ x) (fillT cx a0)
+    let fa = inCtx ("in the type of " ++ x) (fillT (quiet cx) a0)
         a  = either (const (unfilledHoles a0)) id fa
         va = ev cx a
         -- a declared variable is not bound in the environment: it is
@@ -2298,7 +2302,7 @@ checkUnitsF cx (u : us) = case u of
   ULock s -> keep u (checkUnitsF cx { cxLocks = Set.fromList s } us)
   UDir d ->
     let (cx', evs, us') = checkUnitsF cx us
-    in (cx', Event "#" (fillDir cx d >>= runDirective cx) : evs, u : us')
+    in (cx', Event "#" (fillDir (quiet cx) d >>= runDirective cx) : evs, u : us')
   UMod i x k mus0 ->
     let -- the body is checked in the context where it is declared; its
         -- parameters are rigid there.  Locks set inside persist.  The
@@ -2312,7 +2316,7 @@ checkUnitsF cx (u : us) = case u of
         (cx3, evs, us') = checkUnitsF cx2 us
     in (cx3, [ ev' { evLabel = x ++ "." ++ evLabel ev' } | ev' <- evsIn ] ++ evs, u' : us')
   UInst i x m0 ->
-    let fm = fillM cx m0
+    let fm = fillM (quiet cx) m0
         m  = either (const (unfilledM m0)) id fm
         u' = UInst i x m
         cx1 = cx { cxEnv = mkGroup (cxEnv cx) [u'] }
@@ -2384,6 +2388,11 @@ runDirective cx d = case d of
 -- definition unfolded, except the type computed to weak head normal form
 -- where the pattern is a type former.  Two arguments that determine a hole
 -- differently are an error, so the result never depends on the order.
+
+-- the filling pass does not count its unfoldings (--opened): the reports
+-- are of checking the filled term
+quiet :: Cx -> Cx
+quiet cx = cx { cxCount = False }
 
 hasHole :: Exp -> Bool
 hasHole e = case e of
@@ -2711,9 +2720,9 @@ fillGroupE cx us = (us', cx1, map (snd . snd) res)
   res = [ (u, fill u) | u <- us ]
   fill u = case u of
     UDef i x a b ->
-      let ta = inCtx ("in the type of " ++ x) (fillT cx1 a)
+      let ta = inCtx ("in the type of " ++ x) (fillT (quiet cx1) a)
           a' = either (const (unfilledHoles a)) id ta
-          cxb = if isDataDef u then cx1 { cxDataFill = [i] } else cx1
+          cxb = if isDataDef u then (quiet cx1) { cxDataFill = [i] } else quiet cx1
           tb = inCtx ("in the definition of " ++ x) (fillC cxb b (ev cx1 a'))
       in (UDef i x a' (dataShape b (either (const (unfilledHoles b)) id tb)), [ m | Left m <- [ta] ] ++ [ m | Left m <- [tb] ])
     _ -> (u, [])
@@ -2950,8 +2959,8 @@ match cx p0 t0 sols0 = go (cxK cx) p0 t0 sols0
       , progressed t t' || progressed p p' -> go k p' t' sols
       -- otherwise one head step, as in conversion: the blocking definition,
       -- or the later of two (never inside, never a locked one)
-      | primHead p, t' <- whnf (cxLocks cx) t, progressed t t' -> go k p t' sols
-      | primHead t, p' <- whnf (cxLocks cx) p, progressed p p' -> go k p' t sols
+      | primHead p, t' <- force cx t, progressed t t' -> go k p t' sols
+      | primHead t, p' <- force cx p, progressed p p' -> go k p' t sols
       | otherwise -> sols
   notPair v = case whnfFolded v of
     VPair{} -> False
@@ -3245,7 +3254,7 @@ quoteWith sc v0 = case v0 of
     -- redex with a lambda head)
     (hd@(VRef{}), as) -> case quoteWith sc { scUnfold = False } hd of
       Just h -> foldl App h <$> mapM q as
-      Nothing | scUnfold sc -> quoteWith sc (whnf Set.empty v0)
+      Nothing | scUnfold sc -> quoteWith sc (whnfC False (const True) v0)
               | otherwise -> Nothing
     _ -> App <$> q f <*> q a
   VPi a f -> binder (\x b -> Pi x <$> q a <*> b) f
@@ -3370,7 +3379,7 @@ quoteWith sc v0 = case v0 of
     _ -> Nothing
    where
     canonicalRecs fid items = walk (unf (lookupVal r fid)) items
-    unf = whnf Set.empty
+    unf = whnfC False (const True)
     walk _ [] = True
     walk v (it : rest) = case it of
       ["v", x] -> walk (unf (app v (lookupDyn r x))) rest
