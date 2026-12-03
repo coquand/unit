@@ -1,0 +1,805 @@
+/-
+Unit/Fill.lean -- hidden arguments: the Agda-wiki design, without
+unification (port of section 12 of Seg.hs).
+
+A declaration may have hidden binders  f {x : A} (y : B) : C ; only uses of
+f are read differently: the resolver puts a hole at each hidden position,
+and this pass fills the holes before the core sees the term.  A hole is
+filled by one-way matching: the domain of a later explicit argument, with
+the holes as rigid placeholders, against the inferred type of that
+argument; then the result type against the expected type.  The solution
+is quoted back into a term of the current scope.
+-/
+import Unit.Quote
+
+namespace Unit
+
+mutual
+partial def hasHole (e : Exp) : Bool :=
+  match e with
+  | .hole => true
+  | .projU .. => true
+  | .mem _ _ _ a => hasHole a
+  | .app a b => hasHole a || hasHole b
+  | .lam _ b => hasHole b
+  | .pi _ a b => hasHole a || hasHole b
+  | .letE g b => g.units.any unitHole || hasHole b
+  | .sum _ ix cs => ix.any (hasHole ·.2) || cs.any fun (.mk _ tel es) => tel.any (hasHole ·.2) || es.any hasHole
+  | .con _ as => as.any hasHole
+  | .split _ k bs on =>
+    k < 0 || on == .unknown || bs.any fun (.mk _ _ rs b) => rs.any (fun r => r.j < 0) || hasHole b
+  | .sig _ a b => hasHole a || hasHole b
+  | .pair a b => hasHole a || hasHole b
+  | .fst a => hasHole a
+  | .snd a => hasHole a
+  | .proj a _ => hasHole a
+  | .idT a x y => hasHole a || hasHole x || hasHole y
+  | .refl a => hasHole a
+  | .idJ a x c d y p => [a, x, c, d, y, p].any hasHole
+  | .lpi _ a => hasHole a
+  | .llam _ a => hasHole a
+  | .lapp a _ => hasHole a
+  | .cpi _ a => hasHole a
+  | .acc m _ => mHole m
+  | .segT m fs => mHole m || fs.any fun (_, a) => argHole a
+  | .new m => mHole m
+  | _ => false
+
+partial def argHole : Arg → Bool
+  | .tm a => hasHole a
+  | _ => false
+
+partial def mHole : MExp → Bool
+  | .var _ => false
+  | .sub n _ => mHole n
+  | .app n as => mHole n || as.any argHole
+
+partial def unitHole : Decl → Bool
+  | .defn _ _ a b => hasHole a || hasHole b
+  | .par _ _ a => hasHole a
+  | _ => false
+end
+
+def isApp : Exp → Bool
+  | .app .. | .lapp .. => true
+  | _ => false
+
+def isHoleExp : Exp → Bool
+  | .hole => true
+  | _ => false
+
+def isHoleArg : Arg → Bool
+  | .tm .hole => true
+  | _ => false
+
+/-- a data body filled keeps the shape of the unfilled one -/
+partial def dataShape (b fb : Exp) : Exp :=
+  match b with
+  | .lam x b' => .lam x (dataShape b' (match fb with | .lam _ c => c | _ => b'))
+  | .llam x b' => .llam x (dataShape b' (match fb with | .llam _ c => c | _ => b'))
+  | .sum i ix cs => match fb with
+    | .sum _ ix' cs' => .sum i ix' cs'
+    | _ => .sum i ix cs
+  | _ => fb
+
+------------------------------------------------------------------------
+-- Matching
+
+def isHoleV : Val → Bool
+  | .const n [] => n.startsWith "?m"
+  | _ => false
+
+partial def spineV (v : Val) (as : List Val) : Val × List Val :=
+  match v with
+  | .app f a => spineV f (a :: as)
+  | _ => (v, as)
+
+def primHead : Val → Bool
+  | .idT .. | .pi .. | .sig .. | .U _ | .sum .. | .segT .. | .lpi .. | .cpi .. => true
+  | _ => false
+
+/-- did weak head normalisation compute something? -/
+def progressed (a b : Val) : Bool :=
+  match (spineV a []).1 with
+  | .ref u _ =>
+    match (spineV b []).1 with
+    | .ref u' _ => defId u != defId u'
+    | _ => true
+  | _ =>
+    match a, b with
+    | .ref .., .ref .. => false
+    | .app .., .app .. => false
+    | .fst _, .fst _ => false
+    | .snd _, .snd _ => false
+    | .proj .., .proj .. => false
+    | .idJ .., .idJ .. => false
+    | .lapp .., .lapp .. => false
+    | .ref .., _ => true
+    | .app .., _ => true
+    | .fst _, _ => true
+    | .snd _, _ => true
+    | .proj .., _ => true
+    | .idJ .., _ => true
+    | .lapp .., _ => true
+    | _, _ => false
+
+abbrev Sols := List (String × Val)
+
+/-- one-way matching of a pattern (with placeholders ?m..) against a value,
+structurally and without unfolding definitions -/
+partial def matchV (cx : Cx) (p0 t0 : Val) (sols0 : Sols) : Sols :=
+  let rec go (k : Int) (p t : Val) (sols : Sols) : Sols :=
+    let goList := fun (k : Int) (as bs : List Val) (sols : Sols) =>
+      (as.zip bs).foldl (fun acc (a, b) => go k a b acc) sols
+    let under := fun (k : Int) (x : String) (b : Exp) (r : Env) (y : String) (b' : Exp) (r' : Env)
+        (sols : Sols) => go (k + 1) (capp x b r (.gen k)) (capp y b' r' (.gen k)) sols
+    let sameHead := fun (hp ht : Val) (sols : Sols) => match hp, ht with
+      | .gen i, .gen j => if i == j then some sols else none
+      | .const a [], .const b [] => if a == b && !isHoleV hp then some sols else none
+      | .vvar a .., .vvar b .. => if a == b then some sols else none
+      | .ref u _, .ref u' _ => if defId u == defId u' then some (go k hp ht sols) else none
+      | .proj a l, .proj b l' => if l == l' && !isHoleV a then some (go k a b sols) else none
+      | .fst a, .fst b => if !isHoleV a then some (go k a b sols) else none
+      | .snd a, .snd b => if !isHoleV a then some (go k a b sols) else none
+      | _, _ => none
+    -- a definition applied to a level: the same head
+    let rec sameHeadL (hp ht : Val) (sols : Sols) : Option Sols :=
+      match hp, ht with
+      | .lapp a _, .lapp b _ => sameHeadL a b sols
+      | _, _ => sameHead hp ht sols
+    let fallback := fun (_ : Unit) =>
+      let t' := whnfFolded t
+      let p' := whnfFolded p
+      if progressed t t' || progressed p p' then go k p' t' sols
+      else if primHead p then
+        let t2 := whnf cx.locks t
+        if progressed t t2 then go k p t2 sols
+        else if primHead t then
+          let p2 := whnf cx.locks p
+          if progressed p p2 then go k p2 t sols else sols
+        else sols
+      else if primHead t then
+        let p2 := whnf cx.locks p
+        if progressed p p2 then go k p2 t sols else sols
+      else sols
+    let notPair := fun (v : Val) => match whnfFolded v with | .pair .. => false | _ => true
+    let notInst := fun (v : Val) => match whnfFolded v with | .inst .. => false | _ => true
+    match p, t with
+    | .const n [], _ =>
+      if n.startsWith "?m" then
+        match sols.lookup n with
+        | none => (n, t) :: sols
+        | some _ => if k == cx.k then ("!" ++ n, t) :: sols else sols
+      else fallback ()
+    | .pi a x b r, .pi a' y b' r' => under k x b r y b' r' (go k a a' sols)
+    | .sig a x b r, .sig a' y b' r' => under k x b r y b' r' (go k a a' sols)
+    | .idT a x y, .idT b x' y' => go k y y' (go k x x' (go k a b sols))
+    | .refl a, .refl b => go k a b sols
+    | .app .., .app .. =>
+      let (hp, ap) := spineV p []
+      let (ht, at2) := spineV t []
+      if ap.length == at2.length then
+        match sameHeadL hp ht sols with
+        | some sols1 => goList k ap at2 sols1
+        | none => fallback ()
+      else fallback ()
+    | .con c as, .con d bs => if c == d then goList k as bs sols else fallback ()
+    | .pair a b, .pair a' b' => go k b b' (go k a a' sols)
+    | .pair a b, _ => if notPair t then go k b (vsnd t) (go k a (vfst t) sols) else fallback ()
+    | .fst a, .fst b => if !isHoleV a then go k a b sols else fallback ()
+    | .snd a, .snd b => if !isHoleV a then go k a b sols else fallback ()
+    | .proj a l, .proj b l' => if l == l' && !isHoleV a then go k a b sols else fallback ()
+    | .lapp a _, .lapp b _ => go k a b sols
+    | .ref u r, .ref u' r' => if defId u == defId u' then goList k (dynVals r) (dynVals r') sols else fallback ()
+    | .segT m fs, .segT n gs =>
+      if m.id == n.id then goList k (fs.map (·.2)) (gs.map (·.2)) (goList k m.dyn n.dyn sols)
+      else fallback ()
+    | .inst m r, .inst n r' =>
+      if m.id == n.id then
+        goList k ((paramNames m.units).map (lookupDyn r)) ((paramNames n.units).map (lookupDyn r'))
+          (goList k m.dyn n.dyn sols)
+      else if notInst t then
+        goList k (m.recordFieldNames.map (lookupDyn r)) (m.recordFieldNames.map (vproj t)) sols
+      else fallback ()
+    | .inst m r, _ =>
+      if notInst t then goList k (m.recordFieldNames.map (lookupDyn r)) (m.recordFieldNames.map (vproj t)) sols
+      else fallback ()
+    | .sum i d _ _ _, .sum j d' _ _ _ => if i == j then goList k d d' sols else fallback ()
+    | _, _ => fallback ()
+  go cx.k p0 t0 sols0
+
+------------------------------------------------------------------------
+-- Filling
+
+/-- an argument of a spine: a term or a level -/
+inductive SArg where
+  | tm (e : Exp)
+  | lv (l : Lv)
+
+/-- what pass 1 found for an argument -/
+inductive PreE where
+  | hole
+  | tm (x : Exp)
+  | lv (l : Lv)
+
+def spineOfE (e : Exp) (as : List SArg) : Exp × List SArg :=
+  match e with
+  | .app a b => spineOfE a (.tm b :: as)
+  | .lapp a l => spineOfE a (.lv l :: as)
+  | x => (x, as)
+
+def isPH : Val → Bool
+  | .const n _ => n.startsWith "?p" || n.startsWith "?m"
+  | _ => false
+
+partial def headV (v : Val) : Val :=
+  match v with
+  | .app f _ => headV f
+  | .fst a => headV a
+  | .snd a => headV a
+  | .proj a _ => headV a
+  | _ => v
+
+/-- does a domain still mention a placeholder? (shallow) -/
+partial def hasPlaceholder (d : Val) : Bool :=
+  let rec ph (n : Nat) (v : Val) : Bool :=
+    if n == 0 then false else
+    match v with
+    | .const c _ => isPH (.const c [])
+    | .app f a => ph n f || ph n a
+    | .pi a x b r => ph n a || ph (n - 1) (capp x b r (.gen (-1)))
+    | .sig a x b r => ph n a || ph (n - 1) (capp x b r (.gen (-1)))
+    | .idT a x y => ph n a || ph n x || ph n y
+    | .ref _ r => (dynVals r).any (ph n)
+    | .segT _ fs => fs.any (ph n ·.2)
+    | .fst a => ph n a
+    | .snd a => ph n a
+    | .proj a _ => ph n a
+    | .pair a b => ph n a || ph n b
+    | .con _ as => as.any (ph n)
+    | _ => false
+  ph 3 d
+
+mutual
+
+/-- fill in checking mode -/
+partial def fillC (cx : Cx) (e : Exp) (t0 : Val) : Res Exp :=
+  if !hasHole e then pure e else
+  let t := cx.force t0
+  let fillArgs := fun (as : List Exp) (tel : List (String × Exp)) (r : Env) =>
+    let rec go (as : List Exp) (tel : List (String × Exp)) (r : Env) : Res (List Exp) :=
+      match as, tel with
+      | [], _ => pure []
+      | a :: as, (x, ta) :: tel => do
+        let a' ← fillC cx a (eval r ta)
+        let rest ← go as tel (.var r x (cx.ev a'))
+        pure (a' :: rest)
+      | as, _ => pure as
+    go as tel r
+  match e, t with
+  | _, .cpi cs a => fillC (cx.addCs cs) e a
+  | .lam x b, .pi a y bb r =>
+    let (cx', v) := cx.extVar x a
+    (fillC cx' b (capp y bb r v)).map (.lam x)
+  | .llam x b, .lpi y bb r =>
+    let (cx', l) := cx.extLvl x
+    (fillC cx' b (lcapp y bb r l)).map (.llam x)
+  | .pi x a b, .U _ => do
+    let a' ← fillC cx a t
+    let b' ← fillC (cx.extVar x (cx.ev a')).1 b t
+    pure (.pi x a' b')
+  | .sig x a b, .U _ => do
+    let a' ← fillC cx a t
+    let b' ← fillC (cx.extVar x (cx.ev a')).1 b t
+    pure (.sig x a' b')
+  | .sum i ix cs, .U _ => do
+    let cs' ← cs.mapM fun (.mk c tel es) => do
+      let tel' ← fillTelIn cx tel t
+      let es' ← fillTargets cx tel' ix es
+      pure (Label.mk c tel' es')
+    pure (.sum i ix cs')
+  | .pair a b, .sig ta y bb r => do
+    let a' ← fillC cx a ta
+    let b' ← fillC cx b (capp y bb r (cx.ev a'))
+    pure (.pair a' b')
+  | .con c as, .sum _ _ _ cs r =>
+    match conOf c cs with
+    | some (tel, _) => (fillArgs as tel r).map (.con c)
+    | none => pure e
+  | .split i k bs on, .pi dom y bb r =>
+    let d := cx.force dom
+    match splitIndices cx k (bs.map Branch.c) t d with
+    | .error msg => failWith msg
+    | .ok n =>
+      if n > 0 then fillSplitI cx t i n bs
+      else if k != 0 then
+        let e0 := Exp.split i 0 bs on
+        if hasHole e0 then fillC cx e0 t0 else pure e0
+      else
+        match d with
+        | .sum st _ [] cs rs => do
+          let bs' ← bs.mapM (fillBranch cx st (cs.map fun l => (l.c, l.tel)) rs (y, bb, r))
+          pure (.split i 0 bs' .data)
+        | .sum .. => pure (.split i 0 bs .data)
+        | _ =>
+          match bs with
+          | [.mk c xs rs b] =>
+            match recordBranch cx d xs with
+            | some (cx', el) => do
+              let b' ← fillC cx' b (capp y bb r el)
+              pure (.split i 0 [.mk c xs rs b'] (recordFieldsOf d))
+            | none => pure e
+          | _ => pure e
+  | .new (.app n as), .segT md fs =>
+    let viaNew : Option (Res Exp) :=
+      match md.kind with
+      | .record hs =>
+        if (as.take hs.length).any isHoleArg then
+          match checkModHead cx n with
+          | .ok md0 =>
+            if md0.id == md.id then some do
+              let hd ← (hs.zip as).mapM fun (h, a) =>
+                if !isHoleArg a then pure a else
+                match (fs.lookup h).bind (quote cx) with
+                | some q => pure (Arg.tm q)
+                | none => failWith ("new " ++ showM n ++ ": the parameter " ++ h
+                    ++ " of the expected type cannot be written here; give it")
+              fillC cx (.new (.app n (hd ++ as.drop hs.length))) t0
+            else none
+          | .error _ => none
+        else none
+      | .module => none
+    match viaNew with
+    | some r => r
+    | none => fillDefault cx e t
+  | .refl a, .idT ta _ _ => (fillC cx a ta).map .refl
+  | .letE g b, _ => do
+    let (g', cx') ← fillLocal cx g
+    (fillC cx' b t).map (.letE g')
+  | _, _ => fillDefault cx e t
+
+partial def fillDefault (cx : Cx) (e : Exp) (t : Val) : Res Exp :=
+  if isApp e then (fillSpine cx e (some t)).map (·.1)
+  else (fillI cx e).map (·.1)
+
+/-- the targets of a constructor, in the scope of its fields -/
+partial def fillTargets (cx : Cx) (tel ix : List (String × Exp)) (es : List Exp) : Res (List Exp) :=
+  if ix.isEmpty || !es.any hasHole then pure es else
+  let cxF := tel.foldl (fun c (x, a) => (c.extVar x (c.ev a)).1) cx
+  let rec go (r : Env) : List (String × Exp) → List Exp → Res (List Exp)
+    | (x, ia) :: ix', a :: es' => do
+      let a' ← fillC cxF a (eval r ia)
+      let rest ← go (.var r x (cxF.ev a')) ix' es'
+      pure (a' :: rest)
+    | _, es' => pure es'
+  go cxF.env ix es
+
+/-- the positions of the recursive fields, from the data type -/
+partial def annotate (d c : String) (tel : List (String × Exp)) (rs : List RecR) : Res (List RecR) :=
+  let shapes := (tel.zipIdx).filterMap fun ((_, ta), j) => (recShape d ta).map fun n => ((j : Int), (n : Int))
+  if rs.isEmpty then pure []
+  else if rs.length != shapes.length then
+    failWith ("the branch " ++ c ++ " names " ++ toString rs.length ++ " recursive results, but "
+      ++ c ++ " has " ++ toString shapes.length ++ " recursive fields")
+  else pure ((shapes.zip rs).map fun ((j, n), rr) => RecR.mk j n [] rr.y)
+
+partial def fillBranch (cx : Cx) (st : String) (cs : List (String × List (String × Exp))) (r : Env)
+    (f : String × Exp × Env) (b : Branch) : Res Branch :=
+  match b with
+  | .mk c xs rs body =>
+    match cs.lookup c with
+    | none => pure b
+    | some tel => do
+      let rs' ← annotate (sumDef st) c tel rs
+      let (cx', vs) ← openTel cx xs tel r
+      let cx'' ← recCx cx' st c tel r f vs rs'
+      let body' ← fillC cx'' body (capp f.1 f.2.1 f.2.2 (.con c vs))
+      pure (.mk c xs rs' body')
+
+/-- a split on a family with k indices -/
+partial def fillSplitI (cx : Cx) (t : Val) (si : String) (k : Nat) (bs : List Branch) : Res Exp :=
+  let (cxI, _, rest) := peelGens cx k t
+  match cxI.force rest with
+  | .pi dom .. =>
+    match cxI.force dom with
+    | .sum st _ _ cs r => do
+      let bs' ← bs.mapM (fillBranchI cx cxI t si k st cs r)
+      pure (.split si k bs' .data)
+    | _ => failWith "split: not on an indexed family (internal)"
+  | _ => failWith "split: not on an indexed family (internal)"
+
+partial def fillBranchI (_cx cxI : Cx) (t : Val) (si : String) (k : Nat) (st : String) (cs : List Label)
+    (r : Env) (b : Branch) : Res Branch :=
+  match b with
+  | .mk c xs rs body =>
+    match conOf c cs with
+    | none => pure b
+    | some (tel, es) => do
+      let rs0 ← annotate (sumDef st) c tel rs
+      let (cx', vs) ← openTel cxI xs tel r
+      let ivs := es.map (eval (telEnv r tel vs))
+      let cx'' := { cx' with env := recIdxBind si ivs cx'.env }
+      let rs' ← rs0.mapM fun (.mk j n _ y) => do
+        let jn := j.toNat
+        let (cxY, vals) := fieldIdx cx'' si c j k (telEnv r (tel.take jn) vs) (tel.getD jn ("", .hole)).2
+        let es' ← vals.mapM fun v => match quote cxY v with
+          | some q => pure q
+          | none => failWith ("split: the index  " ++ cxY.showV v ++ "  of the recursive field "
+              ++ toString (jn + 1) ++ " of " ++ c ++ " cannot be written in the branch")
+        pure (RecR.mk j n es' y)
+      let cx3 ← recCxI cx'' si st c k tel r t vs rs'
+      let body' ← fillC cx3 body (motiveAt cxI t (ivs ++ [.con c vs]))
+      pure (.mk c xs rs' body')
+
+partial def fillTelIn (cx : Cx) (tel : List (String × Exp)) (t : Val) : Res (List (String × Exp)) :=
+  match tel with
+  | [] => pure []
+  | (x, a) :: tel => do
+    let a' ← fillC cx a t
+    let rest ← fillTelIn (cx.extVar x (cx.ev a')).1 tel t
+    pure ((x, a') :: rest)
+
+/-- fill a type (possibly large) -/
+partial def fillT (cx : Cx) (e : Exp) : Res Exp :=
+  if !hasHole e then pure e else
+  match e with
+  | .pi x a b => do
+    let a' ← fillT cx a
+    let b' ← fillT (cx.extVar x (cx.ev a')).1 b
+    pure (.pi x a' b')
+  | .sig x a b => do
+    let a' ← fillT cx a
+    let b' ← fillT (cx.extVar x (cx.ev a')).1 b
+    pure (.sig x a' b')
+  | .lpi x a => (fillT (cx.extLvl x).1 a).map (.lpi x)
+  | .cpi cs a => (fillT (cx.addCs (cs.map (evalCs cx.env))) a).map (.cpi cs)
+  | .letE g b => do
+    let (g', cx') ← fillLocal cx g
+    (fillT cx' b).map (.letE g')
+  | _ => (fillI cx e).map (·.1)
+
+/-- fill in inference mode; returns the filled term and its type -/
+partial def fillI (cx : Cx) (e : Exp) : Res (Exp × Val) :=
+  if !hasHole e then do
+    let t ← inferD cx e
+    pure (e, t)
+  else
+  let retype := fun (r : Res Exp) => do
+    let e' ← r
+    let t ← inferD cx e'
+    pure (e', t)
+  if isApp e then fillSpine cx e none else
+  match e with
+  | .pi .. => retype (fillT cx e)
+  | .sig .. => retype (fillT cx e)
+  | .idT a x y => do
+    let (a', _) ← fillI cx a
+    let va := cx.ev a'
+    let x' ← fillC cx x va
+    let y' ← fillC cx y va
+    retype (pure (.idT a' x' y'))
+  | .refl a => do let (a', _) ← fillI cx a; retype (pure (.refl a'))
+  | .fst a => do let (a', _) ← fillI cx a; retype (pure (.fst a'))
+  | .snd a => do let (a', _) ← fillI cx a; retype (pure (.snd a'))
+  | .proj a l => do let (a', _) ← fillI cx a; retype (pure (.proj a' l))
+  | .projU a l => do
+    let (a', ta) ← fillI cx a
+    match cx.force ta with
+    | .segT md fs =>
+      let fixedCase : Option (Res (Exp × Val)) :=
+        match fs.lookup l with
+        | some v =>
+          match v with
+          | .lvl _ => none
+          | _ => match quote cx v with
+            | some e' => some do
+              let t ← inferD cx (.proj a' l)
+              match check cx e' t with
+              | .ok () => pure (e', t)
+              | .error _ => pure (.proj a' l, t)
+            | none => none
+        | none => none
+      match fixedCase with
+      | some r => r
+      | none =>
+        if md.isDerived l then
+          match quote cx (.segT md []) with
+          | some (.segT me _) => do
+            let args ← (paramNames md.headUnits).mapM fun p =>
+              match fs.lookup p with
+              | some (.lvl lv) =>
+                match quote cx (.U lv) with
+                | some (.U lv') => pure (Arg.lv lv')
+                | _ => failWith ("cannot write the level of " ++ p)
+              | some v => match quote cx v with
+                | some q => pure (Arg.tm q)
+                | none => failWith ("cannot write the parameter " ++ p)
+              | none => failWith ("the parameter " ++ p ++ " of the record is not known")
+            retype (pure (.mem me args l a'))
+          | _ =>
+            match cx.ev a' with
+            | .vvar .. => retype (pure (.proj a' l))
+            | _ => failWith ("the member " ++ l ++ " of " ++ pretty a' ++ ": its record "
+                ++ shortId md.id ++ " cannot be named here (bring it into scope)")
+        else retype (pure (.proj a' l))
+    | _ => retype (pure (.proj a' l))
+  | .letE g b => do
+    let (g', cx') ← fillLocal cx g
+    let (b', tb) ← fillI cx' b
+    pure (.letE g' b', tb)
+  | .idJ a x c d y p => do
+    let (a', _) ← fillI cx a
+    let va := cx.ev a'
+    let vx := cx.ev x
+    let x' ← fillC cx x va
+    let c' ← match c with
+      | .lam z (.lam q body) =>
+        let (cx1, vz) := cx.extVar z va
+        let (cx2, _) := cx1.extVar q (.idT va vx vz)
+        (fillT cx2 body).map fun b => .lam z (.lam q b)
+      | _ => (fillI cx c).map (·.1)
+    let vc := cx.ev c'
+    let d' ← fillC cx d (vapp (vapp vc vx) (.refl vx))
+    let y' ← fillC cx y va
+    let p' ← fillC cx p (.idT va vx (cx.ev y'))
+    pure (.idJ a' x' c' d' y' p', vapp (vapp vc (cx.ev y')) (cx.ev p'))
+  | .acc m x => do
+    let m' ← fillM cx m
+    retype (pure (.acc m' x))
+  | .segT m fs => do
+    let m' ← fillM cx m
+    let md ← checkModHead cx m'
+    let fs' ← fillInst cx md.env (itemUnits md) (fs.map fun (x, a) => (some x, a))
+    retype (pure (.segT m' (fs'.filterMap fun (x, a) => x.map (·, a))))
+  | .new m => do
+    let m' ← fillM cx m
+    retype (pure (.new m'))
+  | _ => failWith ("cannot infer the hidden arguments in  " ++ pretty e
+      ++ "\n  (give a type, or the arguments as {e})")
+
+partial def fillArg (cx : Cx) (a : Arg) : Res Arg :=
+  match a with
+  | .tm x => if hasHole x then (fillI cx x).map (Arg.tm ·.1) else pure a
+  | _ => pure a
+
+partial def fillM (cx : Cx) (m : MExp) : Res MExp :=
+  match m with
+  | .var _ => pure m
+  | .sub n x => (fillM cx n).map (.sub · x)
+  | .app n as =>
+    if !as.any argHole then (fillM cx n).map (.app · as)
+    else do
+      let n' ← fillM cx n
+      let md ← checkModHead cx n'
+      let as' ← fillInst cx md.env (itemUnits md) (as.map fun a => (none, a))
+      pure (.app n' (as'.map (·.2)))
+
+/-- arguments against the parameters of a segment body, in order -/
+partial def fillInst (cx : Cx) (r0 : Env) (us0 : List Item) (as0 : List (Option String × Arg)) :
+    Res (List (Option String × Arg)) :=
+  let named := as0.any (·.1.isSome)
+  let rec go (r : Env) (us : List Item) (as : List (Option String × Arg)) :
+      Res (List (Option String × Arg)) :=
+    let pick := fun (x : String) =>
+      if named then (as.filter (fun p => p.1 == some x), as) else (as.take 1, as.drop 1)
+    match us, as with
+    | [], _ => pure []
+    | _, [] => if !named then pure [] else pure []
+    | .grp g :: us, as => go (mkGroup r g) us as
+    | .one u :: us, as =>
+      match u with
+      | .par i x a =>
+        let (mine, rest) := pick x
+        match mine with
+        | (n, .tm e) :: _ => do
+          let e' ← inCtx ("in the argument for " ++ x) (fillC cx e (eval r a))
+          let more ← go (.var r x (cx.ev e')) us rest
+          pure ((n, .tm e') :: more)
+        | (n, .lv l) :: _ => do
+          let more ← go r us rest
+          pure ((n, .lv l) :: more)
+        | [] => go (.var r x (.const ("?" ++ i) [])) us rest
+      | .lvl x =>
+        let (mine, rest) := pick x
+        match mine with
+        | (n, .lv l) :: _ => do
+          let more ← go (.lvl r x (evalLv cx.env l)) us rest
+          pure ((n, .lv l) :: more)
+        | p :: _ => do
+          let more ← go r us rest
+          pure (p :: more)
+        | [] => go r us rest
+      | .mod .. | .inst .. => go (mkGroup r (mkGrp [u])) us as
+      | _ => go r us as
+  go r0 us0 as0
+
+/-- a let / where group, filled in its own context -/
+partial def fillLocal (cx : Cx) (g : Grp) : Res (Grp × Cx) := do
+  let (us', cx', errs) := fillGroupE cx g.units.toList
+  match errs.flatten with
+  | m :: _ => .error m
+  | [] => pure (mkGrp us', cx')
+
+/-- A mutual group: each member is filled in the context of the group, its
+earlier siblings filled.  On an error the unit keeps its unfilled form and
+the error is reported. -/
+partial def fillGroupE (cx : Cx) (us : List Decl) : List Decl × Cx × List (List String) := Id.run do
+  let g0 := mkGrp us
+  let idx := g0.idx
+  let mut arr := g0.units
+  let mut errs : Array (List String) := #[]
+  let mut tys := cx.tys
+  for k in [0:arr.size] do
+    match arr[k]! with
+    | u@(.defn i x a b) =>
+      let r1 := mkGroup cx.env (.mk arr idx)
+      let cx1 : Cx := { cx with env := r1, tys := tys }
+      let ta := inCtx ("in the type of " ++ x) (fillT cx1 a)
+      let a' := match ta with | .ok a' => a' | .error _ => unfilledHoles a
+      arr := arr.set! k (.defn i x a' b)
+      let r2 := mkGroup cx.env (.mk arr idx)
+      tys := tys.insert i (eval r2 a')
+      let cx2 : Cx := { cx with env := r2, tys := tys }
+      let cxb := if isDataDef u then { cx2 with dataFill := [i] } else cx2
+      let tb := inCtx ("in the definition of " ++ x) (fillC cxb b (cx2.ev a'))
+      let b' := dataShape b (match tb with | .ok b' => b' | .error _ => unfilledHoles b)
+      arr := arr.set! k (.defn i x a' b')
+      let es := (match ta with | .error m => [m] | .ok _ => []) ++ (match tb with | .error m => [m] | .ok _ => [])
+      errs := errs.push es
+    | _ => errs := errs.push []
+  let us' := arr.toList
+  let cxF := enterGroup cx (.mk arr idx)
+  return (us', cxF, errs.toList)
+
+/-- An application spine with holes.  Pass 1 walks the head's type with the
+holes as rigid placeholders and matches; the solutions are quoted; pass 2
+rebuilds the spine and fills the arguments that could not be inferred. -/
+partial def fillSpine (cx : Cx) (e : Exp) (mexp : Option Val) : Res (Exp × Val) := do
+  let (h, args) := spineOfE e []
+  let (h', th) ← fillI cx h
+  let hole := fun (i : Nat) => "?m" ++ toString i
+  let sc := scopeOf cx
+  -- each explicit argument is inferred once (lazily)
+  let inferredArr : Array (Option (Thunk (Res (Exp × Val)))) :=
+    (args.map fun a => match a with
+      | .tm x => if isHoleExp x then none else some (Thunk.mk fun _ => fillI cx x)
+      | .lv _ => none).toArray
+  let pi' := fun (t : Val) =>
+    let rec go (t : Val) : Val :=
+      match cx.force t with
+      | .cpi cs a => if cs.all cx.th.validCstr then go a else .cpi cs a
+      | t' => t'
+    go t
+  let rec pass1 (known : Sols) (th : Val) (as : List SArg) (i : Nat) (sols : Sols) :
+      Res (Sols × List (Nat × PreE) × Val) :=
+    match as with
+    | [] => pure (sols, [], th)
+    | a :: as' =>
+      let tpi := pi' th
+      match a, tpi with
+      | .lv l, .lpi x b r => do
+        let (s, pre, rt) ← pass1 known (lcapp x b r (evalLv cx.env l)) as' (i + 1) sols
+        pure (s, (i, .lv l) :: pre, rt)
+      | .tm .hole, .pi _ x b r => do
+        let v := (known.lookup (hole i)).getD (.const (hole i) [])
+        let (s, pre, rt) ← pass1 known (capp x b r v) as' (i + 1) sols
+        pure (s, (i, .hole) :: pre, rt)
+      | .tm x, .pi dom y b r =>
+        let inf := match inferredArr[i]? with
+          | some (some th) => th.get
+          | _ => fillI cx x
+        match inf with
+        | .ok (x', tx) => do
+          let sols1 := matchV cx dom tx sols
+          let (s, pre, rt) ← pass1 known (capp y b r (cx.ev x')) as' (i + 1) sols1
+          pure (s, (i, .tm x') :: pre, rt)
+        | .error _ =>
+          let lamCase : Option (Res (Sols × List (Nat × PreE) × Val)) :=
+            match x, pi' dom with
+            | .lam z body, .pi a zx zb zr =>
+              if hasPlaceholder a then none else
+              let (cxz, vz) := cx.extVar z a
+              match fillI cxz body with
+              | .ok (body', tb) => some do
+                let sols1 := matchV cxz (capp zx zb zr vz) tb sols
+                let x' := Exp.lam z body'
+                let (s, pre, rt) ← pass1 known (capp y b r (cx.ev x')) as' (i + 1) sols1
+                pure (s, (i, .tm x') :: pre, rt)
+              | .error _ => none
+            | _, _ => none
+          match lamCase with
+          | some res => res
+          | none =>
+            let checked : Option Exp :=
+              if hasPlaceholder dom then none else
+              match fillC cx x dom with
+              | .ok x' => some x'
+              | .error _ => none
+            match checked with
+            | some x' => do
+              let (s, pre, rt) ← pass1 known (capp y b r (cx.ev x')) as' (i + 1) sols
+              pure (s, (i, .tm x') :: pre, rt)
+            | none => do
+              let (s, pre, rt) ← pass1 known (capp y b r (.const ("?p" ++ toString i) [])) as' (i + 1) sols
+              pure (s, (i, .tm .hole) :: pre, rt)
+      | _, t' =>
+        if isPH (headV t') then
+          -- the type is not known yet: stop here, a later round continues
+          pure (sols, ((List.range (as'.length + 1)).map fun j => (i + j, PreE.tm .hole)), th)
+        else failWith ("too many arguments for " ++ pretty e ++ "\n  at type " ++ cx.showV t')
+  let nsol := fun (s : Sols) => (s.filter fun (n, _) => !n.startsWith "!").length
+  let rec rounds (sols : Sols) (n : Nat) : Res (Sols × List (Nat × PreE)) := do
+    let (sols1, pre, rt) ← pass1 sols th args 0 sols
+    -- the expected type only fills holes the arguments left open
+    let sols2 := match mexp with
+      | none => sols1
+      | some t =>
+        let new := matchV cx rt t sols1
+        let added := new.take (new.length - sols1.length)
+        added.filter (fun (nm, _) => !nm.startsWith "!") ++ sols1
+    if nsol sols2 > nsol sols && n < 8 then rounds sols2 (n + 1)
+    else pure (sols2, pre)
+  let (sols', pre) ← rounds [] 0
+  -- a second solution that can be written here must agree with the first
+  let conflict := sols'.findSome? fun (n, w) =>
+    if n.startsWith "!" then
+      let n0 := (n.drop 1).toString
+      match sols'.lookup n0 with
+      | some v =>
+        if !conv cx.cc v w && !conv { cx.cc with s := {} } v w then
+          match quoteWith sc v, quoteWith sc w with
+          | some qv, some qw => some (n0, qv, qw)
+          | _, _ => none
+        else none
+      | none => none
+    else none
+  match conflict with
+  | some (n, qv, qw) =>
+    let idx := ((n.drop 2).toString.toNat?).getD 0
+    failWith ("hidden argument " ++ toString (1 + idx) ++ " of " ++ pretty h
+      ++ " is determined differently by two arguments:\n    " ++ pretty qv
+      ++ "\n  and\n    " ++ pretty qw ++ "\n  give it as {e}")
+  | none => pure ()
+  let qs ← (pre.filter fun (_, p) => match p with | .hole => true | _ => false).mapM fun (i, _) =>
+    match sols'.lookup (hole i) with
+    | some v =>
+      match quoteWith { sc with unfold := false } v with
+      | some q => pure (i, q)
+      | none => match quoteWith sc v with
+        | some q => pure (i, q)
+        | none => failWith ("hidden argument " ++ toString (i + 1) ++ " of " ++ pretty h
+            ++ " was found, but it cannot be written in this scope: "
+            ++ "no name for  " ++ ((quoteBlame cx v).take 300).toString
+            ++ "\n  give it as {e}")
+    | none => failWith ("cannot infer hidden argument " ++ toString (i + 1) ++ " of "
+        ++ pretty h ++ "; give it as {e}\n  in  " ++ ((pretty e).take 300).toString)
+  -- strict positivity: a solution mentioning the data type being defined
+  match qs.find? (fun (_, q) => (freeNamesE q).any cx.dataFill.contains) with
+  | some (i, q) => failWith ("hidden argument " ++ toString (i + 1) ++ " of " ++ pretty h ++ " is  "
+      ++ pretty q ++ " , the data type being defined: in a constructor field"
+      ++ " it occurs only as  d ps  or  (ys : Psi) -> d ps  (strict positivity)")
+  | none => pure ()
+  -- pass 2: rebuild, filling postponed explicit arguments by checking
+  let rec pass2 (acc : Exp) (th : Val) : List (Nat × SArg) → Res (Exp × Val)
+    | [] => pure (acc, th)
+    | (i, a) :: as =>
+      match a, pi' th, pre.lookup i with
+      | .lv l, .lpi x b r, _ => pass2 (.lapp acc l) (lcapp x b r (evalLv cx.env l)) as
+      | .tm .hole, .pi _ x b r, some .hole =>
+        let q := (qs.lookup i).getD .hole
+        pass2 (.app acc q) (capp x b r (cx.ev q)) as
+      | .tm x, .pi dom y b r, some (.tm .hole) => do
+        let x' ← fillC cx x dom
+        pass2 (.app acc x') (capp y b r (cx.ev x')) as
+      | .tm _, .pi _ y b r, some (.tm x') => pass2 (.app acc x') (capp y b r (cx.ev x')) as
+      | _, _, _ => failWith ("hidden arguments: malformed application " ++ pretty e)
+  let (e', t) ← pass2 h' th (args.zipIdx.map fun (a, i) => (i, a))
+  let rec dischargeT (t : Val) : Val :=
+    match cx.force t with
+    | .cpi cs a => if cs.all cx.th.validCstr then dischargeT a else t
+    | _ => t
+  pure (e', dischargeT t)
+
+end
+
+end Unit

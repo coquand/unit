@@ -1,0 +1,166 @@
+/-
+Unit/Level.lean -- universe levels and level constraints (port of Level.hs).
+
+Levels are the terms of a join-semilattice with an inflationary
+endomorphism:  l ::= a | l+ | l \/ m .  Internally there is one
+distinguished variable "0" with 0 <= a for every a.
+
+A theory is a finite presentation (level variables, constraints).  The
+uniform word problem and loop checking are decided as in Bezem-Coquand:
+constraints become Horn clauses over atoms x+k, and A -> b is decided by
+computing the least model above A by forward reasoning, with a cap that
+detects loops.
+-/
+
+namespace Unit
+
+/-- a level in normal form: a join of atoms x+k, one atom per variable (the
+largest offset), sorted by variable.  Never empty. -/
+structure Lvl where
+  atoms : List (String × Int)
+  deriving BEq, Inhabited, Repr, Hashable
+
+namespace Lvl
+
+private def mergeAtoms : List (String × Int) → List (String × Int)
+  | (x, k) :: (y, j) :: rest =>
+    if x == y then mergeAtoms ((x, max k j) :: rest)
+    else (x, k) :: mergeAtoms ((y, j) :: rest)
+  | r => r
+termination_by l => l.length
+
+/-- 0+k is below any other atom with offset >= k -/
+private def drop0 (r : List (String × Int)) : List (String × Int) :=
+  match r.filterMap (fun (x, k) => if x == "0" then some k else none) with
+  | [k] => if r.any (fun (x, j) => x != "0" && j >= k) then r.filter (·.1 != "0") else r
+  | _ => r
+
+def norm (as : List (String × Int)) : Lvl :=
+  let sorted := as.mergeSort (fun a b => decide (a.1 ≤ b.1))
+  ⟨drop0 (mergeAtoms sorted)⟩
+
+def var (x : String) : Lvl := ⟨[(x, 0)]⟩
+def zero : Lvl := ⟨[("0", 0)]⟩
+def suc (l : Lvl) : Lvl := ⟨l.atoms.map fun (x, k) => (x, k + 1)⟩
+def max (a b : Lvl) : Lvl := norm (a.atoms ++ b.atoms)
+def vars (l : Lvl) : List String := (l.atoms.filter (·.1 != "0")).map (·.1)
+
+def shift (k : Int) (l : Lvl) : Lvl := ⟨l.atoms.map fun (y, j) => (y, j + k)⟩
+
+/-- substitute levels for variables -/
+def subst (f : String → Lvl) (l : Lvl) : Lvl :=
+  match l.atoms.map (fun (x, k) => shift k (if x == "0" then zero else f x)) with
+  | [] => zero
+  | a :: as => as.foldl (fun acc b => Lvl.max acc b) a |> fun r =>
+      -- foldr1 lmax: the result is normalised either way
+      r
+
+def toStr (l : Lvl) : String :=
+  let atom := fun (p : String × Int) => p.1 ++ String.ofList (List.replicate p.2.toNat '+')
+  match l.atoms with
+  | [a] => atom a
+  | as => "(" ++ " \\/ ".intercalate (as.map atom) ++ ")"
+
+end Lvl
+
+inductive Cstr where
+  | eq (l m : Lvl)
+  | le (l m : Lvl)
+  | lt (l m : Lvl)
+  deriving BEq, Inhabited, Repr
+
+abbrev Atom := String × Int
+/-- a non-empty body implies an atom -/
+abbrev Clause := List Atom × Atom
+
+structure Theory where
+  vars : List String
+  cl : List Clause
+  loop : Bool
+  deriving Inhabited
+
+namespace Theory
+
+def empty : Theory := ⟨["0"], [], false⟩
+
+def addVar (v : String) (th : Theory) : Theory :=
+  if th.vars.contains v then th
+  else { th with vars := v :: th.vars, cl := ([(v, 0)], ("0", 0)) :: th.cl }
+
+/-- l <= m  is  m \/ l = m : every atom of l follows from the atoms of m -/
+def leClauses (l m : Lvl) : List Clause := l.atoms.map fun b => (m.atoms, b)
+
+def cstrClauses : Cstr → List Clause
+  | .eq l m => leClauses l m ++ leClauses m l
+  | .le l m => leClauses l m
+  | .lt l m => leClauses l.suc m
+
+def cstrLvls : Cstr → List Lvl
+  | .eq l m => [l, m]
+  | .le l m => [l, m]
+  | .lt l m => [l, m]
+
+/-- a model: V -> {-1} u N ; -1 for the empty set -/
+abbrev Model := List (String × Int)
+
+def val (f : Model) (x : String) : Int := (f.lookup x).getD (-1)
+
+def maxGain (cs : List Clause) : Int :=
+  cs.foldl (fun acc (body, (_, l)) =>
+    let mn := (body.map (·.2)).foldl min (body.head!.2)
+    Max.max acc (l - mn)) 1
+
+/-- forward reasoning; `none` when the cap is passed (a loop) -/
+def leastModel (th : Theory) (f0 : Model) : Option Model :=
+  let cs := th.cl
+  let vs := (th.vars ++ f0.map (·.1)).eraseDups
+  let mx := (f0.map (·.2) ++ cs.flatMap (fun (b, _) => b.map (·.2))).foldl Max.max 0
+  let cap := mx + (vs.length + 1 : Int) * maxGain cs + 1
+  let raise := fun (f : Model) (p : String × Int) =>
+    (p.1, Max.max p.2 (val f p.1)) :: f.filter (·.1 != p.1)
+  let rec go (fuel : Nat) (f : Model) : Option Model :=
+    match fuel with
+    | 0 => none
+    | fuel + 1 =>
+      let new := cs.filterMap fun (body, (y, l)) =>
+        let k0 := (body.map fun (x, k) => val f x - k).foldl min (val f body.head!.1 - body.head!.2)
+        if k0 >= 0 then
+          let n := l + k0
+          if n > val f y then some (y, n) else none
+        else none
+      if new.isEmpty then some f
+      else if new.any (·.2 > cap) then none
+      else go fuel (new.foldl raise f)
+  go 100000 f0
+
+def hasLoop (th : Theory) : Bool :=
+  let m := (th.cl.flatMap (fun (b, _) => b.map (·.2))).foldl Max.max 0
+  (leastModel th (th.vars.map fun v => (v, m))).isNone
+
+def addCstr (c : Cstr) (th0 : Theory) : Theory :=
+  let vs := ((cstrLvls c).flatMap Lvl.vars).eraseDups
+  let th1 := vs.foldr addVar th0
+  let th := { th1 with cl := cstrClauses c ++ th1.cl }
+  { th with loop := th0.loop || hasLoop th }
+
+/-- the theory proves  l <= m ; a theory with a loop proves everything -/
+def leq (th : Theory) (l m : Lvl) : Bool :=
+  if th.loop then true
+  else
+    let fromAtoms (as : List Atom) : Model :=
+      (as.map (·.1)).eraseDups.map fun x =>
+        (x, (as.filter (·.1 == x)).foldl (fun acc p => Max.max acc p.2) (as.find? (·.1 == x)).get!.2)
+    match leastModel th (fromAtoms m.atoms) with
+    | none => true
+    | some g => l.atoms.all fun (y, k) => val g y >= k
+
+def eqLvl (th : Theory) (l m : Lvl) : Bool := l == m || (leq th l m && leq th m l)
+
+def validCstr (th : Theory) : Cstr → Bool
+  | .eq l m => eqLvl th l m
+  | .le l m => leq th l m
+  | .lt l m => leq th l.suc m
+
+end Theory
+
+end Unit

@@ -782,6 +782,53 @@ to its arguments it is an element at once, and it is never opened.
 `examples/frege.seg` with `examples/frege.opens` is a small example: Frege's
 first lemmas on the transitive closure of a relation.
 
+## The Lean implementation (`Unit/`, `Main.lean`)
+
+The checker is also implemented in Lean 4, as the library `Unit` and the
+executable `seg` (`lake build`; the binary is `.lake/build/bin/seg`, with the
+same command line: `seg File.seg [+id] [-id] [--none] [-v] [--only M]`,
+`seg File.seg --quote-test f`, and `--budget S` for the budget in seconds).
+The type theory is deeply embedded: the core syntax (`Unit/Syntax.lean`),
+values and environments (`Unit/Value.lean`), evaluation (`Unit/Eval.lean`),
+conversion (`Unit/Conv.lean`), checking (`Unit/Check.lean`), read-back
+(`Unit/Quote.lean`), hidden arguments (`Unit/Fill.lean`) and units and
+directives (`Unit/Units.lean`) port the corresponding sections of
+`src/Seg.hs`, and `Unit/Level.lean` ports `src/Level.hs`.
+
+The concrete syntax is a set of Lean parser categories (`seg_expr`,
+`seg_tel`, `seg_unit`, .. in `Unit/Grammar.lean`), with the precedences of
+the recursive descent parser of `src/SegParse.hs`. The lexer
+(`Unit/Lexer.lean`) produces exactly the tokens of the Haskell lexer and
+renders them for the Lean tokenizer (identifiers as `«x»`, keywords as
+`⟪kw⟫`), so that identifiers such as `in-ring` or `open'` and keywords never
+clash with Lean's. The executable loads the grammar at run time
+(`importModules`) and runs the category parser; `Unit/Parse.lean` turns the
+syntax trees into the raw syntax (`Unit/Raw.lean`), and `Unit/Resolve.lean`
+ports the resolver and the positivity check (`src/Term.hs`).
+
+Where Haskell is lazy, the port is strict: an error value `Val.err` stands
+for a Haskell `error` thunk and is reported as an internal error only when
+it is inspected; the module entries of a group are `Thunk`s in its
+environment frame, computed once.
+
+    lake build
+    ./run-tests-lean.sh | diff tests.expected -    # the regression tests, as for Haskell
+    ./failing/run.sh | diff failing/expected -     # the modes of failure
+    python3 tests/audit/run.py --checker .lake/build/bin/seg --out /tmp/audit
+
+`failing/` has one small file per mode of failure, with its expected output
+in `failing/expected`: lexical errors, parse errors, imports, scope errors
+(unbound and redeclared names, levels used as terms, constructor arity,
+placement of splits, record bodies, modules used as types or without
+arguments, hidden arguments, targets of indexed families), positivity,
+type errors (mismatch, universes, level constraints, splits, `refl`,
+application, projections, data universes, locks), hidden arguments that
+cannot be inferred or are determined twice, records and module instances,
+directives (`#conv`, `#fails`, `#normal`, `#type`), an internal error and an
+overrun. The Lean checker accepts every development of the repository
+(`core/`, all `sag/*/All.seg`, `sag-model/`, `russell-initiality/`,
+`symmetry/`, `novikov/`, `lazy/`, `setzer/`, `dilators/`, `domain/`).
+
 ## Building and checking
 
 The checker is written in Haskell (GHC; the packages `base`, `containers` and
