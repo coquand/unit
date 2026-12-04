@@ -101,6 +101,7 @@ theorem pred_one :
       (.con 0 []) (.var 0) :=
   DefEq.splitBeta (i := 0) (st := []) (P := []) (ix := []) (C := .var 1) (n := 1) (c := sucC)
     (nb := 2) (b := .var 1) (as := [.con 0 []]) (ixs := []) pred_typed rfl rfl rfl one_typed rfl
+    rfl rfl
 
 /-- the field of `suc`, at `N` -/
 example : conFieldTele (.var 0) [] sucC = [.var 0] := rfl

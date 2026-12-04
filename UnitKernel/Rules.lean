@@ -349,10 +349,15 @@ inductive DefEq : Ctx → Tm → Tm → Tm → Prop where
       HasTypes Γ P ps → HasTypes Γ as (conFieldTele (.ref i st) P c) →
       DefEqs Γ as as' (conFieldTele (.ref i st) P c) →
       DefEq Γ (.con n as) (.con n as') (apps (.ref i st) (P ++ conTarget 0 (.ref i st) P c as))
-  /-- congruence for splits: their branches are equal -/
+  /-- congruence for splits: their branches are equal; each branch binds the
+  fields and the recursive results of its constructor -/
   | split : HasType Γ (.split bs) (splitTy (.ref i st) P (ixInst P ix) C) →
       HasType Γ (.split bs') (splitTy (.ref i st) P (ixInst P ix) C) →
       resolve Γ i st = some (.data ps ix l cs) →
+      (∀ (n : Nat) (c : Ctor) (nb : Nat) (b : Tm), cs[n]? = some c → bs[n]? = some (Br.mk nb b) →
+        nb = c.fields.length + c.recFields.length) →
+      (∀ (n : Nat) (c : Ctor) (nb : Nat) (b : Tm), cs[n]? = some c → bs'[n]? = some (Br.mk nb b) →
+        nb = c.fields.length + c.recFields.length) →
       (∀ (n : Nat) (c : Ctor) (nb : Nat) (b : Tm) (nb' : Nat) (b' : Tm), cs[n]? = some c → bs[n]? = some (Br.mk nb b) → bs'[n]? = some (Br.mk nb' b') →
         DefEq (Γ.extend (hyps (conFieldTele (.ref i st) P c ++ recTele (.ref i st) P C c))) b b'
           (branchTy (.ref i st) P C n c)) →
@@ -394,10 +399,12 @@ inductive DefEq : Ctx → Tm → Tm → Tm → Prop where
   | zeta : HasType Γ t A → HasType (.defn A t :: Γ) b B →
       DefEq Γ (.letE A t b) (b.inst t) (B.inst t)
   /-- β for splits: a split at a constructor is its branch, at the fields and
-  at the recursive results -/
+  at the recursive results; the branch binds them, and the constructor has
+  one argument per field -/
   | splitBeta : HasType Γ (.split bs) (splitTy (.ref i st) P (ixInst P ix) C) →
       resolve Γ i st = some (.data ps ix l cs) → cs[n]? = some c → bs[n]? = some (Br.mk nb b) →
       HasType Γ (.con n as) (apps (.ref i st) (P ++ ixs)) → ixs.length = ix.length →
+      nb = c.fields.length + c.recFields.length → as.length = c.fields.length →
       DefEq Γ (apps (.split bs) (ixs ++ [.con n as]))
         (b.subst (Sb.prepend ((as ++ recVals (.ref i st) P c (.split bs) as).map .t) 0))
         (motiveAt 0 C ixs (.con n as))
