@@ -56,48 +56,122 @@ def cstrsOf (Γ : Ctx) : List (Nat × Kernel.Cstr) :=
     | some (.cstr c) => some (i, c)
     | _ => none
 
-/-- a bounded search for a certificate of `l <= m` -/
-partial def leCert (Γ : Ctx) : Nat → Kernel.Lvl → Kernel.Lvl → Option LeCert
-  | 0, _, _ => none
-  | d + 1, l, m =>
-    if l = m then some .refl else
-    match l with
-    | .zero => some .zero
-    | .max a b => do pure (.maxLub (← leCert Γ (d + 1) a m) (← leCert Γ (d + 1) b m))
-    | _ => firstOf [
-      fun _ => match l, m with
-        | .suc a, .suc b => (leCert Γ d a b).map .sucMono
-        | _, _ => none,
-      fun _ => match l with
-        | .suc (.max a b) => (leCert Γ d (.max (.suc a) (.suc b)) m).map
-            (fun c => .trans (.max (.suc a) (.suc b)) .sucMax c)
-        | _ => none,
-      fun _ => match m with
-        | .max a _ => (leCert Γ d l a).map (fun c => .trans a c .maxL)
-        | _ => none,
-      fun _ => match m with
-        | .max _ b => (leCert Γ d l b).map (fun c => .trans b c .maxR)
-        | _ => none,
-      fun _ => match m with
-        | .suc b => (leCert Γ d l b).map (fun c => .trans b c .sucInfl)
-        | _ => none,
-      fun _ => firstOf ((cstrsOf Γ).map fun (i, c) => fun _ =>
-        let (lo, hi) : Kernel.Lvl × Kernel.Lvl := match c.rel with
-          | .lt => (.suc c.l, c.m)
-          | _ => (c.l, c.m)
-        let viaHyp (lo hi : Kernel.Lvl) : Option LeCert := do
-          let c1 ← leCert Γ d l lo
-          let c2 ← leCert Γ d hi m
-          pure (.trans lo c1 (.trans hi (.hyp i) c2))
-        match c.rel with
-        | .eq => firstOf [fun _ => viaHyp c.l c.m, fun _ => viaHyp c.m c.l]
-        | _ => viaHyp lo hi)]
+/-- `suc` applied `n` times -/
+def sucN : Nat → Kernel.Lvl → Kernel.Lvl
+  | 0, l => l
+  | n + 1, l => .suc (sucN n l)
 
-/-- the depth of the search for inequalities of levels -/
-def leDepth : Nat := 6
+/-- `l` as `suc` applied `k` times to a variable or zero (`none`) -/
+def splitLv : Kernel.Lvl → Option (Option Nat × Nat)
+  | .var i => some (some i, 0)
+  | .zero => some (none, 0)
+  | .suc l => (splitLv l).map fun (a, k) => (a, k + 1)
+  | .max .. => none
+
+/-- the level of an atom -/
+def atomLv : Option Nat → Kernel.Lvl
+  | some i => .var i
+  | none => .zero
+
+/-- `l <= suc^n l` -/
+def inflN (l : Kernel.Lvl) : Nat → LeCert
+  | 0 => .refl
+  | n + 1 => .trans (sucN n l) (inflN l n) .sucInfl
+
+/-- from `a <= b`, `suc^n a <= suc^n b` -/
+def monoN : Nat → LeCert → LeCert
+  | 0, c => c
+  | n + 1, c => .sucMono (monoN n c)
+
+/-- the constraints of a context as edges `suc^a v <= suc^b w`, each with the
+certificate of its hypothesis -/
+def lvEdges (Γ : Ctx) : List (Option Nat × Nat × Option Nat × Nat × LeCert) :=
+  (cstrsOf Γ).flatMap fun (i, c) =>
+    let edge (lo hi : Kernel.Lvl) := match splitLv lo, splitLv hi with
+      | some (v, a), some (w, b) => [(v, a, w, b, LeCert.hyp i)]
+      | _, _ => []
+    match c.rel with
+    | .le => edge c.l c.m
+    | .lt => edge (.suc c.l) c.m
+    | .eq => edge c.l c.m ++ edge c.m c.l
+
+/-- A certificate of `suc^k v <= suc^j w` by a shortest-path search over the
+constraints: for each atom, the least offset `o` with `suc^k v <= suc^o u`. -/
+def lvPath (Γ : Ctx) (v : Option Nat) (k : Nat) (w : Option Nat) (j : Nat) : Option LeCert :=
+  let es := lvEdges Γ
+  -- one round of relaxation along every edge
+  let relax (st : List (Option Nat × Nat × LeCert)) : List (Option Nat × Nat × LeCert) :=
+    es.foldl (fun st (u, a, w', b, h) =>
+      match st.find? (·.1 == u) with
+      | none => st
+      | some (_, o, c) =>
+        let (o', c') : Nat × LeCert :=
+          if a ≤ o then (b + o - a, .trans (sucN o (atomLv u)) c (monoN (o - a) h))
+          else (b, .trans (sucN o (atomLv u)) c (.trans (sucN a (atomLv u)) (inflN (sucN o (atomLv u)) (a - o)) h))
+        match st.find? (·.1 == w') with
+        | some (_, o2, _) => if o' < o2 then (w', o', c') :: st.filter (·.1 != w') else st
+        | none => (w', o', c') :: st) st
+  let rec loop : Nat → List (Option Nat × Nat × LeCert) → List (Option Nat × Nat × LeCert)
+    | 0, st => st
+    | n + 1, st => loop n (relax st)
+  let st := loop (es.length + 1) [(v, k, .refl)]
+  let viaW : Option LeCert := (st.find? (·.1 == w)).bind fun (_, o, c) =>
+    if o ≤ j then some (.trans (sucN o (atomLv w)) c (inflN (sucN o (atomLv w)) (j - o))) else none
+  let viaZero : Option LeCert := (st.find? (·.1 == none)).bind fun (_, o, c) =>
+    if o ≤ j then some (.trans (sucN o .zero) c (monoN o .zero)) else none
+  match viaW with
+  | some c => some c
+  | none => viaZero
+
+/-- `l <= push l`, where `push l` has its successors pushed inside joins -/
+partial def pushSuc : Kernel.Lvl → Kernel.Lvl × LeCert
+  | .max a b =>
+    let (a', ca) := pushSuc a
+    let (b', cb) := pushSuc b
+    (.max a' b', .maxLub (.trans a' ca .maxL) (.trans b' cb .maxR))
+  | .suc x =>
+    let (x', cx) := pushSuc x
+    match x' with
+    | .max a b =>
+      let (a2, ca) := pushSuc (.suc a)
+      let (b2, cb) := pushSuc (.suc b)
+      (.max a2 b2, .trans (.suc (.max a b)) (.sucMono cx)
+        (.trans (.max (.suc a) (.suc b)) .sucMax (.maxLub (.trans a2 ca .maxL) (.trans b2 cb .maxR))))
+    | _ => (.suc x', .sucMono cx)
+  | l => (l, .refl)
+
+/-- `suc^k v <= m` -/
+partial def leAtom (Γ : Ctx) (v : Option Nat) (k : Nat) (m : Kernel.Lvl) : Option LeCert :=
+  let l := sucN k (atomLv v)
+  if l = m then some .refl else
+  match splitLv m with
+  | some (w, j) => lvPath Γ v k w j
+  | none =>
+    match m with
+    | .max a b => firstOf [
+        fun _ => (leAtom Γ v k a).map fun c => .trans a c .maxL,
+        fun _ => (leAtom Γ v k b).map fun c => .trans b c .maxR]
+    | .suc y => firstOf [
+        fun _ => match k with
+          | k' + 1 => (leAtom Γ v k' y).map .sucMono
+          | 0 => none,
+        fun _ => (leAtom Γ v k y).map fun c => .trans y c .sucInfl]
+    | _ => none
+
+/-- `l <= m`, for `l` with its successors inside its joins -/
+partial def leNorm (Γ : Ctx) (l m : Kernel.Lvl) : Option LeCert :=
+  if l = m then some .refl else
+  match l with
+  | .max a b => do pure (.maxLub (← leNorm Γ a m) (← leNorm Γ b m))
+  | _ => do
+    let (v, k) ← splitLv l
+    leAtom Γ v k m
 
 /-- a certificate for `l <= m` -/
-def le? (Γ : Ctx) (l m : Kernel.Lvl) : Option LeCert := leCert Γ leDepth l m
+def le? (Γ : Ctx) (l m : Kernel.Lvl) : Option LeCert :=
+  if l = m then some .refl else
+  let (l', c) := pushSuc l
+  (leNorm Γ l' m).map fun c' => if l' = l then c' else .trans l' c c'
 
 /-- a certificate for `l = m` -/
 def lvEq? (Γ : Ctx) (l m : Kernel.Lvl) : Option HoldsCert := do
