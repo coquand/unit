@@ -1,5 +1,7 @@
 # Haskell checker: `quote` writes `new R[]` for records without parameters (bug, with fix); two completeness gaps (with fixes) and a level-semantics question
 
+**Filed upstream as [coquand/unit#2](https://github.com/coquand/unit/issues/2).** This file is the text of that issue.
+
 The Lean port of the checker found these while testing. Its new property
 tests (`segprop`) and adversarial suite (`tests/adversarial/`) were run
 against the Lean implementation, which follows `src/Seg.hs` and

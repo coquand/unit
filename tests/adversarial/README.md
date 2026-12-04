@@ -104,6 +104,10 @@ What each directory covers:
 
 ## Findings (2026-12)
 
+The findings that concern the Haskell checker are reported upstream as
+[coquand/unit#2](https://github.com/coquand/unit/issues/2)
+(text in `doc/upstream-issue-haskell.md`).
+
 **Soundness.** No invalid derivation was accepted. Every invalid step was
 rejected, for the intended reason.
 
