@@ -10,3 +10,5 @@ public import UnitProof.Kernel.Validity
 public import UnitProof.Kernel.Shape
 public import UnitProof.Kernel.WeakenBase
 public import UnitProof.Kernel.Weaken
+public import UnitProof.Kernel.Morph
+public import UnitProof.Kernel.Substitution
