@@ -39,14 +39,13 @@ translation fits. A split has a branch at every position, an absurd one at
 the dummy positions, so it can be typed only at a data type whose
 constructors are exactly the names of its branches.
 
-**Members of records remain positional.** The kernel projects the member at
-a position of the record of the element, whatever that record is. A field
-`a.l` becomes the position of `l` in the records in scope (which must
-agree), and a derived member the position of the member in the record it
-names; if a checked program used a member of one record at an element of
-another, the translation would project the member at that position of the
-other. Padding records as data types are padded is not possible: a record
-holds only fields and definitions, and either can be projected.
+**Members of records by name.** The kernel projects the member at a
+position of the record of the element, whatever that record is. So a member
+is translated only when its element is annotated with its record type, as
+the filling pass writes it (`let #el : R[fs] = a in #el.l`): the kernel
+then types the element at the record the annotation names, and the member is
+the position of `l` in that record. A member without the annotation is not
+translated.
 
 ## Main definitions
 
@@ -246,9 +245,18 @@ def trExpD : Nat → Tab → Scope → Exp → Option Tm
     | .lapp a l => do pure (.lapp (← trExp sc a) (← trLv sc l))
     | .cpi cs a => do wrapCpi sc cs (← trExp (sc.anonN cs.length) a)
     | .letE (.mk us _) b =>
-      match us.toList with
-      | [.defn _ x a t] => do pure (.letE (← trExp sc a) (← trExp sc t) (← trExp (sc.bind x) b))
-      | _ => none
+      match us.toList, b with
+      -- a member of an element annotated with its record type: the member is
+      -- found by its label in the record the annotation names
+      | [.defn _ x (.segT m fs) t], .proj (.var y) l
+      | [.defn _ x (.segT m fs) t], .mem _ _ l (.var y) => do
+        if y != x then none
+        let A ← trExp sc (.segT m fs)
+        let (_, _, _, info) ← trMExp (trA sc) dt sc m
+        let (k, _) ← info.member? l
+        pure (.letE A (← trExp sc t) (.proj (.var 0) k))
+      | [.defn _ x a t], _ => do pure (.letE (← trExp sc a) (← trExp sc t) (← trExp (sc.bind x) b))
+      | _, _ => none
     | .con c as => do
       let n ← dt.dt.conPos? c
       if as.length ≥ dt.dummy then none
@@ -287,11 +295,6 @@ def trExpD : Nat → Tab → Scope → Exp → Option Tm
       let as := as?.getD []
       let ts ← as.mapM fun | .tm t => some t | .lv _ => none
       pure (.new (.ref i st) ts)
-    | .proj a l => do pure (.proj (← trExp sc a) (← dt.recPos? l))
-    | .mem m _ l a => do
-      let (_, _, _, info) ← trMExp (trA sc) dt sc m
-      let (k, _) ← info.member? l
-      pure (.proj (← trExp sc a) k)
     | _ => none
 
 /-- the depth bound of the translation -/

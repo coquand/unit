@@ -33,6 +33,18 @@ is quoted back into a term of the current scope.
 
 namespace Unit
 
+/-- the name the filling pass gives the element of a projection -/
+def guardId : String := "#el"
+
+/-- A member `mk a` of the element `a` of the record type `ta`, with the
+element annotated by its type: `let #el : T = a in mk #el`. The annotation
+names the record whose member is taken; it is what the translation to the
+kernel relies on (the kernel projects by position). -/
+def guardMember (cx : Cx) (a : Exp) (ta : Val) (mk : Exp → Exp) : Exp :=
+  match quote cx ta with
+  | some T => .letE (mkGrp [.defn guardId guardId T a]) (mk (.var guardId))
+  | none => mk a
+
 mutual
 /-- whether a term still needs filling: a hole, an unresolved member projection, or a split whose arity, kind or recursive positions are not yet known -/
 def hasHole (e : Exp) : Bool :=
@@ -626,7 +638,7 @@ def fillI (fuel : Nat) (cx : Cx) (e : Exp) : Res (Exp × Val) :=
                 let t ← inferD fuel cx (.proj a' l)
                 match check fuel cx e' t with
                 | .ok () => pure (e', t)
-                | .error _ => pure (.proj a' l, t)
+                | .error _ => pure (guardMember cx a' ta (.proj · l), t)
               | none => none
           | none => none
         match fixedCase with
@@ -645,13 +657,13 @@ def fillI (fuel : Nat) (cx : Cx) (e : Exp) : Res (Exp × Val) :=
                   | some q => pure (Arg.tm q)
                   | none => failWith ("cannot write the parameter " ++ p)
                 | none => failWith ("the parameter " ++ p ++ " of the record is not known")
-              retype (pure (.mem me args l a'))
+              retype (pure (guardMember cx a' ta (.mem me args l ·)))
             | _ =>
               match cx.ev a' with
-              | .vvar .. => retype (pure (.proj a' l))
+              | .vvar .. => retype (pure (guardMember cx a' ta (.proj · l)))
               | _ => failWith ("the member " ++ l ++ " of " ++ pretty a' ++ ": its record "
                   ++ shortId md.id ++ " cannot be named here (bring it into scope)")
-          else retype (pure (.proj a' l))
+          else retype (pure (guardMember cx a' ta (.proj · l)))
       | _ => retype (pure (.proj a' l))
     | .letE g b => do
       let (g', cx') ← fillLocal fuel cx g

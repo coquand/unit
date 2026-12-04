@@ -225,6 +225,17 @@ def spineT : Tm → Tm × List Tm
   | .app f a => let (h, as) := spineT f; (h, as ++ [a])
   | t => (t, [])
 
+/-- the slot `d` does not occur in `t` -/
+def notIn (d : Nat) (t : Tm) : Bool := Tm.eqb ((unskip d t).rename (skipAt d)) t
+
+/-- no field of the record `s` has a type that mentions a derived member -/
+def recordFieldsPlain (s : Segment) : Bool :=
+  (s.zipIdx).all fun (e, j) => match e with
+    | .hyp A => (List.range j).all fun p => match s[p]? with
+      | some (.defn ..) => notIn (j - 1 - p) A
+      | _ => true
+    | _ => true
+
 /-- a list of certificates -/
 def certList : List Cert → Cert
   | [] => .nil
@@ -248,6 +259,14 @@ partial def inferH (Γ : Ctx) (t : Tm) (hints : List Tm) : Option (Tm × Cert) :
     | [] => none
   | .ref i st => do
     pure (← (← resolve Γ i st).typeOf, .ref (← refCert Γ i st))
+  | .con n as =>
+    -- a constructor of a data type in scope without parameters or indices
+    firstOf ((List.range Γ.length).map fun i _ => do
+      let .data [] [] _ cs ← resolve Γ i [] | none
+      let c ← cs[n]?
+      if c.fields.length != as.length then none
+      let T := Tm.ref i []
+      pure (T, ← checkCon Γ n as T))
   | .recT (.ref i st) fs => do
     let (l, c) ← recTCert Γ i st fs
     pure (.U l, c)
@@ -750,6 +769,26 @@ partial def whnfSp (Γ : Ctx) (t T : Tm) (args : List Tm) : Option (Tm × Option
         | some dc => do pure (.app f' a, some (← convD Γ dc (B.inst a) T), hd?)
   | _ => (whnfTm Γ t T args).map fun (t', d) => (t', d, none)
 
+/-- the certificate of `SegArgsEq Γ self acc s as as'`, for a record -/
+partial def segArgsEq (Γ : Ctx) (self : Nat → Tm) :
+    List Sv → Segment → List Tm → List Tm → Option Cert
+  | _, [], [], [] => some .nil
+  | acc, .hyp A :: s, a :: as, a' :: as' => do
+    let d ← defEq Γ a a' (A.subst (Sb.prepend acc 0))
+    pure (.sqHyp d (← segArgsEq Γ self (acc ++ [.t a]) s as as'))
+  | acc, e :: s, as, as' =>
+    if e.isDecl then do
+      pure (.sqDecl (← segArgsEq Γ self (acc ++ [.t (self acc.length)]) s as as'))
+    else none
+  | _, _, _, _ => none
+
+/-- certificates of `DefEqs Γ ts ts' Θ` -/
+partial def defEqs (Γ : Ctx) : List Tm → List Tm → List Tm → Option Cert
+  | [], [], [] => some .nil
+  | t :: ts, t' :: ts', A :: Θ => do
+    pure (.cons (← defEq Γ t t' A) (← defEqs Γ ts ts' (teleSubst (Sb.prepend [.t t] 0) Θ)))
+  | _, _, _ => none
+
 /-- certificates of `HasTypes Γ ts Θ` -/
 partial def hasTypes (Γ : Ctx) : List Tm → List Tm → Option Cert
   | [], [] => some .nil
@@ -853,10 +892,12 @@ partial def segArgsCert (Γ : Ctx) (self : Nat → Tm) (fs : List Fix) :
 
 /-- the type of `a`, a record type `recT (ref i st) fs`, with a certificate -/
 partial def inferRec (Γ : Ctx) (a : Tm) : Option (Nat × List Step × List Fix × Cert) := do
-  -- the members of a literal element are typed while it is certified (a
-  -- field may depend on a derived member), so it is not typed here: that
-  -- would recurse forever
-  if let .new .. := a then none
+  -- the members of a literal element are typed while it is certified: if a
+  -- field depends on a derived member, typing the element here would recurse
+  -- forever, so it is not typed
+  if let .new (.ref i st) _ := a then
+    let .seg .record s ← resolve Γ i st | none
+    if !recordFieldsPlain s then none
   let (Ta, ca) ← infer Γ a
   let (Ta', e?) ← whnfTy Γ Ta
   let .recT (.ref i st) fs := Ta' | none
@@ -970,6 +1011,36 @@ partial def defEq (Γ : Ctx) (a b T : Tm) : Option Cert :=
     let pb : Tm := .pair (.fst b) (.snd b)
     let mid := Cert.dPair (← isType Γ A) (← isType (.hyp A :: Γ) B) d1 d2
     pure (back' (.dTrans pa (.pairEta ca) (.dTrans pb mid (.dSymm (.pairEta cb)))))
+  | .recT (.ref i st) fs =>
+    let isNew : Tm → Bool := fun | .new .. => true | _ => false
+    -- η when a side is an element, or the record has no fields
+    let noFields := match resolve Γ i st with
+      | some (.seg .record s) => (hypPositions s).isEmpty
+      | _ => false
+    if !(noFields || whnfIs a isNew || whnfIs b isNew) then generic () else do
+    let .seg .record s ← resolve Γ i st | none
+    let R : Tm := .ref i st
+    -- an element as `new R as`, with a certificate that it is equal to it
+    let asNew (x : Tm) : Option (List Tm × Option Cert) := do
+      let (x', dx?) ← whnfTm Γ x T'
+      match x' with
+      | .new R' as => if Tm.eqb R' R then pure (as, dx?) else none
+      | _ =>
+        let as := (hypPositions s).map (.proj x)
+        pure (as, some (.recEta (← check Γ x T')))
+    let (as1, d1?) ← asNew a
+    let (as2, d2?) ← asNew b
+    let n1 : Tm := .new R as1
+    let n2 : Tm := .new R as2
+    let csq ← segArgsEq Γ (fun k => .proj n1 k) [] s as1 as2
+    let core := Cert.dNew (← check Γ n1 T') (← check Γ n2 T') csq
+    let left := match d1? with
+      | none => core
+      | some d1 => .dTrans n1 d1 core
+    let full := match d2? with
+      | none => left
+      | some d2 => .dTrans n2 left (.dSymm d2)
+    pure (back' full)
   | _ => generic ()
 
 /-- `DefEq Γ a b T` for terms in weak head normal form -/
@@ -1027,6 +1098,18 @@ partial def defEqW (Γ : Ctx) (a b T : Tm) : Option Cert :=
     let d := Cert.dJ l m (← defEq Γ A1 A2 (.U l)) (← defEq Γ x1 x2 A1) (← defEq Γ C1 C2 PC)
       (← atM x1 (.refl x1) d1 d2) (← defEq Γ y1 y2 A1) (← defEq Γ p1 p2 (.id A1 x1 y1))
     toT d
+  | .con n1 as1, .con n2 as2 => do
+    if n1 != n2 then none
+    let (T', _) ← whnfTy Γ T
+    let (.ref i st, ys) := spineT T' | none
+    let .data ps _ _ cs ← resolve Γ i st | none
+    let c ← cs[n1]?
+    let D : Tm := .ref i st
+    let P := ys.take ps.length
+    let tele := conFieldTele D P c
+    let d := Cert.dCon i st P (← refCert Γ i st) (← hasTypes Γ P ps) (← hasTypes Γ as1 tele)
+      (← defEqs Γ as1 as2 tele)
+    convD Γ d (apps D (P ++ conTarget 0 D P c as1)) T
   | .proj a1 k1, .proj a2 k2 => do
     if k1 != k2 then none
     let (i, st, fs, _) ← inferRec Γ a1
