@@ -39,6 +39,10 @@ lock only makes the checker reject more, which does not matter here.)
   in it, and the pipeline rejects the programs that contain them. This is a
   deliberate difference: the checker's collapse is a convenience for
   contexts that can never be instantiated, not part of the kernel.
+* Records with a level parameter (`record Mon (l : Level) { … }`). The
+  kernel's elements `new R as` take terms only, and a record type fixes
+  only fields, so such a record has no translation, and a program that
+  uses one is rejected.
 -/
 
 @[expose] public section
