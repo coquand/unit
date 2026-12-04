@@ -1,10 +1,25 @@
-/-
+module
+
+public import Unit.Syntax
+
+/-!
+# Pretty printing
+
 Unit/Pretty.lean -- printing of core terms (port of section 7 of Seg.hs).
+
+## Main definitions
+
+* `plv`, `prettyCs`: levels and constraints.
+* `pr`, `pm`, `parg`: expressions, module expressions and instance arguments, with
+  precedences and a depth budget beyond which subterms print as `..`.
+* `prettyAt`, `pretty`: the entry points; `showM`: module expressions briefly.
 -/
-import Unit.Syntax
+
+public section
 
 namespace Unit
 
+/-- print a level, in parentheses if `atomic` and it is a maximum. -/
 def plv (atomic : Bool) : Lv → String
   | .var x => x
   | .zero => "0"
@@ -13,21 +28,27 @@ def plv (atomic : Bool) : Lv → String
     let t := plv false a ++ " \\/ " ++ plv false b
     if atomic then "(" ++ t ++ ")" else t
 
+/-- the concrete syntax of a level relation, with surrounding spaces. -/
 def Rel.toStr : Rel → String
   | .eq => " = "
   | .le => " <= "
   | .lt => " < "
 
+/-- print a level constraint. -/
 def prettyCs (c : Cs) : String := plv false c.l ++ c.rel.toStr ++ plv false c.m
 
+/-- join strings with commas. -/
 def commaSep (xs : List String) : String := ", ".intercalate xs
 
 private def paren (b : Bool) (t : String) : String := if b then "(" ++ t ++ ")" else t
 
 mutual
+/-- print an expression in precedence context `d` with depth budget `n`; when the budget
+is exhausted it prints `..`. -/
 partial def pr (d : Nat) (n : Nat) (e : Exp) : String :=
   if n == 0 then ".." else prGo d n e
 
+/-- print an expression whose depth budget is not exhausted (the cases of `pr`). -/
 partial def prGo (d : Nat) (n : Nat) (e : Exp) : String :=
   match e with
   | .U l => "U " ++ plv true l
@@ -68,6 +89,7 @@ partial def prGo (d : Nat) (n : Nat) (e : Exp) : String :=
   | .projU a l => paren (d > 11) (pr 11 (n - 1) a ++ "." ++ l)
   | .mem _ _ l a => paren (d > 11) (pr 11 (n - 1) a ++ "." ++ l)
 
+/-- print a module expression; the names of anonymous opens print as nothing. -/
 partial def pm (m : MExp) : String :=
   match m with
   | .var x =>
@@ -76,16 +98,20 @@ partial def pm (m : MExp) : String :=
   | .sub m x => pm m ++ "." ++ x
   | .app m as => pm m ++ "[" ++ commaSep (as.map parg) ++ "]"
 
+/-- print an instance argument, a term (with a small depth budget) or a level. -/
 partial def parg (a : Arg) : String :=
   match a with
   | .tm e => pr 0 3 e
   | .lv l => plv false l
 end
 
+/-- print an expression with the depth budget `lim`. -/
 def prettyAt (lim : Nat) (e : Exp) : String := pr 0 lim e
 
+/-- print an expression briefly (depth budget 8), as in messages. -/
 def pretty (e : Exp) : String := prettyAt 8 e
 
+/-- print a module expression with its arguments elided as `[..]`. -/
 def showM : MExp → String
   | .var x => shortName x
   | .sub n x => showM n ++ "." ++ x

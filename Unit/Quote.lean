@@ -1,21 +1,42 @@
-/-
+module
+
+public import Unit.Check
+
+/-!
+# Quoting
+
 Unit/Quote.lean -- quoting: a value back to a term of the current scope
 (port of the quoting part of section 12 of Seg.hs).  Variables are named
 by their binders; a definition, a segment or an element is written by its
 name (directly, or as a member M[args].f of the segments it belongs to,
 read off its id); quoting fails rather than guess.
+
+## Main definitions
+
+* `QScope`, `scopeOf`: the scope quoted into, read off a context.
+* `segChain`, `lookupModM`: the segments a declaration belongs to, and
+  segments in scope by id.
+* `quoteWith`, `quote`: a value as a term of the scope, if it can be named.
+* `quoteBlame`: the first subvalue that cannot be named, for error messages.
 -/
-import Unit.Check
+
+public section
 
 namespace Unit
 
+/-- the scope a value is quoted into -/
 structure QScope where
+  /-- the names of the generic variables in scope, by index -/
   gens : List (Int × String)
+  /-- the names of the level variables in scope, by level variable -/
   lvls : List (String × String)
   /-- a definition with no name: write its body instead -/
   unfold : Bool
+  /-- the conversion context (with definitions not opened) -/
   cc : CC
+  /-- the next fresh generic variable index -/
   k : Int
+  /-- the environment of the current scope -/
   env : Env
   /-- variables bound to elements built by new -/
   etas : List (Val × String)
@@ -42,6 +63,7 @@ partial def instancesInScope (r : Env) : List (String × Mod) :=
         | .error _ => none
       | _ => none) ++ instancesInScope r'
 
+/-- the quoting scope of a context: its variables, levels, declared variables and instances -/
 def scopeOf (cx : Cx) : QScope :=
   let addVar' := fun (x : String) (v : Val) (sc : QScope) =>
     match v with
@@ -98,6 +120,7 @@ partial def lookupModM (r0 : Env) (x : String) : Option Mod :=
       | .error _ => lookupModM r x
     | _ => lookupModM r x
 
+/-- the id and name of a segment or instance declaration -/
 def modUnitName : Decl → Option (String × String)
   | .inst i x _ => some (i, x)
   | .mod i x .. => some (i, x)
@@ -105,15 +128,19 @@ def modUnitName : Decl → Option (String × String)
 
 /-- path items of a sum or split id (written by the resolver) -/
 def pathSep : Char := '\x02'
+/-- separator of the parts of a path item -/
 def itemSep : Char := '\x03'
 
+/-- decode the path items of a sum or split id -/
 def decodePath (ps : String) : List (List String) :=
   if ps.isEmpty then [] else
   (ps.splitOn (String.singleton pathSep)).map fun it => it.splitOn (String.singleton itemSep)
 
+/-- encode path items as they appear in a sum or split id -/
 def encodePath (p : List (List String)) : String :=
   (String.singleton pathSep).intercalate (p.map fun it => (String.singleton itemSep).intercalate it)
 
+/-- quote a level, naming its variables as in the scope -/
 def qLvlWith (sc : QScope) (l : Lvl) : Lv :=
   let atom := fun (p : String × Int) =>
     let b := if p.1 == "0" then Lv.zero else .var ((sc.lvls.lookup p.1).getD p.1)
@@ -122,6 +149,7 @@ def qLvlWith (sc : QScope) (l : Lvl) : Lv :=
   | [] => .zero
   | a :: as => as.foldl (fun acc b => .max b acc) a
 
+/-- quote a value to a term of the scope, or `none` when some part cannot be named -/
 partial def quoteWith (sc : QScope) (v0 : Val) : Option Exp :=
   let q := quoteWith sc
   let k := sc.k
@@ -333,6 +361,7 @@ where
     | .app f a => appSpine f (a :: as)
     | _ => (v, as)
 
+/-- quote a value to a term of the current scope of a context -/
 def quote (cx : Cx) (v : Val) : Option Exp := quoteWith (scopeOf cx) v
 
 /-- the first subvalue that cannot be named (for the error message) -/

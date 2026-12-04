@@ -1,4 +1,12 @@
-/-
+module
+
+public import Lean.Data.PersistentHashMap
+public import Unit.Raw
+public import Unit.Quote
+
+/-!
+# The resolver
+
 Unit/Resolve.lean -- the resolver (port of the resolution part of
 SegParse.hs).
 
@@ -6,22 +14,46 @@ The resolver turns the raw syntax into the core: it decides what a name is
 (variable, definition, level, module, opened member, constructor) from
 scope alone, gives every declaration its qualified id, and inserts a hole
 at each hidden argument position.  It needs no types.
+
+## Main definitions
+
+* `RS`, `SInfo`, `ModInfo`: the resolver state, what a name in scope is, and
+  what is known of a module.
+* `resE`, `resTel`, `resM`, `resUnits`: the resolution of expressions,
+  telescopes, module expressions and units; `insertHoles` fills the hidden
+  argument positions given by the masks (`Pos`).
+* `numberUnits`: every let is numbered within its declaration;
+  `pathUnits`: splits and sums are named by their path in their definition;
+  `binderUnits`: every local binder gets a unique internal name.
+* `shadowReport`, `splitReport`, `recordReport`, `positivityReport`: the
+  checks of shadowing, of the placement of splits and data types, and of
+  strict positivity.
+* `resolveProgram`: the whole resolver, from raw units to declarations.
 -/
-import Lean.Data.PersistentHashMap
-import Unit.Raw
-import Unit.Quote
+
+public section
 
 namespace Unit
 
+/-- the kind of a module parameter -/
 inductive PKind where
-  | tm | lv
+  /-- a term parameter -/
+  | tm
+  /-- a level parameter -/
+  | lv
   deriving BEq, Inhabited, Repr
 
 /-- explicit, hidden, level -/
 inductive Pos where
-  | e | h | l
+  /-- an explicit argument -/
+  | e
+  /-- a hidden argument -/
+  | h
+  /-- a level argument -/
+  | l
   deriving BEq, Inhabited, Repr
 
+/-- the argument mask of a telescope: one position per bound name -/
 def telMask (tel : List TItem) : List Pos :=
   tel.flatMap fun t => match t with
     | .vars xs _ => xs.map fun _ => Pos.e
@@ -29,56 +61,88 @@ def telMask (tel : List TItem) : List Pos :=
     | .lvls xs => xs.map fun _ => Pos.l
     | .cs _ => []
 
+/-- what the resolver knows of a module or record -/
 inductive ModInfo where
+  /-- its parameters with their kinds, its members (with the information of those that are submodules), its qualified path, the argument masks of its members with hidden parameters, and its kind -/
   | mk (params : List (String × PKind)) (members : List (String × Option ModInfo))
       (path : String) (masks : List (String × List Pos)) (kind : SegKind)
 
 instance : Inhabited ModInfo := ⟨.mk [] [] "" [] .module⟩
 
+/-- the parameters of a module, with their kinds -/
 def ModInfo.params : ModInfo → List (String × PKind) | .mk p _ _ _ _ => p
+/-- the members of a module; a submodule carries its own information -/
 def ModInfo.members : ModInfo → List (String × Option ModInfo) | .mk _ m _ _ _ => m
+/-- the qualified path of a module -/
 def ModInfo.path : ModInfo → String | .mk _ _ p _ _ => p
+/-- the argument masks of the members with hidden parameters -/
 def ModInfo.masks : ModInfo → List (String × List Pos) | .mk _ _ _ m _ => m
+/-- whether this is a module or a record -/
 def ModInfo.kind : ModInfo → SegKind | .mk _ _ _ _ k => k
+/-- the same module with its parameters supplied -/
 def ModInfo.noParams : ModInfo → ModInfo | .mk _ m p ms k => .mk [] m p ms k
 
+/-- whether this is a record (usable as a type) -/
 def ModInfo.isRecord (mi : ModInfo) : Bool :=
   match mi.kind with
   | .record _ => true
   | .module => false
 
+/-- `record` or `module`, for messages -/
 def ModInfo.kindWord (mi : ModInfo) : String := if mi.isRecord then "record" else "module"
 
+/-- the error for a module used as a type -/
 def ModInfo.notRecord (mi : ModInfo) : String :=
   mi.path ++ " is a module; declare it with `record` to use it as a type"
 
+/-- what a name in scope is -/
 inductive SInfo where
+  /-- a term variable -/
   | var
+  /-- a level variable -/
   | lvl
+  /-- a definition, with its qualified id -/
   | defn (i : String)
+  /-- a module or record, with its qualified id and information -/
   | mod (i : String) (mi : ModInfo)
+  /-- a variable whose type is a record, for `open c` -/
   | varS (mi : ModInfo)
+  /-- a field reached by opening the element variable `c` -/
   | field (c : String)
+  /-- a member of the opened module expression `m` with path `p`; a submodule carries its information -/
   | opened (m : MExp) (p : String) (mi : Option ModInfo)
 
 instance : Inhabited SInfo := ⟨.var⟩
 
+/-- persistent hash maps -/
 abbrev PMap := Lean.PersistentHashMap
 
+/-- the state of the resolver: the scope and the context of the current declaration -/
 structure RS where
+  /-- the bindings in scope, the latest first -/
   scope : List (String × SInfo) := []
+  /-- the length of `scope` -/
   scopeLen : Nat := 0
+  /-- the constructors of the program, with their numbers of explicit fields -/
   labels : List (String × Nat) := []
+  /-- the names of the constructors -/
   labelSet : Std.HashSet String := {}
+  /-- the qualified prefix of the current module or definition -/
   path : String := ""
+  /-- the ids of the definitions currently made opaque -/
   locks : List String := []
+  /-- the scope as a map: the binding of each name that is visible -/
   scopeM : PMap String SInfo := {}
+  /-- the argument masks of the names in scope (empty when without hidden parameters) -/
   masksM : PMap String (List Pos) := {}
+  /-- survey mode: modules are accepted where records are expected -/
   survey : Bool := false
+  /-- the constructors of the indexed families, if there are any -/
   ixLabels : Option (List String) := none
 
 instance : Inhabited RS := ⟨{}⟩
 
+/-- the binding of a name in scope -/
 def RS.look (rs : RS) (x : String) : Option SInfo := rs.scopeM.find? x
 
 /-- the first binding of a name in xs wins -/
@@ -87,16 +151,20 @@ def RS.bind (rs : RS) (xs : List (String × SInfo)) : RS :=
   let mm := xs.reverse.foldl (fun m (x, _) => m.insert x []) rs.masksM
   { rs with scope := xs ++ rs.scope, scopeLen := rs.scopeLen + xs.length, scopeM := sm, masksM := mm }
 
+/-- records the argument masks of names that have hidden parameters -/
 def RS.withMasks (rs : RS) (ms : List (String × List Pos)) : RS :=
   let ms' := ms.filter fun (_, ps) => ps.contains .h
   { rs with masksM := ms'.reverse.foldl (fun m (x, ps) => m.insert x ps) rs.masksM }
 
+/-- the resolution monad: failure with a message -/
 abbrev Rz := Except String
 
+/-- fails if a name occurs twice in the list -/
 def dupCheck : List String → Rz Unit
   | [] => pure ()
   | x :: xs => if xs.contains x then throw ("the name " ++ x ++ " is declared twice") else dupCheck xs
 
+/-- fails if a name is already declared (no shadowing), except opened members and fields, which may be shadowed -/
 def fresh (rs : RS) (x : String) : Rz Unit :=
   match rs.look x with
   | some (.opened ..) => pure ()
@@ -104,6 +172,7 @@ def fresh (rs : RS) (x : String) : Rz Unit :=
   | some _ => throw ("the name " ++ x ++ " is already declared (no shadowing)")
   | none => pure ()
 
+/-- the names bound by a telescope -/
 def telNames (tel : List TItem) : List String :=
   tel.flatMap fun t => match t with
     | .vars ys _ => ys
@@ -111,11 +180,13 @@ def telNames (tel : List TItem) : List String :=
     | .lvls ys => ys
     | .cs _ => []
 
+/-- the names of a telescope (except `_`) are fresh and distinct -/
 def freshTel (rs : RS) (tel : List TItem) : Rz Unit := do
   let xs := (telNames tel).filter (· != "_")
   xs.forM (fresh rs)
   dupCheck xs
 
+/-- resolves a raw expression as a level -/
 partial def resLv (rs : RS) (r : R) : Rz Lv :=
   match r with
   | .var x => match rs.look x with
@@ -125,45 +196,57 @@ partial def resLv (rs : RS) (r : R) : Rz Lv :=
   | .max a b => do pure (.max (← resLv rs a) (← resLv rs b))
   | _ => throw ("not a level: " ++ r.show)
 
+/-- resolves a constraint between levels -/
 def resCs (rs : RS) : RCs → Rz Cs
   | .mk l rel m => do pure ⟨← resLv rs l, rel, ← resLv rs m⟩
 
+/-- a resolved binder of a telescope -/
 inductive Bind where
+  /-- a term variable with its type -/
   | var (x : String) (a : Exp)
+  /-- a level variable -/
   | lvl (x : String)
+  /-- constraints between levels -/
   | cs (cs : List Cs)
 
+/-- the product over a list of binders -/
 def piB (bs : List Bind) (b : Exp) : Exp :=
   bs.foldr (fun bd e => match bd with
     | .var x a => .pi x a e
     | .lvl x => .lpi x e
     | .cs cs => .cpi cs e) b
 
+/-- the abstraction over a list of binders (constraints bind nothing) -/
 def lamB (bs : List Bind) (b : Exp) : Exp :=
   bs.foldr (fun bd e => match bd with
     | .var x _ => .lam x e
     | .lvl x => .llam x e
     | .cs _ => e) b
 
+/-- whether a raw expression is a name or a dotted name, the heads that can have a mask -/
 def isHeadR : R → Bool
   | .var _ | .dot .. => true
   | _ => false
 
+/-- whether an argument is a hidden one `{..}` -/
 def isHidR : (R ⊕ R) → Bool
   | .inl (.hid _) => true
   | _ => false
 
+/-- the head of a raw application and its term (left) and level (right) arguments -/
 def spineL (r : R) (as : List (R ⊕ R)) : R × List (R ⊕ R) :=
   match r with
   | .app a b => spineL a (.inl b :: as)
   | .lapp a l => spineL a (.inr l :: as)
   | _ => (r, as)
 
+/-- the head of a raw application and its term arguments -/
 def spineR (r : R) (as : List R) : R × List R :=
   match r with
   | .app a b => spineR a (b :: as)
   | _ => (r, as)
 
+/-- the constructors declared by data units, with their numbers of explicit fields -/
 def labelsOf (us : List RUnit) : List (String × Nat) :=
   us.flatMap fun u => match u with
     | .data _ _ _ _ ls => ls.map fun (c, tel, _) =>
@@ -175,6 +258,7 @@ def piTel : Exp → List (String × Exp)
   | .pi y a b => (y, a) :: piTel b
   | _ => []
 
+/-- the head of a resolved application and its term (left) and level (right) arguments -/
 def expSpine (e : Exp) (acc : List (Exp ⊕ Lv)) : Exp × List (Exp ⊕ Lv) :=
   match e with
   | .app a b => expSpine a (.inl b :: acc)
@@ -207,7 +291,9 @@ def targetIdx (x i : String) (bs : List Bind) (k : Nat) (c : String) (tg : Exp) 
   | _ => throw bad
 
 mutual
+/-- the constructor lists of the indexed families declared in units -/
 partial def ixGo (us : List RUnit) : List (List String) := us.flatMap ixOne
+/-- the constructor lists of the indexed families declared in a unit -/
 partial def ixOne (u : RUnit) : List (List String) :=
   match u with
   | .data _ _ _ (some t) ls =>
@@ -218,6 +304,7 @@ partial def ixOne (u : RUnit) : List (List String) :=
   | .module _ _ _ us => ixGo us
   | .fails us => ixGo us
   | _ => []
+/-- the constructor lists of the indexed families declared in a raw expression -/
 partial def ixInR (e : R) : List (List String) :=
   match e with
   | .letE us b => ixGo us ++ ixInR b
@@ -227,13 +314,16 @@ partial def ixInR (e : R) : List (List String) :=
   | _ => []
 end
 
+/-- the constructors of all the indexed families of the program, if there are any -/
 def ixLabels (rus : List RUnit) : Option (List String) :=
   match ixGo rus with
   | [] => none
   | ds => some ds.flatten
 
 mutual
+/-- the constructors declared in units, also in modules, lets and wheres -/
 partial def allLabels (us : List RUnit) : List (String × Nat) := us.flatMap alGo
+/-- the constructors declared in a unit -/
 partial def alGo (u : RUnit) : List (String × Nat) :=
   match u with
   | .data .. => labelsOf [u]
@@ -241,6 +331,7 @@ partial def alGo (u : RUnit) : List (String × Nat) :=
   | .module _ _ _ us => allLabels us
   | .fails us => allLabels us
   | _ => []
+/-- the constructors declared in a raw expression -/
 partial def alInR (e : R) : List (String × Nat) :=
   match e with
   | .letE us b => allLabels us ++ alInR b
@@ -250,6 +341,7 @@ partial def alInR (e : R) : List (String × Nat) :=
   | _ => []
 end
 
+/-- the units that may not occur in a record -/
 def notInRecord : RUnit → Bool
   | .module .. | .modInst .. | .level _ | .cstr _ | .importU _ => true
   | _ => false
@@ -270,6 +362,7 @@ def recordCon (x : String) (tel : List TItem) (body : List RUnit) : Option RUnit
   some (.defn 0 ("mk" ++ x) (tel ++ fields.map fun (y, a) => TItem.vars [y] a) resTy
     (some (.mk (.new (.inst (.var x) ((params ++ fields.map (·.1)).map pos))) [])))
 
+/-- the names a unit declares -/
 def definedNames : RUnit → List String
   | .defn _ y .. => [y]
   | .data _ y .. => [y]
@@ -277,11 +370,13 @@ def definedNames : RUnit → List String
   | .modInst y _ => [y]
   | _ => []
 
+/-- the name of a definition or data type, for messages -/
 def unitNm : RUnit → String
   | .defn _ x .. => x
   | .data _ x .. => x
   | _ => "?"
 
+/-- the kind of a declaration that is a parameter -/
 def paramKind : Decl → Option PKind
   | .par .. => some .tm
   | .lvl _ => some .lv
@@ -310,6 +405,7 @@ partial def varInfo (rs : RS) (a : R) : SInfo :=
   | some mi => .varS mi
   | none => .var
 
+/-- resolves a telescope: its binders and the state with them in scope -/
 partial def resTel (rs : RS) (tel : List TItem) : Rz (List Bind × RS) :=
   match tel with
   | [] => pure ([], rs)
@@ -327,6 +423,7 @@ partial def resTel (rs : RS) (tel : List TItem) : Rz (List Bind × RS) :=
       let (bs, rs') ← resTel rs ts
       pure (.cs cs' :: bs, rs')
 
+/-- resolves a module expression: a name, a dotted name or an instantiation `M[..]` -/
 partial def resM (rs : RS) (r : R) : Rz (MExp × ModInfo) :=
   match r with
   | .var x => match rs.look x with
@@ -349,6 +446,7 @@ partial def resM (rs : RS) (r : R) : Rz (MExp × ModInfo) :=
         ++ " ".intercalate (missing.map (·.1)))
   | _ => throw ("not a module expression: " ++ r.show)
 
+/-- resolves the arguments of `M[..]` (positional, then named) against the parameters of `M` -/
 partial def resArgs (rs : RS) (mi : ModInfo) (as : List (Option String × R)) : Rz (List (String × Arg)) := do
   let ps := mi.params
   let pos := as.takeWhile (·.1.isNone)
@@ -365,11 +463,13 @@ partial def resArgs (rs : RS) (mi : ModInfo) (as : List (Option String × R)) : 
     | some .lv => do pure (x, Arg.lv (← resLv rs e))
     | none => throw (mi.kindWord ++ " " ++ mi.path ++ " has no parameter " ++ x)
 
+/-- resolves the head of an instantiation as a module -/
 partial def resHead (rs : RS) (r : R) : Rz (MExp × ModInfo) :=
   match r with
   | .var _ | .dot .. => resM rs r
   | _ => throw "not a segment"
 
+/-- the argument mask of a head name: a local declaration or a member -/
 partial def headMask (rs : RS) (h : R) : List Pos :=
   match h with
   | .var x => (rs.masksM.find? x).getD []
@@ -384,6 +484,7 @@ partial def headMask (rs : RS) (h : R) : List Pos :=
       | _ => []
   | _ => []
 
+/-- resolves an expression, inserting holes at its hidden argument positions -/
 partial def resE (rs : RS) (r : R) : Rz Exp :=
   let (h, as) := spineL r []
   if !as.isEmpty || isHeadR h then
@@ -394,6 +495,7 @@ partial def resE (rs : RS) (r : R) : Rz Exp :=
     else resE0 rs r
   else resE0 rs r
 
+/-- applies a resolved head to its arguments following the mask; a hole at each hidden position without an argument `{..}` -/
 partial def insertHoles (rs : RS) (acc : Exp) (ps : List Pos) (as : List (R ⊕ R)) : Rz Exp :=
   let plain := fun (e : R) => match e with
     | .hid _ => throw "a hidden argument {..} where the declaration has an explicit one"
@@ -410,11 +512,13 @@ partial def insertHoles (rs : RS) (acc : Exp) (ps : List Pos) (as : List (R ⊕ 
   | .l :: _, .inl _ :: _ => throw "a level argument (@l) is expected here"
   | .e :: _, .inr _ :: _ => throw "a term argument is expected here, not a level"
 
+/-- whether a raw expression resolves as a module expression -/
 partial def isModExp (rs : RS) (r : R) : Bool :=
   match resM rs r with
   | .ok _ => true
   | .error _ => false
 
+/-- resolves an expression without inserting holes at its head -/
 partial def resE0 (rs : RS) (r : R) : Rz Exp :=
   let asType := fun (mi : ModInfo) (e : Exp) =>
     if mi.isRecord || rs.survey then pure e else throw mi.notRecord
@@ -538,6 +642,7 @@ partial def resE0 (rs : RS) (r : R) : Rz Exp :=
   | .suc _ => throw "a level used as a term"
   | .max .. => throw "a level used as a term"
 
+/-- resolves a body with its where block -/
 partial def resBody (rs : RS) (b : RBody) : Rz Exp :=
   match b with
   | .mk e [] => resE rs e
@@ -557,6 +662,7 @@ partial def resLocal (rs : RS) (us : List RUnit) : Rz (List Decl × RS) := do
                            labelSet := newLabels.foldl (fun s (c, _) => s.insert c) rs.labelSet }
     true (fun o x => rs.path ++ x ++ "#" ++ toString o) us
 
+/-- resolves definitions in order, each in scope of the next -/
 partial def sequentialDefs (rs0 : RS) (local_ : Bool) (idOf : Nat → String → String) (us : List RUnit) :
     Rz (List Decl × RS) := do
   let mut r := rs0
@@ -571,11 +677,13 @@ partial def sequentialDefs (rs0 : RS) (local_ : Bool) (idOf : Nat → String →
     r := (r.bind [(x, .defn i)]).withMasks [(x, m)]
   return (acc.toList, r)
 
+/-- resolves a definition, with its name in the error message -/
 partial def resDef (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
   match resDef' rs local_ u with
   | .ok d => pure d
   | .error m => throw ("in " ++ rs.path ++ unitNm u ++ ": " ++ m)
 
+/-- resolves a definition or a data type -/
 partial def resDef' (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
   let idOf := fun (x : String) (o : Nat) => rs.path ++ x ++ (if local_ then "#" ++ toString o else "")
   let rec nameSplit (i : String) (e : Exp) : Exp :=
@@ -632,6 +740,7 @@ partial def resDef' (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
     pure (.defn i x (piB bs ty') (lamB bs ((ix.map (·.1)).foldr Exp.lam (.sum i ix ls'))))
   | _ => throw "not a definition"
 
+/-- the id of the definition named in `opaque` or `transparent` -/
 partial def lockId (rs : RS) (e : R) : Rz String :=
   let rec withArgs (r : R) : Bool :=
     match r with
@@ -816,13 +925,16 @@ end
 ------------------------------------------------------------------------
 -- Occurrences: every let is numbered within its declaration
 
+/-- maps along a list, threading a counter -/
 def mapL {α β : Type} (f : Nat → α → Nat × β) (n : Nat) (xs : List α) : Nat × List β :=
   xs.foldl (fun (k, acc) x => let (k', y) := f k x; (k', acc ++ [y])) (n, [])
 
 mutual
+/-- numbers the lets of declarations; the `k`-th unit is named `pre@k` -/
 partial def numberUnits (pre : String) (us : List Decl) : List Decl :=
   us.zipIdx.map fun (u, k) => numberUnit (pre ++ "@" ++ toString k) u
 
+/-- numbers the lets of a declaration -/
 partial def numberUnit (here : String) (u : Decl) : Decl :=
   match u with
   | .defn i x a b => .defn i x (numE0 (i ++ ":") a) (numE0 (i ++ "=") b)
@@ -836,8 +948,10 @@ partial def numberUnit (here : String) (u : Decl) : Decl :=
     | .fails vs => .fails (numberUnits here vs))
   | _ => u
 
+/-- numbers the lets of an expression from 0 -/
 partial def numE0 (pre : String) (e : Exp) : Exp := (numE pre 0 e).2
 
+/-- numbers the lets of an expression from `n`, returning the next number -/
 partial def numE (pre : String) (n : Nat) (e : Exp) : Nat × Exp :=
   let one := fun (f : Exp → Exp) (a : Exp) => let (n', a') := numE pre n a; (n', f a')
   let two := fun (f : Exp → Exp → Exp) (a b : Exp) =>
@@ -894,6 +1008,7 @@ partial def numE (pre : String) (n : Nat) (e : Exp) : Nat × Exp :=
   | .new m => let (n', m') := numM pre n m; (n', .new m')
   | _ => (n, e)
 
+/-- numbers the lets of a module expression -/
 partial def numM (pre : String) (n : Nat) (m : MExp) : Nat × MExp :=
   match m with
   | .var _ => (n, m)
@@ -903,6 +1018,7 @@ partial def numM (pre : String) (n : Nat) (m : MExp) : Nat × MExp :=
     let (n2, as') := mapL (numA pre) n1 as
     (n2, .app a' as')
 
+/-- numbers the lets of an argument -/
 partial def numA (pre : String) (n : Nat) (a : Arg) : Nat × Arg :=
   match a with
   | .tm e => let (n', e') := numE pre n e; (n', .tm e')
@@ -934,11 +1050,14 @@ def mapExp (f : Exp → Exp) (e : Exp) : Exp :=
   | .cpi cs a => .cpi cs (f a)
   | _ => e
 
+/-- the id of a split or sum: the id of its definition and its path in it -/
 def pathId (i : String) (p : List (List String)) : String := i ++ "\x00" ++ encodePath p
 
 mutual
+/-- names the splits and sums of declarations by their path -/
 partial def pathUnits (us : List Decl) : List Decl := us.map pathUnit
 
+/-- names the splits and sums of a declaration by their path -/
 partial def pathUnit (u : Decl) : Decl :=
   match u with
   | .defn i x a b => .defn i x (pathInner a) (pathE i [] b)
@@ -947,11 +1066,13 @@ partial def pathUnit (u : Decl) : Decl :=
   | .dir (.fails vs) => .dir (.fails (pathUnits vs))
   | _ => u
 
+/-- names the splits and sums of the lets in an expression not in canonical position -/
 partial def pathInner (e : Exp) : Exp :=
   match e with
   | .letE g b => Exp.mkLet (pathUnits g.units.toList) (pathInner b)
   | _ => mapExp pathInner e
 
+/-- names the splits and sums of a definition body, following its lambdas, branches and lets -/
 partial def pathE (i : String) (p : List (List String)) (e : Exp) : Exp :=
   match e with
   | .lam x b => .lam x (pathE i (p ++ [["v", x]]) b)
@@ -967,6 +1088,7 @@ end
 ------------------------------------------------------------------------
 -- Placement of splits and sums
 
+/-- the immediate subexpressions, for the placement check -/
 def subExpsS (e : Exp) : List Exp :=
   match e with
   | .app a b => [a, b]
@@ -989,11 +1111,14 @@ def subExpsS (e : Exp) : List Exp :=
   | .segT _ fs => fs.filterMap fun (_, a) => match a with | .tm a => some a | _ => none
   | _ => []
 
+/-- an id without its occurrence suffix `#..` -/
 def shortI (i : String) : String := String.ofList (i.toList.takeWhile (· != '#'))
 
 mutual
+/-- the definitions with a split or a data type that is not the body of a definition of a segment -/
 partial def splitReport (us : List Decl) : List String := us.flatMap srUnit
 
+/-- the misplaced splits and data types of a unit -/
 partial def srUnit (u : Decl) : List String :=
   match u with
   | .defn i _ a b => srOther i a ++ srCanon i b
@@ -1006,17 +1131,20 @@ partial def srUnit (u : Decl) : List String :=
   | .dir (.conv a b) => srOther "#conv" a ++ srOther "#conv" b
   | _ => []
 
+/-- the misplaced splits and data types of a local unit: none may occur -/
 partial def srLocal (u : Decl) : List String :=
   match u with
   | .defn i _ a b => srOther i a ++ srOther i b
   | _ => srUnit u
 
+/-- the term arguments of a module expression -/
 partial def srMargs (m : MExp) : List Exp :=
   match m with
   | .var _ => []
   | .sub n _ => srMargs n
   | .app n as => srMargs n ++ as.filterMap fun a => match a with | .tm a => some a | _ => none
 
+/-- the misplaced splits and data types in canonical position, where they are allowed -/
 partial def srCanon (i : String) (e : Exp) : List String :=
   match e with
   | .lam _ b => srCanon i b
@@ -1027,6 +1155,7 @@ partial def srCanon (i : String) (e : Exp) : List String :=
   | .letE g b => g.units.toList.flatMap srLocal ++ srCanon i b
   | _ => srOther i e
 
+/-- the misplaced splits and data types outside canonical position: all of them -/
 partial def srOther (i : String) (e : Exp) : List String :=
   match e with
   | .split .. => [shortI i]
@@ -1035,6 +1164,7 @@ partial def srOther (i : String) (e : Exp) : List String :=
   | _ => (subExpsS e).flatMap (srOther i)
 end
 
+/-- the members of records that contain a split or a data type -/
 partial def recordReport (us : List Decl) : List String :=
   us.flatMap fun u => match u with
     | .mod _ _ (.record _) vs _ => vs.flatMap fun v => match v with
@@ -1047,9 +1177,11 @@ partial def recordReport (us : List Decl) : List String :=
 ------------------------------------------------------------------------
 -- No shadowing between variables and levels
 
+/-- sets of names -/
 abbrev SSet := Std.HashSet String
 
 mutual
+/-- the names in units that shadow a name in `sc`; `w` says where -/
 partial def shadowUnits (w : String) (sc : SSet) (us : List Decl) : List String :=
   match us with
   | [] => []
@@ -1070,14 +1202,17 @@ partial def shadowUnits (w : String) (sc : SSet) (us : List Decl) : List String 
       es.flatMap (shExpr w sc) ++ shadowUnits w sc us
     | _ => shadowUnits w sc us
 
+/-- the report of `x` if it shadows a name in scope -/
 partial def shNew (w : String) (sc : SSet) (x : String) : List String :=
   if x != "_" && sc.contains x then
     [w ++ ": " ++ x ++ (if sc.contains ("%" ++ x) then " (a level)" else " (a variable)")]
   else []
 
+/-- checks the binders `xs`, then continues with them in scope -/
 partial def shBinds (w : String) (sc : SSet) (xs : List String) (k : SSet → List String) : List String :=
   xs.flatMap (shNew w sc) ++ k (xs.foldr (fun x s => s.insert x) sc)
 
+/-- the names in an expression that shadow a name in scope -/
 partial def shExpr (w : String) (sc : SSet) (e : Exp) : List String :=
   match e with
   | .lam x b => shBinds w sc [x] fun sc' => shExpr w sc' b
@@ -1105,11 +1240,13 @@ partial def shExpr (w : String) (sc : SSet) (e : Exp) : List String :=
   | .idJ a x c d y p => [a, x, c, d, y, p].flatMap (shExpr w sc)
   | _ => []
 
+/-- the names in a telescope that shadow a name in scope -/
 partial def shTel (w : String) (sc : SSet) (t : List (String × Exp)) : List String :=
   match t with
   | [] => []
   | (x, a) :: t => shNew w sc x ++ shExpr w sc a ++ shTel w (sc.insert x) t
 
+/-- the names in a module expression that shadow a name in scope -/
 partial def shMexp (w : String) (sc : SSet) (m : MExp) : List String :=
   match m with
   | .var _ => []
@@ -1119,13 +1256,16 @@ partial def shMexp (w : String) (sc : SSet) (m : MExp) : List String :=
     | _ => []
 end
 
+/-- the names that shadow a variable or level in scope, with where they occur -/
 def shadowReport (us : List Decl) : List String := shadowUnits "" {} us
 
 ------------------------------------------------------------------------
 -- Code identities: every local binder gets a unique internal name x\1id
 
+/-- the renaming of the variables in scope to their internal names -/
 abbrev Ren := Std.HashMap String String
 
+/-- renames the variables of a level -/
 def renLv (ren : Ren) : Lv → Lv
   | .var x => .var (ren.getD x x)
   | .suc m => .suc (renLv ren m)
@@ -1133,12 +1273,15 @@ def renLv (ren : Ren) : Lv → Lv
   | .zero => .zero
 
 mutual
+/-- gives the binders of an expression unique internal names `x\x01pre n` -/
 partial def binderE (pre : String) (e0 : Exp) : Exp := (bGo pre {} 0 e0).2
 
+/-- a fresh internal name for the binder `x` (`_` stays `_`) -/
 partial def bBind (pre : String) (ren : Ren) (n : Nat) (x : String) : String × Ren × Nat :=
   if x == "_" then (x, ren.erase x, n)
   else let x' := x ++ "\x01" ++ pre ++ toString n; (x', ren.insert x x', n + 1)
 
+/-- gives the binders of an expression internal names, numbered from `n` -/
 partial def bGo (pre : String) (ren : Ren) (n : Nat) (e : Exp) : Nat × Exp :=
   let go := bGo pre
   let one := fun (f : Exp → Exp) (a : Exp) => let (n1, a') := go ren n a; (n1, f a')
@@ -1226,6 +1369,7 @@ partial def bGo (pre : String) (ren : Ren) (n : Nat) (e : Exp) : Nat × Exp :=
   | .new m => let (n1, m') := bGoM pre ren n m; (n1, .new m')
   | _ => (n, e)
 
+/-- a constructor telescope: the field names stay, and hide the outer renamings -/
 partial def bTel (pre : String) (ren : Ren) (k : Nat) (tel : List (String × Exp)) :
     Nat × List (String × Exp) :=
   match tel with
@@ -1235,6 +1379,7 @@ partial def bTel (pre : String) (ren : Ren) (k : Nat) (tel : List (String × Exp
     let (k2, t') := bTel pre (ren.erase x) k1 t
     (k2, (x, a') :: t')
 
+/-- gives internal names to the binders in a module expression -/
 partial def bGoM (pre : String) (ren : Ren) (n : Nat) (m : MExp) : Nat × MExp :=
   match m with
   | .var _ => (n, m)
@@ -1244,12 +1389,14 @@ partial def bGoM (pre : String) (ren : Ren) (n : Nat) (m : MExp) : Nat × MExp :
     let (n2, as') := mapL (bGoA pre ren) n1 as
     (n2, .app a' as')
 
+/-- gives internal names to the binders in an argument -/
 partial def bGoA (pre : String) (ren : Ren) (n : Nat) (a : Arg) : Nat × Arg :=
   match a with
   | .tm e => let (n1, e') := bGo pre ren n e; (n1, .tm e')
   | .lv l => (n, .lv (renLv ren l))
 end
 
+/-- gives unique internal names to the binders in the arguments of a module expression -/
 partial def binderM (pre : String) (m : MExp) : MExp :=
   match m with
   | .var _ => m
@@ -1258,6 +1405,7 @@ partial def binderM (pre : String) (m : MExp) : MExp :=
     | .tm e => .tm (binderE (pre ++ toString k ++ ".") e)
     | .lv _ => a')
 
+/-- gives unique internal names to the binders of every declaration -/
 partial def binderUnits (us : List Decl) : List Decl :=
   us.map fun u => match u with
     | .defn i x a b => .defn i x (binderE (i ++ ":") a) (binderE (i ++ "=") b)
@@ -1274,6 +1422,7 @@ partial def binderUnits (us : List Decl) : List Decl :=
 ------------------------------------------------------------------------
 -- Strict positivity (port of Term.hs)
 
+/-- the immediate subexpressions, including those of lets and of module expressions -/
 def tSubExps (e : Exp) : List Exp :=
   let mexps := fun (m : MExp) =>
     let rec go (m : MExp) : List Exp := match m with
@@ -1303,11 +1452,13 @@ def tSubExps (e : Exp) : List Exp :=
   | .mem m as _ a => mexps m ++ as.filterMap (fun x => match x with | .tm x => some x | _ => none) ++ [a]
   | _ => []
 
+/-- whether the name `d` occurs in an expression -/
 partial def occursE (d : String) (e : Exp) : Bool :=
   match e with
   | .var x => x == d
   | _ => (tSubExps e).any (occursE d)
 
+/-- the term arguments of a module expression -/
 partial def tMargs (m : MExp) : List Exp :=
   match m with
   | .var _ => []
@@ -1315,6 +1466,7 @@ partial def tMargs (m : MExp) : List Exp :=
   | .app n as => tMargs n ++ as.filterMap fun a => match a with | .tm a => some a | _ => none
 
 mutual
+/-- the mutual groups (maximal runs of definitions) of declarations, also the nested ones -/
 partial def tGroups (us : List Decl) : List (List Decl) :=
   match us with
   | [] => []
@@ -1326,6 +1478,7 @@ partial def tGroups (us : List Decl) : List (List Decl) :=
       g :: g.flatMap tInUnit ++ tGroups rest'
     | _ => tInUnit u ++ tGroups rest
 
+/-- the mutual groups nested in a declaration -/
 partial def tInUnit (v : Decl) : List (List Decl) :=
   match v with
   | .defn _ _ a b => tInExp a ++ tInExp b
@@ -1337,18 +1490,21 @@ partial def tInUnit (v : Decl) : List (List Decl) :=
   | .dir (.conv a b) => tInExp a ++ tInExp b
   | _ => []
 
+/-- the mutual groups in the lets of an expression -/
 partial def tInExp (e : Exp) : List (List Decl) :=
   match e with
   | .letE g b => tGroups g.units.toList ++ tInExp b
   | _ => (tSubExps e).flatMap tInExp
 end
 
+/-- the number of indices and the constructors of a data type definition (a sum under its lambdas) -/
 def dataBody : Exp → Option (Nat × List Label)
   | .lam _ b => dataBody b
   | .llam _ b => dataBody b
   | .sum _ ix cs => some (ix.length, cs)
   | _ => none
 
+/-- the parameters of a data type definition: its lambdas before the `k` index lambdas -/
 def dataParams (k : Nat) (e0 : Exp) : List (String ⊕ String) :=
   let rec go (e : Exp) : List (String ⊕ String) := match e with
     | .lam x b => .inl x :: go b
@@ -1357,6 +1513,7 @@ def dataParams (k : Nat) (e0 : Exp) : List (String ⊕ String) :=
   let all' := go e0
   all'.take (all'.length - k)
 
+/-- the strict positivity error of a field type of the data type `d`, if any -/
 partial def fieldError (d : String) (ps : List (String ⊕ String)) (k : Nat) (t : Exp) : Option String :=
   if !occursE d t then none else
   match t with
@@ -1382,6 +1539,7 @@ partial def fieldError (d : String) (ps : List (String ⊕ String)) (k : Nat) (t
     | _ => some (shortName d ++ " occurs not strictly positively (only " ++ shortName d
         ++ " ps or (ys : Psi) -> " ++ shortName d ++ " ps)")
 
+/-- the strict positivity errors of the data types in the program -/
 def positivityReport (us : List Decl) : List String :=
   (tGroups us).flatMap fun g =>
     let hasData := g.any fun u => match u with
@@ -1402,8 +1560,10 @@ def positivityReport (us : List Decl) : List String :=
         | none => []
       | _ => []
 
+/-- the positivity and termination errors (only positivity is checked) -/
 def termErrors (_whole part : List Decl) : List String := positivityReport part
 
+/-- a `fails` block with a placement or termination error is replaced by that error -/
 partial def failsTerm (whole : List Decl) (u : Decl) : Decl :=
   match u with
   | .dir (.fails vs) =>
@@ -1419,8 +1579,10 @@ partial def failsTerm (whole : List Decl) (u : Decl) : Decl :=
 ------------------------------------------------------------------------
 -- Entry point
 
+/-- Haskell's `unlines` -/
 def unlinesH (ls : List String) : String := String.join (ls.map (· ++ "\n"))
 
+/-- the resolver: resolution, numbering, internal names and the checks of shadowing, placement and (when `term`) positivity -/
 def resolveProgramWith (term : Bool) (rus : List RUnit) : Except String (List Decl) := do
   let labels := allLabels rus
   let rs0 : RS := { labels := labels, labelSet := labels.foldl (fun s (c, _) => s.insert c) {},
@@ -1446,6 +1608,7 @@ def resolveProgramWith (term : Bool) (rus : List RUnit) : Except String (List De
   | bad => throw (unlinesH ("positivity and termination:" :: (bad.take 20).map ("  " ++ ·)))
   return us'.map (failsTerm us')
 
+/-- the resolver, with the positivity check -/
 def resolveProgram (rus : List RUnit) : Except String (List Decl) := resolveProgramWith true rus
 
 end Unit

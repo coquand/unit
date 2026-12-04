@@ -1,23 +1,43 @@
-/-
+module
+
+public import Unit.Fill
+
+/-!
+# Checking units
+
 Unit/Units.lean -- checking a list of units (port of section 11 of Seg.hs).
 
 Checking produces the extended context and, LAZILY, one result per
 declaration: the context after a unit does not depend on whether its body
 checked, so a driver can put a time budget on each result and say which one
 failed or overran.
+
+## Main definitions
+
+* `Event`: a labelled, lazily computed result.
+* `checkUnitsF`: check units, giving the context, the events and the filled units.
+* `runDirective`: run `#normal`, `#type`, `#conv` and `#fails`.
+* `checkUnits`: the entry point, giving the context and the events.
 -/
-import Unit.Fill
+
+public section
 
 namespace Unit
 
+/-- the lazily computed result of checking one declaration or directive. -/
 structure Event where
+  /-- the name of the declaration (qualified by enclosing modules); `constraint` or `#`
+  for constraints and directives. -/
   label : String
+  /-- the result, computed on demand: the messages to print, or an error. -/
   result : Thunk (Res (List String))
 
+/-- whether a declaration is a definition: consecutive definitions form a mutual group. -/
 def isGroupUnit : Decl → Bool
   | .defn .. => true
   | _ => false
 
+/-- the name of a declaration, for its event label. -/
 def unitName : Decl → String
   | .defn _ x .. => x
   | .par _ x _ => x
@@ -25,8 +45,10 @@ def unitName : Decl → String
   | .inst _ x _ => x
   | _ => "?"
 
+/-- forget the value of a result, keeping success or failure. -/
 def ignoreR {α : Type} (r : Res α) : Res (List String) := r.map fun _ => []
 
+/-- fill the holes of the expressions of a directive. -/
 def fillDir (cx : Cx) (d : Directive) : Res Directive :=
   match d with
   | .normal e => (fillI cx e).map (.normal ·.1)
@@ -37,6 +59,7 @@ def fillDir (cx : Cx) (d : Directive) : Res Directive :=
     pure (.conv a' b')
   | .fails _ => pure d
 
+/-- drop the leading spaces of a string. -/
 def dropLead (s : String) : String := (s.dropWhile (· == ' ')).toString
 
 /-- Haskell's  lines -/
@@ -46,6 +69,8 @@ def hsLines (s : String) : List String :=
 
 mutual
 
+/-- check a list of units: the extended context, one event per declaration, and the
+units with their holes filled. -/
 partial def checkUnitsF (cx : Cx) (us : List Decl) : Cx × List Event × List Decl :=
   match us with
   | [] => (cx, [], [])
@@ -114,6 +139,7 @@ partial def checkUnitsF (cx : Cx) (us : List Decl) : Cx × List Event × List De
       let (cx2, evs2, us') := checkUnitsF cx1 rest
       (cx2, evs1 ++ evs2, g ++ us')
 
+/-- run a directive (`#normal`, `#type`, `#conv`, `#fails`), giving the lines it prints. -/
 partial def runDirective (cx : Cx) (d : Directive) : Res (List String) :=
   match d with
   | .normal e => do
@@ -135,6 +161,7 @@ partial def runDirective (cx : Cx) (d : Directive) : Res (List String) :=
 
 end
 
+/-- check a list of units: the extended context and one lazy event per declaration. -/
 def checkUnits (cx : Cx) (us : List Decl) : Cx × List Event :=
   let (cx', evs, _) := checkUnitsF cx us
   (cx', evs)

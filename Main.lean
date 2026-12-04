@@ -1,4 +1,12 @@
-/-
+module
+
+public import Unit.Parse
+public import Unit.Resolve
+public import Unit.Units
+
+/-!
+# The seg executable
+
 seg file.seg [+id | -id | --none | -v | --only M | --only-top M]...
 seg file.seg --quote-test f
 
@@ -10,22 +18,39 @@ top of what the file declares, --none ignores the file's locks.
 
 import F ;  splices the file F.seg (same directory) as  module F { .. }.
 A file is imported once; later imports of it are dropped.
+
+## Main definitions
+
+* `Opt`, `parseOpts`: the command line options.
+* `expand`, `loadProgram`: reading, parsing, import expansion and resolution.
+* `adjust`: the lock options applied to a program.
+* `runEvents`, `runFile`: checking under a time budget, and the report.
+* `quoteTest`, `quoteTestFile`: the `--quote-test` mode.
+* `main`: the entry point.
 -/
-import Unit.Parse
-import Unit.Resolve
-import Unit.Units
+
+public section
 
 open Lean Unit
 
+/-- the command line options. -/
 structure Opt where
+  /-- the ids to lock (`+id`). -/
   on : List String := []
+  /-- the ids to unlock (`-id`). -/
   off : List String := []
+  /-- whether to ignore the locks the file declares (`--none`). -/
   none_ : Bool := false
+  /-- whether to print the time of every declaration (`-v`). -/
   verbose : Bool := false
+  /-- check only the declarations inside these modules (`--only M`). -/
   only : List String := []
+  /-- check only the declarations directly inside these modules (`--only-top M`). -/
   onlyTop : List String := []
+  /-- the time budget of each declaration, in milliseconds (`--budget s`, in seconds). -/
   budgetMs : Nat := 10000
 
+/-- parse the command line options after the file name; unknown arguments are ignored. -/
 partial def parseOpts (o : Opt) : List String → Opt
   | [] => o
   | "--only" :: m :: rest => parseOpts { o with only := m :: o.only } rest
@@ -39,6 +64,8 @@ partial def parseOpts (o : Opt) : List String → Opt
       parseOpts { o with off := (a.drop 1).toString :: o.off } rest
     else parseOpts o rest
 
+/-- load the environment holding the grammar (the module `Unit.Grammar`), searching the
+library next to the executable. -/
 unsafe def loadGrammarEnv : IO Environment := do
   let app ← IO.appPath
   initSearchPath (← findSysroot)
@@ -48,11 +75,13 @@ unsafe def loadGrammarEnv : IO Environment := do
   enableInitializersExecution
   importModules #[{ module := `Unit.Grammar }] {} (loadExts := true)
 
+/-- the directory of a file, `.` if it has none. -/
 def dirOf (p : System.FilePath) : System.FilePath :=
   match p.parent with
   | some d => d
   | none => "."
 
+/-- the base name of a file, without directory and extension. -/
 def baseName (p : System.FilePath) : String := (p.fileStem.getD p.toString)
 
 /-- expand imports, depth first, each file once -/
@@ -79,6 +108,8 @@ partial def expand (env : Environment) (seen : IO.Ref (List String)) (dir : Syst
     | _ => return [u]
   return out.flatten
 
+/-- apply the lock options to the lock commands of a program, and lock the options' ids
+from the start. -/
 partial def adjust (o : Opt) (us : List Decl) : List Decl :=
   let fix := fun (s : List String) =>
     (o.on ++ (if o.none_ then [] else s).filter (fun x => !o.off.contains x)).eraseDups
@@ -89,6 +120,7 @@ partial def adjust (o : Opt) (us : List Decl) : List Decl :=
     | _ => u
   .lock (fix []) :: us.map go
 
+/-- read, parse, expand the imports of and resolve a file, then apply the lock options. -/
 def loadProgram (env : Environment) (f : System.FilePath) (o : Opt) : IO (Except String (List Decl)) := do
   let src ← match ← (IO.FS.readFile f).toBaseIO with
     | .ok s => pure s
@@ -104,18 +136,23 @@ def loadProgram (env : Environment) (f : System.FilePath) (o : Opt) : IO (Except
       | .error msg => return .error ("SCOPE ERROR\n" ++ msg)
       | .ok us => return .ok (adjust o us)
 
+/-- the components of a dotted name. -/
 def splitDots (s : String) : List String := s.splitOn "."
 
+/-- whether an event belongs to a declaration inside the module `m`, at any depth. -/
 def inModule (m : String) (e : Event) : Bool := (splitDots e.label).contains m
 
+/-- whether an event belongs to a declaration directly inside the module `m`. -/
 def inModuleTop (m : String) (e : Event) : Bool :=
   match (splitDots e.label).reverse with
   | _ :: p :: _ => p == m
   | _ => false
 
+/-- indent every line of a message by two spaces. -/
 def indent (s : String) : String :=
   String.join ((hsLines s).map fun l => "  " ++ l ++ "\n")
 
+/-- format milliseconds as seconds with two decimals. -/
 def fmtSecs (ms : Nat) : String :=
   let s := ms / 1000
   let r := (ms % 1000) / 10
@@ -188,6 +225,7 @@ def quoteTest (cx : Cx) (i : String) : List String :=
        "branch " ++ c ++ ", abstract recursive results:   " ++ shw abstract_]
   | _ => ["not a split"]
 
+/-- the `--quote-test` mode: check a file and run `quoteTest` on the definition `x`. -/
 def quoteTestFile (env : Environment) (f : String) (x : String) : IO UInt32 := do
   let src ← IO.FS.readFile f
   match parseUnits env src with
@@ -205,6 +243,8 @@ def quoteTestFile (env : Environment) (f : String) (x : String) : IO UInt32 := d
       | none => IO.println ("no definition " ++ x)
       return 0
 
+/-- check a file and print the failures, the outputs, a summary and the assumed
+parameters; exit code 1 on failure. -/
 def runFile (env : Environment) (f : String) (o : Opt) : IO UInt32 := do
   let t0 ← IO.monoMsNow
   match ← loadProgram env f o with
@@ -227,6 +267,7 @@ def runFile (env : Environment) (f : String) (o : Opt) : IO UInt32 := do
     IO.println "OK"
     return 0
 
+/-- the entry point:  `seg file.seg [options]`  or  `seg file.seg --quote-test f`. -/
 unsafe def main (args : List String) : IO UInt32 := do
   let env ← loadGrammarEnv
   match args with

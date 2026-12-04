@@ -1,4 +1,10 @@
-/-
+module
+
+public import Unit.Quote
+
+/-!
+# Filling hidden arguments
+
 Unit/Fill.lean -- hidden arguments: the Agda-wiki design, without
 unification (port of section 12 of Seg.hs).
 
@@ -9,12 +15,26 @@ filled by one-way matching: the domain of a later explicit argument, with
 the holes as rigid placeholders, against the inferred type of that
 argument; then the result type against the expected type.  The solution
 is quoted back into a term of the current scope.
+
+## Main definitions
+
+* `hasHole`: whether a term still needs filling.
+* `matchV`: one-way matching of a pattern with placeholders `?m..` against
+  a value, structurally and unfolding only when needed.
+* `fillC`, `fillI`, `fillT`: filling in checking mode, in inference mode,
+  and for types.
+* `fillSpine`: an application spine with holes, in two passes (matching,
+  then rebuilding).
+* `fillInst`, `fillM`: arguments of segments.
+* `fillLocal`, `fillGroupE`: let / where groups and mutual groups.
 -/
-import Unit.Quote
+
+public section
 
 namespace Unit
 
 mutual
+/-- whether a term still needs filling: a hole, an unresolved member projection, or a split whose arity, kind or recursive positions are not yet known -/
 partial def hasHole (e : Exp) : Bool :=
   match e with
   | .hole => true
@@ -45,29 +65,35 @@ partial def hasHole (e : Exp) : Bool :=
   | .new m => mHole m
   | _ => false
 
+/-- whether an argument (a term, not a level) needs filling -/
 partial def argHole : Arg → Bool
   | .tm a => hasHole a
   | _ => false
 
+/-- whether a segment expression has an argument that needs filling -/
 partial def mHole : MExp → Bool
   | .var _ => false
   | .sub n _ => mHole n
   | .app n as => mHole n || as.any argHole
 
+/-- whether a declaration (a definition or a parameter) needs filling -/
 partial def unitHole : Decl → Bool
   | .defn _ _ a b => hasHole a || hasHole b
   | .par _ _ a => hasHole a
   | _ => false
 end
 
+/-- whether a term is an application (to a term or a level) -/
 def isApp : Exp → Bool
   | .app .. | .lapp .. => true
   | _ => false
 
+/-- whether a term is a hole -/
 def isHoleExp : Exp → Bool
   | .hole => true
   | _ => false
 
+/-- whether an argument is a hole -/
 def isHoleArg : Arg → Bool
   | .tm .hole => true
   | _ => false
@@ -85,15 +111,18 @@ partial def dataShape (b fb : Exp) : Exp :=
 ------------------------------------------------------------------------
 -- Matching
 
+/-- whether a value is a matching placeholder `?m..` -/
 def isHoleV : Val → Bool
   | .const n [] => n.startsWith "?m"
   | _ => false
 
+/-- split a value into its head and its applied arguments (prepended to `as`) -/
 partial def spineV (v : Val) (as : List Val) : Val × List Val :=
   match v with
   | .app f a => spineV f (a :: as)
   | _ => (v, as)
 
+/-- whether a value is a type former (a rigid head that reduction will not change) -/
 def primHead : Val → Bool
   | .idT .. | .pi .. | .sig .. | .U _ | .sum .. | .segT .. | .lpi .. | .cpi .. => true
   | _ => false
@@ -123,6 +152,7 @@ def progressed (a b : Val) : Bool :=
     | .lapp .., _ => true
     | _, _ => false
 
+/-- solutions of matching: placeholder names with their values (a name prefixed by `!` records a second solution) -/
 abbrev Sols := List (String × Val)
 
 /-- one-way matching of a pattern (with placeholders ?m..) against a value,
@@ -213,25 +243,33 @@ partial def matchV (cx : Cx) (p0 t0 : Val) (sols0 : Sols) : Sols :=
 
 /-- an argument of a spine: a term or a level -/
 inductive SArg where
+  /-- a term argument -/
   | tm (e : Exp)
+  /-- a level argument -/
   | lv (l : Lv)
 
 /-- what pass 1 found for an argument -/
 inductive PreE where
+  /-- a hidden argument still to be solved -/
   | hole
+  /-- an explicit argument, filled (or a hole when postponed to pass 2) -/
   | tm (x : Exp)
+  /-- a level argument -/
   | lv (l : Lv)
 
+/-- split a term into its head and its spine of term and level arguments (prepended to `as`) -/
 def spineOfE (e : Exp) (as : List SArg) : Exp × List SArg :=
   match e with
   | .app a b => spineOfE a (.tm b :: as)
   | .lapp a l => spineOfE a (.lv l :: as)
   | x => (x, as)
 
+/-- whether a value is a placeholder: a postponed argument `?p..` or a hole `?m..` -/
 def isPH : Val → Bool
   | .const n _ => n.startsWith "?p" || n.startsWith "?m"
   | _ => false
 
+/-- the head of a value under applications and projections -/
 partial def headV (v : Val) : Val :=
   match v with
   | .app f _ => headV f
@@ -358,6 +396,7 @@ partial def fillC (cx : Cx) (e : Exp) (t0 : Val) : Res Exp :=
     (fillC cx' b t).map (.letE g')
   | _, _ => fillDefault cx e t
 
+/-- fill a term with no special checking rule: an application spine against the expected type, otherwise by inference -/
 partial def fillDefault (cx : Cx) (e : Exp) (t : Val) : Res Exp :=
   if isApp e then (fillSpine cx e (some t)).map (·.1)
   else (fillI cx e).map (·.1)
@@ -383,6 +422,7 @@ partial def annotate (d c : String) (tel : List (String × Exp)) (rs : List RecR
       ++ c ++ " has " ++ toString shapes.length ++ " recursive fields")
   else pure ((shapes.zip rs).map fun ((j, n), rr) => RecR.mk j n [] rr.y)
 
+/-- fill a branch of a split on a data type (without indices), in the context of its fields and recursive results -/
 partial def fillBranch (cx : Cx) (st : String) (cs : List (String × List (String × Exp))) (r : Env)
     (f : String × Exp × Env) (b : Branch) : Res Branch :=
   match b with
@@ -408,6 +448,7 @@ partial def fillSplitI (cx : Cx) (t : Val) (si : String) (k : Nat) (bs : List Br
     | _ => failWith "split: not on an indexed family (internal)"
   | _ => failWith "split: not on an indexed family (internal)"
 
+/-- fill a branch of a split on an indexed family, computing the indices of its recursive results -/
 partial def fillBranchI (_cx cxI : Cx) (t : Val) (si : String) (k : Nat) (st : String) (cs : List Label)
     (r : Env) (b : Branch) : Res Branch :=
   match b with
@@ -431,6 +472,7 @@ partial def fillBranchI (_cx cxI : Cx) (t : Val) (si : String) (k : Nat) (st : S
       let body' ← fillC cx3 body (motiveAt cxI t (ivs ++ [.con c vs]))
       pure (.mk c xs rs' body')
 
+/-- fill a telescope whose types are checked against the universe `t` -/
 partial def fillTelIn (cx : Cx) (tel : List (String × Exp)) (t : Val) : Res (List (String × Exp)) :=
   match tel with
   | [] => pure []
@@ -557,11 +599,13 @@ partial def fillI (cx : Cx) (e : Exp) : Res (Exp × Val) :=
   | _ => failWith ("cannot infer the hidden arguments in  " ++ pretty e
       ++ "\n  (give a type, or the arguments as {e})")
 
+/-- fill a segment argument by inference -/
 partial def fillArg (cx : Cx) (a : Arg) : Res Arg :=
   match a with
   | .tm x => if hasHole x then (fillI cx x).map (Arg.tm ·.1) else pure a
   | _ => pure a
 
+/-- fill the arguments of a segment expression against the segment's parameters -/
 partial def fillM (cx : Cx) (m : MExp) : Res MExp :=
   match m with
   | .var _ => pure m

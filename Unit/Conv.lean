@@ -1,14 +1,36 @@
-/-
+module
+
+public import Unit.Eval
+public import Unit.Pretty
+
+/-!
+# Reduction and conversion
+
 Unit/Conv.lean -- weak head reduction under a lock strategy, conversion,
 read-back and printing (port of sections 4-7 of Seg.hs).
+
+## Main definitions
+
+* `whnfC`, `whnf`, `whnfFolded`: weak head normal form, unfolding the
+  definitions that are not locked (or none).
+* `blockingRef`, `unfold1`, `headStep`: opening one blocking definition at a
+  time, the later one first when both sides are blocked.
+* `CC`: the conversion context (fresh variables, level theory, locks, ranks).
+* `eqVal`: structural equality without reduction.
+* `conv`: conversion, by names first (`convNames`, `sameDef`), then by
+  stepwise unfolding (`compareBy`) and structural comparison with eta
+  (`conv'`, `convRest`).
+* `rb`: read-back of a value to a term, for diagnostics and `#normal`.
 -/
-import Unit.Eval
-import Unit.Pretty
+
+public section
 
 namespace Unit
 
+/-- the locked definitions, by id: weak head reduction does not unfold them -/
 abbrev Locks := Std.HashSet String
 
+/-- the id of a definition, or the empty string for any other declaration -/
 def defId : Decl → String
   | .defn i .. => i
   | _ => ""
@@ -16,19 +38,26 @@ def defId : Decl → String
 ------------------------------------------------------------------------
 -- Diagnostics: how often definitions are opened (--unfolds, --opened)
 
+/-- whether to count how often each definition is unfolded (`--unfolds`) -/
 initialize unfoldOn : IO.Ref Bool ← IO.mkRef false
+/-- the number of unfoldings of each definition, by id -/
 initialize unfoldCount : IO.Ref (Std.HashMap String Nat) ← IO.mkRef {}
+/-- whether to count how conversion checks succeed (`--opened`) -/
 initialize convOn : IO.Ref Bool ← IO.mkRef false
+/-- the conversion successes: by strict equality, by the same definition, and by comparison after reduction -/
 initialize convCount : IO.Ref (Nat × Nat × Nat) ← IO.mkRef (0, 0, 0)
 
+/-- implementation of `countUnfold`: record an unfolding of `i` when counting is on -/
 @[noinline] unsafe def countUnfoldImpl {α : Type} (i : String) (x : α) : α :=
   unsafeBaseIO do
     if ← unfoldOn.get then
       unfoldCount.modify fun m => m.insert i ((m.getD i 0) + 1)
     pure x
 
+/-- the value `x`, recording (as a side effect) an unfolding of definition `i` -/
 @[implemented_by countUnfoldImpl] def countUnfold {α : Type} (_i : String) (x : α) : α := x
 
+/-- implementation of `countConv`: record a conversion success of kind `k` when counting is on -/
 @[noinline] unsafe def countConvImpl (k : Nat) (b : Bool) : Bool :=
   unsafeBaseIO do
     if ← convOn.get then
@@ -36,6 +65,7 @@ initialize convCount : IO.Ref (Nat × Nat × Nat) ← IO.mkRef (0, 0, 0)
         if k == 0 then (x + 1, y, z) else if k == 1 then (x, y + 1, z) else (x, y, z + 1)
     pure b
 
+/-- the result `b`, recording (as a side effect) a conversion success of kind `k` (0: strict, 1: same definition, 2: by reduction) -/
 @[implemented_by countConvImpl] def countConv (_k : Nat) (b : Bool) : Bool := b
 
 
@@ -93,11 +123,13 @@ partial def whnfC (c : Bool) (u : String → Bool) (v : Val) : Val :=
   | _ => v
 end
 
+/-- weak head normal form unfolding the definitions that `u` selects, counting unfoldings -/
 def whnfP (u : String → Bool) (v : Val) : Val := whnfC true u v
 
 /-- weak head normal form without unfolding any definition -/
 def whnfFolded (v : Val) : Val := whnfP (fun _ => false) v
 
+/-- weak head normal form unfolding every definition except the locked ones -/
 def whnf (s : Locks) (v : Val) : Val := whnfP (fun i => !s.contains i) v
 
 /-- the definition blocking a value in folded weak head normal form -/
@@ -140,22 +172,36 @@ def unfold1 (s : Locks) (v0 : Val) : Val :=
 ------------------------------------------------------------------------
 -- Conversion
 
+/-- the conversion context -/
 structure CC where
+  /-- the next fresh generic variable index -/
   k : Int
+  /-- the theory of universe levels (level variables and constraints) -/
   th : Theory
+  /-- the locked definitions -/
   s : Locks
+  /-- the position of each definition in the program: a definition mentions only definitions of smaller rank -/
   rank : Std.HashMap String Nat
+  /-- whether definitions may be opened (false when writing a value back as a term) -/
   opn : Bool
 
+/-- whether a binder name carries a code id (marked by `\x01`), so that equal names mean equal bodies -/
 def hasCodeId (x : String) : Bool := x.contains '\x01'
 
+/-- an elimination in the spine of a neutral value -/
 inductive Elim where
+  /-- application to an argument -/
   | app (v : Val)
+  /-- first projection -/
   | fst
+  /-- second projection -/
   | snd
+  /-- projection of a named field -/
   | proj (l : String)
+  /-- application to a level -/
   | lapp (l : Lvl)
 
+/-- split a value into its head and its spine of eliminations (prepended to `es`) -/
 def spineE (v : Val) (es : List Elim) : Val × List Elim :=
   match v with
   | .app f a => spineE f (.app a :: es)
@@ -205,12 +251,14 @@ partial def eqVal (u v : Val) : Bool :=
   | _, .err msg => sig msg false
   | _, _ => false
 
+/-- pointwise structural equality of lists of values -/
 partial def eqVals (as bs : List Val) : Bool :=
   match as, bs with
   | [], [] => true
   | a :: as, b :: bs => eqVal a b && eqVals as bs
   | _, _ => false
 
+/-- structural equality of the dynamic parts of two environments -/
 partial def eqEnvs (r s : Env) : Bool :=
   if same r s then true else
   let rec go : List (String × Val) → List (String × Val) → Bool
@@ -252,12 +300,14 @@ partial def compareBy (c : CC) (structural : Val → Val → Bool) (u v : Val) :
   if (!same u u1 || !same v v1) && eqVal u1 v1 then countConv 0 true
   else step u1 v1
 
+/-- whether two lists of level constraints are equivalent over the theory: each implies the other -/
 def equivCs (th : Theory) (cs ds : List Cstr) : Bool :=
   let thd := ds.foldr Theory.addCstr th
   let thc := cs.foldr Theory.addCstr th
   cs.all (Theory.validCstr thd) && ds.all (Theory.validCstr thc)
 
 mutual
+/-- conversion of two values: by names first, otherwise by reduction and structural comparison -/
 partial def conv (c : CC) (u v : Val) : Bool :=
   if convNames c u v then true
   else countConv 2 (compareBy c (conv' c) u v)
@@ -269,6 +319,7 @@ partial def convNames (c : CC) (u v : Val) : Bool :=
   else if sameDef c u v then countConv 1 true
   else false
 
+/-- whether both values are the same definition applied to convertible dynamic parts and spines -/
 partial def sameDef (c : CC) (a b : Val) : Bool :=
   match spineE a [], spineE b [] with
   | (.ref u1 r1, e1), (.ref u2 r2, e2) =>
@@ -276,12 +327,14 @@ partial def sameDef (c : CC) (a b : Val) : Bool :=
       && convs c (dynVals r1) (dynVals r2) && convSp c e1 e2
   | _, _ => false
 
+/-- pointwise conversion of two lists of values -/
 partial def convs (c : CC) (us vs : List Val) : Bool :=
   match us, vs with
   | [], [] => true
   | u :: us, v :: vs => conv c u v && convs c us vs
   | _, _ => false
 
+/-- conversion of two elimination spines -/
 partial def convSp (c : CC) (s1 s2 : List Elim) : Bool :=
   match s1, s2 with
   | [], [] => true
@@ -296,6 +349,7 @@ partial def convSp (c : CC) (s1 s2 : List Elim) : Bool :=
     ok && convSp c s1 s2
   | _, _ => false
 
+/-- structural conversion of two values in weak head normal form, with eta for functions, level abstractions, pairs and instances -/
 partial def conv' (c : CC) (u1 u2 : Val) : Bool :=
   let th := c.th
   let k := c.k
@@ -345,6 +399,7 @@ partial def conv' (c : CC) (u1 u2 : Val) : Bool :=
   | _, .err m => sig m false
   | _, _ => convRest c u1 u2 etaEq
 
+/-- the remaining cases of `conv'`: record splits by eta, identical splits, and neutral eliminations -/
 partial def convRest (c : CC) (u1 u2 : Val) (etaEq : Unit → Bool) : Bool :=
   let splitSame := match u1, u2 with
     | .split t1 d1 _ i1 _ _ _, .split t2 d2 _ i2 _ _ _ =>
@@ -365,6 +420,7 @@ end
 ------------------------------------------------------------------------
 -- Read-back (for diagnostics and #normal)
 
+/-- a level as level syntax -/
 def lvToLv (l : Lvl) : Lv :=
   let atom := fun (p : String × Int) =>
     (List.range p.2.toNat).foldl (fun acc _ => Lv.suc acc) (if p.1 == "0" then Lv.zero else .var p.1)
@@ -372,11 +428,13 @@ def lvToLv (l : Lvl) : Lv :=
   | [] => .zero
   | a :: as => as.foldl (fun acc b => .max b acc) a
 
+/-- a level constraint as constraint syntax -/
 def Cstr.toCs : Cstr → Cs
   | .eq l m => ⟨lvToLv l, .eq, lvToLv m⟩
   | .le l m => ⟨lvToLv l, .le, lvToLv m⟩
   | .lt l m => ⟨lvToLv l, .lt, lvToLv m⟩
 
+/-- read a value back to a term, naming generic variables `#k` and level variables `%k`; with `full`, reduce to weak head normal form at each step -/
 partial def rb (full : Bool) (s : Locks) (k : Int) (v0 : Val) : Exp :=
   let go := rb full s k
   let nm := fun (i : Int) => "#" ++ toString i

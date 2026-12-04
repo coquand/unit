@@ -1,4 +1,8 @@
-/-
+module
+
+/-!
+# The lexer
+
 Unit/Lexer.lean -- the lexer of SegParse.hs, and its rendering as input for
 the Lean parser categories of Unit/Grammar.lean.
 
@@ -7,24 +11,43 @@ that the Lean tokenizer sees each one as a single token that cannot clash
 with Lean's own: identifiers as «x», keywords and the symbols Lean does not
 have as ⟪kw⟫.  Line structure is preserved; each emitted token remembers
 the token it came from, for occurrence numbers and error positions.
+
+## Main definitions
+
+* `Tok`, `LTok`: the tokens of the Haskell lexer, with their positions.
+* `lexer`: the source text to tokens; nested `{- -}` and `--` comments are skipped.
+* `emitTok`, `emit`: the rendering of the tokens as text for the Lean parser,
+  recorded in an `Emitted` with the byte position of each emitted token.
+* `Emitted.tokenIndex`, `Emitted.occ`: from an emitted position back to the
+  source token and to SegParse's occurrence number.
 -/
+
+public section
+
 namespace Unit
 
+/-- a token of the Haskell lexer -/
 inductive Tok where
+  /-- an identifier or a keyword -/
   | id (x : String)
+  /-- a symbol, one of `symbols` -/
   | sym (x : String)
+  /-- a projection `.x` by a name -/
   | proj (x : String)
   deriving BEq, Inhabited, Repr
 
+/-- the source text of a token -/
 def Tok.render : Tok → String
   | .id x => x
   | .sym x => x
   | .proj x => "." ++ x
 
+/-- the symbols, longest first where one is a prefix of another (the lexer takes the first that matches) -/
 def symbols : List String :=
   ["->", "\\/", "<=", ":=", ".1", ".2", "(", ")", "{", "}", "[", "]", ";", ",",
    ":", "=", "\\", "|", "*", "#", "@", "<", ">", "+"]
 
+/-- the keywords, emitted as ⟪kw⟫ so that they cannot be read as identifiers -/
 def keywords : List String :=
   ["data", "split", "where", "let", "in", "U", "Id", "refl", "idJ",
    "opaque", "transparent", "transparent_all", "module", "record", "open", "import",
@@ -35,11 +58,16 @@ def isAlphaU (c : Char) : Bool :=
   c.isAlpha || (c.val ≥ 0xC0 && c != '×' && c != '÷' && !(c.val ≥ 0x2000 && c.val < 0x2C00)
     && !(c.val ≥ 0x3000 && c.val < 0x3040))
 
+/-- the characters of an identifier: letters, digits, `_` and `'` -/
 def isIdentC (c : Char) : Bool := isAlphaU c || c.isDigit || c == '_' || c == '\''
 
+/-- a token with its source position -/
 structure LTok where
+  /-- the token -/
   tok : Tok
+  /-- its line, from 1 -/
   line : Nat
+  /-- its column, from 1 -/
   col : Nat
   deriving Inhabited
 
@@ -114,10 +142,13 @@ def emitTok : Tok → List String
   | .sym "#" => ["⟪#⟫"]
   | .sym s => [s]
 
+/-- the text for the Lean parser, with the map back to the source tokens -/
 structure Emitted where
+  /-- the emitted text -/
   text : String
   /-- byte position of each emitted token -> index of its source token -/
   tokAt : Array (Nat × Nat)
+  /-- the source tokens -/
   toks : Array LTok
 
 /-- the text for the Lean parser; line structure preserved -/

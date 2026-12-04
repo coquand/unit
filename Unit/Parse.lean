@@ -1,28 +1,49 @@
-/-
+module
+
+public import Unit.Grammar
+public import Unit.Raw
+public import Unit.Lexer
+
+/-!
+# Parsing seg
+
 Unit/Parse.lean -- from the Lean syntax trees of Unit/Grammar.lean to the raw
 syntax of Unit/Raw.lean, and the parser entry point.
+
+## Main definitions
+
+* `convE`, `convUnit`, `convUnits` (with `convCs`, `convTel`, `convArg`, `convBody`,
+  `convBranch`): the conversion of syntax trees to raw expressions and units.
+* `calcChain`: the desugaring of equational `calc` chains to `idJ`.
+* `parseUnits`: lex, parse with the `seg_prog` category and convert a source file;
+  parser errors are reported at source positions (`cleanMsg`).
 -/
-import Unit.Grammar
-import Unit.Raw
-import Unit.Lexer
+
+public section
 
 namespace Unit
 
 open Lean
 
+/-- the conversion monad: reads the emitted text (for occurrence numbers) and may fail
+with a message. -/
 abbrev CM := ReaderT Emitted (Except String)
 
+/-- the string of an identifier node (its last name component). -/
 def identStr (stx : Syntax) : String :=
   match stx.getId with
   | .str _ s => s
   | n => n.toString
 
+/-- the occurrence number of a syntax node (as in SegParse: the number of tokens from
+here to the end). -/
 def occOf (stx : Syntax) : CM Nat := do
   let em ← read
   match stx.getPos? with
   | some p => pure (em.occ p.byteIdx)
   | none => pure 0
 
+/-- whether a syntax node has the given kind. -/
 def kindIs (stx : Syntax) (n : Name) : Bool := stx.getKind == n
 
 /-- An equational chain  calc A { a0 =< p1 > a1 .. }, desugared to idJ
@@ -41,6 +62,7 @@ def calcChain (a x : R) (steps : List (R × R)) : R :=
 
 mutual
 
+/-- convert a constraint  `l < m`,  `l <= m`  or  `l = m`. -/
 partial def convCs (stx : Syntax) : CM RCs := do
   let l ← convE stx[0]
   let m ← convE stx[2]
@@ -48,6 +70,7 @@ partial def convCs (stx : Syntax) : CM RCs := do
     else if kindIs stx ``Grammar.csLe then Rel.le else Rel.eq
   pure (.mk l rel m)
 
+/-- convert a telescope group; a group of type `Level` declares level variables. -/
 partial def convTel (stx : Syntax) : CM TItem := do
   let k := stx.getKind
   if k == ``Grammar.telVars then
@@ -65,19 +88,23 @@ partial def convTel (stx : Syntax) : CM TItem := do
     pure (.cs cs)
   else throw s!"internal: telescope {k}"
 
+/-- convert a sequence of telescope groups. -/
 partial def convTels (stx : Syntax) : CM (List TItem) :=
   stx.getArgs.toList.mapM convTel
 
+/-- convert an instance argument, named or positional. -/
 partial def convArg (stx : Syntax) : CM (Option String × R) := do
   if kindIs stx ``Grammar.argNamed then
     pure (some (identStr stx[0]), ← convE stx[2])
   else pure (none, ← convE stx[0])
 
+/-- convert a body: an expression with its optional where block. -/
 partial def convBody (stx : Syntax) : CM RBody := do
   let e ← convE stx[0]
   let us ← if stx[1].getNumArgs == 0 then pure [] else convUnits stx[1][2]
   pure (.mk e us)
 
+/-- convert a split branch to its label, pattern variables, recursive results and body. -/
 partial def convBranch (stx : Syntax) : CM (String × List String × List String × RBody) := do
   let c := identStr stx[0]
   let xs := stx[1].getArgs.toList.map identStr
@@ -85,6 +112,7 @@ partial def convBranch (stx : Syntax) : CM (String × List String × List String
   let b ← convBody stx[4]
   pure (c, xs, rs, b)
 
+/-- convert an expression; a `_` becomes a hole, and `calc` chains are desugared. -/
 partial def convE (stx : Syntax) : CM R := do
   let k := stx.getKind
   let a (i : Nat) := convE stx[i]
@@ -134,11 +162,12 @@ partial def convE (stx : Syntax) : CM R := do
     pure (.split o (← stx[2].getSepArgs.toList.mapM convBranch))
   else throw s!"internal: expression {k}"
 
+/-- convert a semicolon-separated sequence of units. -/
 partial def convUnits (stx : Syntax) : CM (List RUnit) := do
   let us ← stx.getSepArgs.toList.mapM convUnit
   pure us.flatten
 
-/-- a unit; a module head may give several -/
+/-- convert a unit; a module head may give several -/
 partial def convUnit (stx : Syntax) : CM (List RUnit) := do
   let k := stx.getKind
   let a (i : Nat) := convE stx[i]

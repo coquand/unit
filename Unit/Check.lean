@@ -1,10 +1,30 @@
-/-
+module
+
+public import Unit.Context
+
+/-!
+# Type checking
+
 Unit/Check.lean -- type checking (port of sections 9 and 10 of Seg.hs):
 bidirectional checking with cumulativity at the top, records and segments,
 splits on data types, indexed families and records, J, and module
 instances.
+
+## Main definitions
+
+* `check`, `checkW`, `checkInfer`: checking a term against a type.
+* `infer`, `inferD`: inferring the type of a term (`inferD` discharges
+  valid constraint products).
+* `checkType`, `inferSort`: types and their levels; `sub`: cumulativity.
+* `checkSplit`, `checkSplitI`, `recordBranch`: splits on data types,
+  indexed families and records, with `recCx`, `recCxI` for the recursive
+  results.
+* `checkSegT`, `checkMod`, `checkModHead`, `checkInst`: segment types,
+  module expressions and their arguments.
+* `checkLocal`, `enterGroup`: let groups and mutual groups.
 -/
-import Unit.Context
+
+public section
 
 namespace Unit
 
@@ -63,12 +83,14 @@ partial def freeNamesE (e0 : Exp) : List String :=
     | .unfilled => []
   go [] e0
 
+/-- check that the level variables of a level are in scope -/
 def checkLv (cx : Cx) : Lv → Res Unit
   | .var x => if cx.lvls.contains x then pure () else failWith ("unknown level variable " ++ x)
   | .suc m => checkLv cx m
   | .max a b => do checkLv cx a; checkLv cx b
   | .zero => pure ()
 
+/-- check a level constraint and evaluate it -/
 def checkCs (cx : Cx) (c : Cs) : Res Cstr := do
   checkLv cx c.l
   checkLv cx c.m
@@ -91,6 +113,7 @@ def sumIndices (ix : List (String × Exp)) (r : Env) : List Val := ix.map fun (x
 def freshIdx (cx : Cx) (a : Val) : Cx × Val :=
   ({ cx with k := cx.k + 1 }, etaV a (.gen cx.k))
 
+/-- open the first `n` binders of a function type at fresh variables: the extended context, the variables and the remaining type -/
 partial def peelGens (cx : Cx) (n : Nat) (t : Val) : Cx × List Val × Val :=
   if n == 0 then (cx, [], t) else
   match cx.force t with
@@ -164,6 +187,7 @@ def splitIndices (cx : Cx) (k : Int) (ls : List String) (t d : Val) : Res Nat :=
     | .sum _ _ [] cs _ => if sameSet ls (conNames cs) then pure 0 else (peelIndexed cx ls t).getD (pure 0)
     | _ => (peelIndexed cx ls t).getD (pure 0)
 
+/-- bind the variables of a branch to the fields of a constructor, as fresh variables of their types -/
 def openTel (cx : Cx) : List String → List (String × Exp) → Env → Res (Cx × List Val)
   | [], [], _ => pure (cx, [])
   | x :: xs, (y, ta) :: tel, r => do
@@ -184,6 +208,7 @@ partial def fieldIdx (cx0 : Cx) (si c : String) (j : Int) (k : Nat) (fe0 : Env) 
     | _ => (cx, (lastArgs k ft).map (eval fe))
   go cx0 fe0 ft0 1
 
+/-- whether the annotated indices `es` of a recursive result agree with the indices of the field's type -/
 def recIdxAgree (cx : Cx) (si c : String) (j : Int) (k : Nat) (fe : Env) (ft : Exp)
     (es : List Exp) : Bool :=
   let (cx', want) := fieldIdx cx si c j k fe ft
@@ -209,6 +234,7 @@ def lookupModCx (x : String) (r0 : Env) : Res Mod :=
     else if m.startsWith "not a module" then failWith (x ++ " is not a module")
     else failWith m
 
+/-- the level parameter `x` of a segment: fixed in `vs`, otherwise from the segment's environment -/
 def segLvl (md : Mod) (vs : List (String × Val)) (x : String) : Lvl :=
   match vs.lookup x with
   | some (.lvl l) => l
@@ -219,6 +245,7 @@ def itemUnits (md : Mod) : List Item := md.items.toList
 
 mutual
 
+/-- check that a term is a type (possibly large) -/
 partial def checkType (cx : Cx) (e : Exp) : Res Unit :=
   match e with
   | .pi x a b => do
@@ -255,11 +282,13 @@ partial def sub (cx : Cx) (t' t : Val) : Bool :=
     | _, _ => conv' cx.cc a b
   convNames cx.cc t' t || compareBy cx.cc outer t' t
 
+/-- check a term against a type: discharge constraint products, then infer or check by the form of the term -/
 partial def check (cx : Cx) (e : Exp) (t0 : Val) : Res Unit :=
   match whnfFolded t0 with
   | .cpi cs a => check (cx.addCs cs) e a
   | _ => if inferable e then checkInfer cx e t0 else checkW cx e t0
 
+/-- check a term against a type by the forms of both (introductions, data types, splits, let) -/
 partial def checkW (cx : Cx) (e : Exp) (t0 : Val) : Res Unit :=
   let t := cx.force t0
   match e, t with
@@ -364,6 +393,7 @@ partial def inferD (cx : Cx) (e : Exp) : Res Val := do
     | _ => pure t
   discharge t
 
+/-- infer the type of a term -/
 partial def infer (cx : Cx) (e : Exp) : Res Val :=
   match e with
   | .U l => do
@@ -560,6 +590,7 @@ partial def checkMotive (cx : Cx) (c : Exp) (va vx : Val) : Res Unit :=
       | _ => failWith "J: the motive takes two arguments"
     | _ => failWith "J: the motive is not a function"
 
+/-- check a telescope whose types lie in the universe `t` -/
 partial def checkTelIn (cx : Cx) (tel : List (String × Exp)) (t : Val) : Res Unit :=
   match tel with
   | [] => pure ()
@@ -567,6 +598,7 @@ partial def checkTelIn (cx : Cx) (tel : List (String × Exp)) (t : Val) : Res Un
     check cx a t
     checkTelIn (cx.extVar x (cx.ev a)).1 tel t
 
+/-- check the arguments of a constructor against its telescope of fields -/
 partial def checkArgs (cx : Cx) (as : List Exp) (tel : List (String × Exp)) (r : Env) : Res Unit :=
   match as, tel with
   | [], [] => pure ()
@@ -699,6 +731,7 @@ partial def checkSplitI (cx : Cx) (si : String) (k : Nat) (bs : List Branch) (t 
     | _ => failWith "split: not on an indexed family (internal)"
   | _ => failWith "split: not on an indexed family (internal)"
 
+/-- the recursive results of a branch of a split on an indexed family, as variables of their types -/
 partial def recCxI (cx0 : Cx) (si t c : String) (k : Nat) (tel : List (String × Exp)) (r : Env)
     (ty : Val) (vs : List Val) (rs : List RecR) : Res Cx :=
   let fieldEnv := fun (j : Nat) => telEnv r (tel.take j) vs
@@ -742,12 +775,14 @@ partial def enterGroup (cx : Cx) (g : Grp) : Cx :=
     | _ => m) cx.tys
   { cx with env := r, tys := tys }
 
+/-- check a module expression that must be fully applied (instantiated) -/
 partial def checkMod (cx : Cx) (m : MExp) : Res Mod := do
   let md ← checkModHead cx m
   match md.inst with
   | some _ => pure md
   | none => failWith ("the module " ++ showM m ++ " needs arguments")
 
+/-- check a module expression, possibly without its arguments -/
 partial def checkModHead (cx : Cx) (m : MExp) : Res Mod :=
   match m with
   | .var x => do assumed cx m (← lookupModCx x cx.env)

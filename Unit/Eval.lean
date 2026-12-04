@@ -1,11 +1,30 @@
-/-
+module
+
+public import Unit.Value
+
+/-!
+# Evaluation
+
 Unit/Eval.lean -- evaluation (lock-agnostic), environments, segments and
 instances (port of section 3 of Seg.hs).
+
+## Main definitions
+
+* `evalLv`, `evalCs`: levels and constraints in an environment.
+* `dynOf`, `lookupVal`, `lookupDyn`, `lookupMember`, `lookupMod`: looking up
+  names in environments.
+* `mkGroup`, `mkRef`: frames for mutual groups and accesses to definitions.
+* `modEntry`, `evalMod`, `instUnits`, `instOf`: segments and their instances.
+* `eval`, with the computing eliminators `vapp` (including splits), `vfst`,
+  `vsnd`, `vproj`, `vlapp` and `vidj`.
+* `selfEnvFixed`, `memberAt`: the derived members of records.
 -/
-import Unit.Value
+
+public section
 
 namespace Unit
 
+/-- evaluate a level expression, looking up its variables with the given function -/
 def evalLvWith (lookup : String → Lvl) : Lv → Lvl
   | .var x => lookup x
   | .suc m => (evalLvWith lookup m).suc
@@ -21,6 +40,7 @@ def dynOf : Env → List (String × Val)
   | .lvl r x l => (x, .lvl l) :: dynOf r
   | .defs _ _ d _ => d
 
+/-- the values of the dynamic part of an environment -/
 def dynVals (r : Env) : List Val := (dynOf r).map (·.2)
 
 /-- every variable binding -/
@@ -31,6 +51,7 @@ def allBound : Env → List (String × Val)
   | .lvl r x l => (x, .lvl l) :: allBound r
   | .defs r _ _ _ => allBound r
 
+/-- the level bound to x (the variable x itself if unbound) -/
 def lookupLvl (r0 : Env) (x : String) : Lvl :=
   match r0 with
   | .nil => Lvl.var x
@@ -39,8 +60,10 @@ def lookupLvl (r0 : Env) (x : String) : Lvl :=
   | .lvl r y l => if x == y then l else lookupLvl r x
   | .defs r _ _ _ => lookupLvl r x
 
+/-- evaluate a level expression in an environment -/
 def evalLv (r : Env) (l : Lv) : Lvl := evalLvWith (lookupLvl r) l
 
+/-- evaluate a constraint in an environment -/
 def evalCs (r : Env) (c : Cs) : Cstr :=
   match c.rel with
   | .eq => .eq (evalLv r c.l) (evalLv r c.m)
@@ -56,15 +79,19 @@ def lookupDyn (r0 : Env) (x : String) : Val :=
   | .lvl r y l => if x == y then .lvl l else lookupDyn r x
   | .defs r _ _ _ => lookupDyn r x
 
+/-- does a segment have parameters (term or level)? -/
 def hasParams (us : List Decl) : Bool :=
   us.any fun u => match u with | .par .. => true | .lvl _ => true | _ => false
 
+/-- the names of the parameters (term and level) of a segment, in order -/
 def paramNames (us : List Decl) : List String :=
   us.filterMap fun u => match u with | .par _ y _ => some y | .lvl y => some y | _ => none
 
+/-- the names of the term parameters of a segment, in order -/
 def termParams (us : List Decl) : List String :=
   us.filterMap fun u => match u with | .par _ y _ => some y | _ => none
 
+/-- the unit of a segment with the given name -/
 def memberUnit (us : List Decl) (x : String) : Option Decl := us.find? (·.name == x)
 
 /-- a data type: its unfolding exposes its constructors -/
@@ -94,16 +121,19 @@ def isNewDef : Decl → Bool
     go [] b
   | _ => false
 
+/-- the head parameters of a record (none for a module) -/
 def Mod.recordHeads (md : Mod) : List String :=
   match md.kind with
   | .record hs => hs
   | .module => []
 
+/-- the fields of a record: its term parameters that are not heads -/
 def Mod.recordFieldNames (md : Mod) : List String :=
   match md.kind with
   | .record hs => (termParams md.units).filter (fun x => !hs.contains x)
   | .module => []
 
+/-- the units of the head parameters of a record -/
 def Mod.headUnits (md : Mod) : List Decl :=
   let hs := md.recordHeads
   md.units.filter fun u => match u with
@@ -111,14 +141,18 @@ def Mod.headUnits (md : Mod) : List Decl :=
     | .lvl p => hs.contains p
     | _ => false
 
+/-- is l a derived member (a definition) of a record? -/
 def Mod.isDerived (md : Mod) (l : String) : Bool :=
   match md.kind, memberUnit md.units l with
   | .record _, some (.defn ..) => true
   | _, _ => false
 
+/-- bind the absorbed indices of a split on t to their names -/
 def recIdxBind (t : String) (is : List Val) (r : Env) : Env :=
   (is.zipIdx 1).foldl (fun e (v, i) => .var e (recIdx t i) v) r
 
+/-- the recursive result for a function-typed recursive field x with n
+arguments:  \ys. rec es (x ys) -/
 def recLam (t c : String) (j : Int) (n : Nat) (es : List Exp) (x : String) : Exp :=
   let ys := (List.range n).map fun i => recArg t c j (i + 1)
   ys.foldr (fun y b => .lam y b)
@@ -127,6 +161,8 @@ def recLam (t c : String) (j : Int) (n : Nat) (es : List Exp) (x : String) : Exp
 
 mutual
 
+/-- the value of a variable; a definition gives an access to it, and an
+unbound name is a rigid constant -/
 partial def lookupVal (r0 : Env) (x : String) : Val :=
   match r0 with
   | .nil => .const x []
@@ -153,6 +189,7 @@ partial def mkGroup (r : Env) (g : Grp) : Env :=
 partial def mkRef (u : Decl) (r : Env) : Val :=
   if isNewDef u then unfoldRef u r else .ref u r
 
+/-- the body of a definition, evaluated in its environment -/
 partial def unfoldRef (u : Decl) (r : Env) : Val :=
   match u with
   | .defn _ _ _ b => eval r b
@@ -169,6 +206,8 @@ partial def modEntry (rho : Env) (u : Decl) : Except String Mod :=
     | none => modEntryRaw rho u
   | _ => modEntryRaw rho u
 
+/-- compute the module entry of a module or instance unit; a module without
+parameters gets its instance environment -/
 partial def modEntryRaw (rho : Env) (u : Decl) : Except String Mod :=
   match u with
   | .mod i _ k mus items =>
@@ -191,6 +230,7 @@ partial def lookupMember (r0 : Env) (x : String) : Val :=
     | some (.inst _ y _) => if y == x then .err ("module used as a term: " ++ x) else lookupMember r x
     | _ => lookupMember r x
 
+/-- the segment named x in an environment -/
 partial def lookupMod (r0 : Env) (x : String) : Except String Mod :=
   match r0 with
   | .nil => .error ("unbound module: " ++ x)
@@ -218,6 +258,8 @@ partial def instUnits (r : Env) (items : List Item) (vs : List Val) : Env :=
     | .lvl x, _ => instUnits (.lvl r x (Lvl.var x)) rest vs
     | _, _ => instUnits r rest vs
 
+/-- evaluate a module expression: a name, a submodule or an application to
+arguments -/
 partial def evalMod (r : Env) (m : MExp) : Except String Mod :=
   match m with
   | .var x => lookupMod r x
@@ -229,15 +271,19 @@ partial def evalMod (r : Env) (m : MExp) : Except String Mod :=
     let md ← evalMod r n
     pure (md.withInst (some (instUnits md.env md.items.toList (as.map (evalArg r)))))
 
+/-- the instance environment of a segment (an error if it has parameters
+without arguments) -/
 partial def instOf (md : Mod) : Except String Env :=
   match md.inst with
   | some r => .ok r
   | none => .error "a module with parameters used without arguments"
 
+/-- evaluate an argument: a term, or a level -/
 partial def evalArg (r : Env) : Arg → Val
   | .tm e => eval r e
   | .lv l => .lvl (evalLv r l)
 
+/-- evaluate an expression in an environment -/
 partial def eval (r : Env) (e : Exp) : Val :=
   match e with
   | .U l => .U (evalLv r l)
@@ -283,10 +329,13 @@ partial def eval (r : Env) (e : Exp) : Val :=
   | .hole => .const "_unfilled" []
   | .unfilled => .err "a hidden argument was not filled (its definition failed)"
 
+/-- apply a closure to a value -/
 partial def capp (x : String) (b : Exp) (r : Env) (v : Val) : Val := eval (.var r x v) b
 
+/-- apply a level closure to a level -/
 partial def lcapp (x : String) (b : Exp) (r : Env) (l : Lvl) : Val := eval (.lvl r x l) b
 
+/-- bind the names to the values (`none` if the lengths differ) -/
 partial def bindAll (r : Env) (xs : List String) (vs : List Val) : Option Env :=
   match xs, vs with
   | [], [] => some r
@@ -343,6 +392,7 @@ partial def recBind (t c : String) (f : Val) (r0 : Env) (xs : List String) (vs :
                         ++ ": the split was not annotated (its definition failed)"))
       else .var r y (recVal t c (splitBase f) r0 xs vs rr)) r0
 
+/-- the recursive result of a recursive field -/
 partial def recVal (t c : String) (f : Val) (r0 : Env) (xs : List String) (vs : List Val)
     (rr : RecR) : Val :=
   match rr with
@@ -350,21 +400,25 @@ partial def recVal (t c : String) (f : Val) (r0 : Env) (xs : List String) (vs : 
     if n == 0 then vapp (es.foldl (fun a e => vapp a (eval r0 e)) f) (vs.getD j.toNat default)
     else eval (.var r0 (recSelf t c j) f) (recLam t c j n.toNat es (xs.getD j.toNat ""))
 
+/-- a split with no indices absorbed -/
 partial def splitBase (v : Val) : Val :=
   match v with
   | .split t d k _ bs r on => .split t d k [] bs r on
   | _ => v
 
+/-- the first projection, computing on pairs -/
 partial def vfst (v : Val) : Val :=
   match v with
   | .pair u _ => u
   | w => .fst w
 
+/-- the second projection, computing on pairs -/
 partial def vsnd (v : Val) : Val :=
   match v with
   | .pair _ u => u
   | w => .snd w
 
+/-- the projection of a field or derived member, computing on records -/
 partial def vproj (w : Val) (l : String) : Val :=
   match w with
   | .vvar _ md fs => if md.isDerived l then memberAt md fs w l else .proj w l
@@ -373,11 +427,13 @@ partial def vproj (w : Val) (l : String) : Val :=
     else lookupMember r l
   | _ => .proj w l
 
+/-- application to a level, computing on level abstractions -/
 partial def vlapp (w : Val) (l : Lvl) : Val :=
   match w with
   | .llam x b r => lcapp x b r l
   | _ => .lapp w l
 
+/-- the eliminator J, computing on reflexivity -/
 partial def vidj (a x c d y p : Val) : Val :=
   match p with
   | .refl _ => d
@@ -408,9 +464,11 @@ partial def selfEnvFixed (md : Mod) (heads fixed : List (String × Val)) (t : Va
         if !self then go (.var r "%self" t) true (it :: us) else go r self us
   go md.env false md.items.toList
 
+/-- the environment of the derived members of a record at the element t -/
 partial def selfEnv (md : Mod) (heads : List (String × Val)) (t : Val) : Env :=
   selfEnvFixed md heads [] t
 
+/-- the member l of a record at the element t -/
 partial def memberAt (md : Mod) (heads : List (String × Val)) (t : Val) (l : String) : Val :=
   lookupMember (selfEnv md heads t) l
 
