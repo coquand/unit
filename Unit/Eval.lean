@@ -21,7 +21,7 @@ instances (port of section 3 of Seg.hs).
 * `selfEnvFixed`, `memberAt`: the derived members of records.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

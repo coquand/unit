@@ -27,7 +27,7 @@ SegParse.hs:
 * `seg_unit`: declarations, commands and directives; `seg_prog`: whole programs.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit.Grammar
 

@@ -31,7 +31,7 @@ at each hidden argument position.  It needs no types.
 * `resolveProgram`: the whole resolver, from raw units to declarations.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

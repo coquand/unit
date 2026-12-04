@@ -24,7 +24,7 @@ instances.
 * `checkLocal`, `enterGroup`: let groups and mutual groups.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

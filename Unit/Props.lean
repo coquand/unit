@@ -23,7 +23,7 @@ these are additive helpers built from its public functions.
 * `lcgNext`, `sampleIdx`: deterministic pseudo-random sampling.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

@@ -20,7 +20,7 @@ failed or overran.
 * `checkUnits`: the entry point, giving the context and the events.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

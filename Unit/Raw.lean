@@ -18,7 +18,7 @@ Unit/Raw.lean -- the raw syntax produced by the parser, before resolution
 * `R.show`: a short rendering of a raw expression for error messages.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

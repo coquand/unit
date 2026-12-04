@@ -25,7 +25,7 @@ parameters, definitions, level variables, constraints, modules and records
 * Generic traversals: `renameVars` and `unfilledHoles`.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

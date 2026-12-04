@@ -19,7 +19,7 @@ syntax of Unit/Raw.lean, and the parser entry point.
   parser errors are reported at source positions (`cleanMsg`).
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

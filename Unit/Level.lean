@@ -26,7 +26,7 @@ detects loops.
   proves.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 
@@ -39,15 +39,16 @@ structure Lvl where
 
 namespace Lvl
 
-private def mergeAtoms : List (String × Int) → List (String × Int)
+/-- merge adjacent atoms of the same variable, keeping the larger offset -/
+def mergeAtoms : List (String × Int) → List (String × Int)
   | (x, k) :: (y, j) :: rest =>
     if x == y then mergeAtoms ((x, max k j) :: rest)
     else (x, k) :: mergeAtoms ((y, j) :: rest)
   | r => r
 termination_by l => l.length
 
-/-- 0+k is below any other atom with offset >= k -/
-private def drop0 (r : List (String × Int)) : List (String × Int) :=
+/-- drop the atom 0+k when another atom has offset >= k (0+k is below it) -/
+def drop0 (r : List (String × Int)) : List (String × Int) :=
   match r.filterMap (fun (x, k) => if x == "0" then some k else none) with
   | [k] => if r.any (fun (x, j) => x != "0" && j >= k) then r.filter (·.1 != "0") else r
   | _ => r

@@ -22,7 +22,7 @@ the token it came from, for occurrence numbers and error positions.
   source token and to SegParse's occurrence number.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

@@ -24,7 +24,7 @@ needed, under the lock strategy.
 * `defaultFuel`: the fuel of evaluation, reduction and conversion.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

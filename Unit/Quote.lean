@@ -20,7 +20,7 @@ read off its id); quoting fails rather than guess.
 * `quoteBlame`: the first subvalue that cannot be named, for error messages.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

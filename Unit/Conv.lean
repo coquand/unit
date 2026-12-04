@@ -23,7 +23,7 @@ read-back and printing (port of sections 4-7 of Seg.hs).
 * `rb`: read-back of a value to a term, for diagnostics and `#normal`.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

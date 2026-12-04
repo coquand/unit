@@ -29,7 +29,7 @@ is quoted back into a term of the current scope.
 * `fillLocal`, `fillGroupE`: let / where groups and mutual groups.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

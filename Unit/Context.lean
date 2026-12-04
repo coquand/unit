@@ -21,7 +21,7 @@ section 8 of Seg.hs).
   `Cx.force`, `Cx.showV`: evaluating, normalising and printing in it.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 

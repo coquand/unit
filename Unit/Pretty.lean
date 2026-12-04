@@ -15,7 +15,7 @@ Unit/Pretty.lean -- printing of core terms (port of section 7 of Seg.hs).
 * `prettyAt`, `pretty`: the entry points; `showM`: module expressions briefly.
 -/
 
-public section
+@[expose] public section
 
 namespace Unit
 
@@ -55,7 +55,8 @@ macro "pretty_decreasing" : tactic => `(tactic| (
         have : SizeOf.sizeOf p.2 < SizeOf.sizeOf p := by cases p; simp; omega
         omega))))
 
-private def paren (b : Bool) (t : String) : String := if b then "(" ++ t ++ ")" else t
+/-- parenthesise when `b` holds -/
+def paren (b : Bool) (t : String) : String := if b then "(" ++ t ++ ")" else t
 
 mutual
 /-- print an expression in precedence context `d` with depth budget `n`; when the budget
