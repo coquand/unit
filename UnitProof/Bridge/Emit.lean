@@ -1181,9 +1181,24 @@ partial def defEq (Γ : Ctx) (a b T : Tm) : Option Cert :=
   -- at the type `T` itself: its normal form may have a split as its head,
   -- which has no type of its own
   let generic : Unit → Option Cert := fun _ => do
-    let (a', da?) ← whnfTm Γ a T
-    let (b', db?) ← whnfTm Γ b T
-    let core ← defEqW Γ a' b' T
+    -- the head normal forms, with the type of their head when it is a split
+    let nf (x : Tm) : Option (Tm × Option Cert × Option Tm) := match x with
+      | .ref .. | .app .. => whnfSp Γ x T []
+      | _ => (whnfTm Γ x T).map fun (t, d) => (t, d, none)
+    let (a', da?, ha?) ← nf a
+    let (b', db?, _) ← nf b
+    let core ← match defEqW Γ a' b' T with
+      | some c => some c
+      | none => do
+        -- the same split applied to equal arguments, at the type the split
+        -- was reached at
+        let Sh ← ha?
+        let (h1, xs) := spineT a'
+        let (h2, ys) := spineT b'
+        let .split _ := h1 | none
+        if !Tm.eqb h1 h2 || xs.length != ys.length then none
+        let (d, F) ← spineEq Γ h1 Sh xs ys
+        convD Γ d F T
     let left := match da? with
       | none => core
       | some da => .dTrans a' da core
@@ -1245,6 +1260,19 @@ partial def defEq (Γ : Ctx) (a b T : Tm) : Option Cert :=
       | some d2 => .dTrans n2 left (.dSymm d2)
     pure (back' full)
   | _ => generic ()
+
+/-- `DefEq Γ (apps h xs) (apps h ys) F`, for a head `h : Sh` and equal
+arguments, with the type `F` -/
+partial def spineEq (Γ : Ctx) (h Sh : Tm) (xs ys : List Tm) : Option (Cert × Tm) := do
+  let rec go (d : Cert) (F : Tm) : List (Tm × Tm) → Option (Cert × Tm)
+    | [] => some (d, F)
+    | (x, y) :: rest => do
+      let (F', _) ← whnfTy Γ F
+      let .pi A B := F' | none
+      let d' ← convD Γ d F (.pi A B)
+      let dx ← defEq Γ x y A
+      go (.dApp A B d' dx) (B.inst x) rest
+  go (.dRefl (← check Γ h Sh)) Sh (xs.zip ys)
 
 /-- `DefEq Γ a b T` for terms in weak head normal form -/
 partial def defEqW (Γ : Ctx) (a b T : Tm) : Option Cert :=
