@@ -7,3 +7,4 @@ public import UnitProof.Kernel.SubstMore
 public import UnitProof.Kernel.Resolve
 public import UnitProof.Kernel.Helpers
 public import UnitProof.Kernel.Validity
+public import UnitProof.Kernel.Shape
