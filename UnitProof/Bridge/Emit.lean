@@ -10,17 +10,19 @@ certificates the replayer checks. It is not trusted: a wrong certificate fails
 to replay, so a mistake here can only make the verified pipeline reject a
 program, never accept one. Its functions are therefore `partial`.
 
-It covers the core fragment of the translation: universes, products, sums,
-identity types, levels, constraint products and local definitions, with
-references to the slots of the context.
+It covers the translation: universes, products, sums, identity types,
+levels, constraint products, local definitions, data types, constructors and
+splits, with references to the slots of the context.
 
 * Typing is bidirectional: abstractions, pairs and level abstractions are
   checked against a type; everything else is inferred, then converted, with
   cumulativity between universes and the elimination of constraint products.
 * Conversion is type-directed: η for functions and pairs, then weak head
-  normal forms (β, δ, ζ, the projections of pairs, level β), then
-  congruence. Each reduction step is recorded as a certificate.
-* Inequalities of levels are found by a bounded search.
+  normal forms (β, δ, ζ, the projections of pairs, level β, path induction
+  and splits), then congruence. Each reduction step is recorded as a
+  certificate. A split has no type of its own: its type is the one at which
+  it is reached, when a definition is unfolded.
+* Inequalities of levels are found by shortest paths over the constraints.
 
 ## Main definitions
 
@@ -208,6 +210,29 @@ def eqTrans? (B : Tm) (e1 : Cert) : Option Cert → Cert
 def eqTrans2? (B : Tm) : Option Cert → Option Cert → Option Cert
   | none, e => e
   | some e1, e => some (eqTrans? B e1 e)
+
+/-- `t` with the slot `d` removed: a witness that `t` does not mention `d`
+when renaming it back gives `t` -/
+def unskip (d : Nat) (t : Tm) : Tm := t.rename fun i => if i ≤ d then i else i - 1
+
+/-- `t` with its `k` innermost slots removed, if it does not mention them -/
+def unshiftTm (k : Nat) (t : Tm) : Option Tm :=
+  let w := t.rename (· - k)
+  if Tm.eqb (w.shift k) t then some w else none
+
+/-- the head and the arguments of an application -/
+def spineT : Tm → Tm × List Tm
+  | .app f a => let (h, as) := spineT f; (h, as ++ [a])
+  | t => (t, [])
+
+/-- a list of certificates -/
+def certList : List Cert → Cert
+  | [] => .nil
+  | c :: cs => .cons c (certList cs)
+
+/-- the certificate of a reference -/
+def refCert (st : List Step) : Option Cert :=
+  if st.isEmpty then some .rRoot else none
 
 mutual
 
@@ -410,6 +435,12 @@ partial def check (Γ : Ctx) (t T : Tm) : Option Cert :=
     match T' with
     | .lpi A => pure (back (.llam (← check (.lvl :: Γ) u A)) T' e?)
     | _ => none
+  | .con n as => checkCon Γ n as T
+  | .split bs =>
+    firstOf ((splitInfo Γ T bs).map fun (i, st, P, C, ps, ix, cs) _ => do
+      let c ← splitCertRaw Γ bs i st P C ps ix cs
+      let S := splitTy (.ref i st) P (ixInst P ix) C
+      if Tm.eqb S T then pure c else pure (.conv S c (← tyEq Γ S T)))
   | .refl a => do
     let (T', _) ← whnfTy Γ T
     match T' with
@@ -511,31 +542,7 @@ partial def convD (Γ : Ctx) (d : Cert) (S T : Tm) : Option Cert :=
 `DefEq Γ t t' T` when it differs from `t` -/
 partial def whnfTm (Γ : Ctx) (t T : Tm) (args : List Tm := []) : Option (Tm × Option Cert) :=
   match t with
-  | .ref i [] =>
-    match slotDefn Γ i with
-    | some (A, b) => do
-      let d1 ← convD Γ (.delta .rRoot) A T
-      let (t', d2?) ← whnfTm Γ b T args
-      pure (t', some (dTrans? b d1 d2?))
-    | none => some (t, none)
-  | .app f a => do
-    let (A, B, cf) ← inferFun Γ f a args
-    let (f', df?) ← whnfTm Γ f (.pi A B) (a :: args)
-    let ca ← check Γ a A
-    let dcong? := df?.map fun df => Cert.dApp A B df (.dRefl ca)
-    match f' with
-    | .lam b => do
-      let step := Cert.beta A B (← isType Γ A) (← check (.hyp A :: Γ) b B) ca
-      let d1 := match dcong? with
-        | none => step
-        | some dc => .dTrans (.app (.lam b) a) dc step
-      let d2 ← convD Γ d1 (B.inst a) T
-      let (t'', d3?) ← whnfTm Γ (b.inst a) T args
-      pure (t'', some (dTrans? (b.inst a) d2 d3?))
-    | _ =>
-      match dcong? with
-      | none => some (t, none)
-      | some dc => do pure (.app f' a, some (← convD Γ dc (B.inst a) T))
+  | .ref _ [] | .app .. => (whnfSp Γ t T args).map fun (t', d, _) => (t', d)
   | .fst p => do
     let (A, B, _) ← inferSig Γ p
     let (p', dp?) ← whnfTm Γ p (.sig A B)
@@ -628,6 +635,134 @@ partial def whnfTm (Γ : Ctx) (t T : Tm) (args : List Tm := []) : Option (Tm × 
     pure (t'', some (dTrans? (b.inst t0) d1 d2?))
   | _ => some (t, none)
 
+/-- The weak head normal form of `t : T`, as `whnfTm`, for references and
+applications; with the type of the head of the result when it is a split
+(a split has no type of its own: it is the one at which it was reached). -/
+partial def whnfSp (Γ : Ctx) (t T : Tm) (args : List Tm) : Option (Tm × Option Cert × Option Tm) :=
+  match t with
+  | .split _ => some (t, none, some T)
+  | .ref i [] =>
+    match slotDefn Γ i with
+    | some (A, b) => do
+      let d1 ← convD Γ (.delta .rRoot) A T
+      let (t', d2?, hd?) ← whnfSp Γ b T args
+      pure (t', some (dTrans? b d1 d2?), hd?)
+    | none => some (t, none, none)
+  | .app f a => do
+    let (A, B, cf) ← inferFun Γ f a args
+    let (f', df?, hd?) ← whnfSp Γ f (.pi A B) (a :: args)
+    let ca ← check Γ a A
+    let dcong? := df?.map fun df => Cert.dApp A B df (.dRefl ca)
+    match f' with
+    | .lam b => do
+      let step := Cert.beta A B (← isType Γ A) (← check (.hyp A :: Γ) b B) ca
+      let d1 := match dcong? with
+        | none => step
+        | some dc => .dTrans (.app (.lam b) a) dc step
+      let d2 ← convD Γ d1 (B.inst a) T
+      let (t'', d3?, hd2?) ← whnfSp Γ (b.inst a) T args
+      pure (t'', some (dTrans? (b.inst a) d2 d3?), hd2?)
+    | _ =>
+      -- β for a split applied to its indices and to a constructor
+      let sb? : Option (Tm × Cert) := do
+        let Ssp ← hd?
+        let (h, xs) := spineT (.app f' a)
+        let .split bs := h | none
+        let (i, st, P, C, ps, ix, cs) ← (splitInfo Γ Ssp bs).find? fun (_, _, _, _, _, ix, _) =>
+          xs.length == ix.length + 1
+        let ixs := xs.take ix.length
+        let (x', dx?) ← whnfTm Γ a A
+        let .con n as := x' | none
+        let c ← cs[n]?
+        let .mk _ b ← bs[n]?
+        let csp ← splitCertRaw Γ bs i st P C ps ix cs
+        let ccon ← checkCon Γ n as (apps (.ref i st) (P ++ ixs))
+        let step := Cert.splitBeta i st P ixs C bs n as csp (← hasTypes Γ P ps) ccon
+        let y := b.subst (Sb.prepend ((as ++ recVals (.ref i st) P c (.split bs) as).map .t) 0)
+        let stepT ← convD Γ step (Kernel.motiveAt 0 C ixs (.con n as)) T
+        let full ← if df?.isNone && dx?.isNone then some stepT else do
+          let d1 := Cert.dApp A B (df?.getD (.dRefl cf)) (dx?.getD (.dRefl ca))
+          pure (.dTrans (.app f' x') (← convD Γ d1 (B.inst a) T) stepT)
+        pure (y, full)
+      match sb? with
+      | some (y, d) => do
+        let (t'', d2?, hd2?) ← whnfSp Γ y T args
+        pure (t'', some (dTrans? y d d2?), hd2?)
+      | none =>
+        match dcong? with
+        | none => some (t, none, hd?)
+        | some dc => do pure (.app f' a, some (← convD Γ dc (B.inst a) T), hd?)
+  | _ => (whnfTm Γ t T args).map fun (t', d) => (t', d, none)
+
+/-- certificates of `HasTypes Γ ts Θ` -/
+partial def hasTypes (Γ : Ctx) : List Tm → List Tm → Option Cert
+  | [], [] => some .nil
+  | t :: ts, A :: Θ => do
+    pure (.cons (← check Γ t A) (← hasTypes Γ ts (teleSubst (Sb.prepend [.t t] 0) Θ)))
+  | _, _ => none
+
+/-- the certificate of the validity of the hypotheses `As` after `Γ` -/
+partial def hypsCert (Γ : Ctx) : List Tm → Option Cert
+  | [] => some .nil
+  | A :: As => do pure (.cons (.eHyp (← isType Γ A)) (← hypsCert (.hyp A :: Γ) As))
+
+/-- The data types a split with the branches `bs` may be on, at the type
+`T`: the type is, up to weak head normal forms, a product over the indices
+`ix` (at the parameters `P`) and the element `D P ix`, of the motive `C`; the
+branches bind the fields and the recursive results of the constructors. -/
+partial def splitInfo (Γ : Ctx) (T : Tm) (bs : List Br) :
+    List (Nat × List Step × List Tm × Tm × List Tm × List Tm × List Ctor) :=
+  go Γ 0 T
+where
+  shapeOK (cs : List Ctor) : Bool :=
+    cs.length == bs.length &&
+      (cs.zip bs).all fun (c, .mk nb _) => nb == c.fields.length + c.recFields.length
+  go (Γj : Ctx) (j : Nat) (S : Tm) :
+      List (Nat × List Step × List Tm × Tm × List Tm × List Tm × List Ctor) :=
+    match whnfTy Γj S with
+    | some (.pi A B, _) =>
+      let found : Option (Nat × List Step × List Tm × Tm × List Tm × List Tm × List Ctor) := do
+        let (A', _) ← whnfTy Γj A
+        let (.ref i' st, ys) := spineT A' | none
+        if i' < j || !st.isEmpty then none
+        let .data ps ix _ cs ← resolve Γ (i' - j) [] | none
+        if ix.length != j || ys.length != ps.length + j || !shapeOK cs then none
+        let P ← (ys.take ps.length).mapM (unshiftTm j)
+        if !((ys.drop ps.length).zip (vars j 0)).all (fun (a, b) => Tm.eqb a b) then none
+        pure (i' - j, [], P, B, ps, ix, cs)
+      let rest := if j < 8 then go (.hyp A :: Γj) (j + 1) B else []
+      match found with
+      | some r => r :: rest
+      | none => rest
+    | _ => []
+
+/-- the certificate of a split at the type `splitTy D P (ixInst P ix) C` -/
+partial def splitCertRaw (Γ : Ctx) (bs : List Br) (i : Nat) (st : List Step) (P : List Tm)
+    (C : Tm) (ps ix : List Tm) (cs : List Ctor) : Option Cert := do
+  let D : Tm := .ref i st
+  let ixT := ixInst P ix
+  let k := ixT.length
+  let X := apps (D.shift k) (P.map (·.shift k) ++ vars k 0)
+  let ΓI := Γ.extend (hyps ixT)
+  let cbrs ← ((cs.zip bs).zipIdx).mapM fun ((c, b), n) => do
+    let .mk _ body := b
+    let tele := conFieldTele D P c ++ recTele D P C c
+    pure (Cert.br (← hypsCert Γ tele) (← check (Γ.extend (hyps tele)) body (branchTy D P C n c)))
+  pure (.split i st P C (← refCert st) (← hasTypes Γ P ps) (← hypsCert Γ ixT) (← isType ΓI X)
+    (← isType (.hyp X :: ΓI) C) (certList cbrs))
+
+/-- check the constructor `con n as` against `T`, an instance of its data type -/
+partial def checkCon (Γ : Ctx) (n : Nat) (as : List Tm) (T : Tm) : Option Cert := do
+  let (T', _) ← whnfTy Γ T
+  let (.ref i st, ys) := spineT T' | none
+  let .data ps _ _ cs ← resolve Γ i st | none
+  let c ← cs[n]?
+  let D : Tm := .ref i st
+  let P := ys.take ps.length
+  let cP ← hasTypes Γ P ps
+  let cas ← hasTypes Γ as (conFieldTele D P c)
+  subsume Γ (.con i st P (← refCert st) cP cas) (apps D (P ++ conTarget 0 D P c as)) T
+
 /-- a certificate of `TyEq Γ A B` -/
 partial def tyEq (Γ : Ctx) (A B : Tm) : Option Cert :=
   if Tm.eqb A B then do pure (.eqRefl (← isType Γ A)) else do
@@ -665,24 +800,7 @@ partial def defEq (Γ : Ctx) (a b T : Tm) : Option Cert :=
   let back' (d : Cert) : Cert := match eT? with
     | none => d
     | some e => .dConv T' d (.eqSymm e)
-  match T' with
-  | .pi A B => do
-    let ca ← check Γ a T'
-    let cb ← check Γ b T'
-    let body ← defEq (.hyp A :: Γ) (.app (a.shift 1) (.var 0)) (.app (b.shift 1) (.var 0)) B
-    let la : Tm := .lam (.app (a.shift 1) (.var 0))
-    let lb : Tm := .lam (.app (b.shift 1) (.var 0))
-    pure (back' (.dTrans la (.eta ca) (.dTrans lb (.dLam (← isType Γ A) body) (.dSymm (.eta cb)))))
-  | .sig A B => do
-    let ca ← check Γ a T'
-    let cb ← check Γ b T'
-    let d1 ← defEq Γ (.fst a) (.fst b) A
-    let d2 ← defEq Γ (.snd a) (.snd b) (B.inst (.fst a))
-    let pa : Tm := .pair (.fst a) (.snd a)
-    let pb : Tm := .pair (.fst b) (.snd b)
-    let mid := Cert.dPair (← isType Γ A) (← isType (.hyp A :: Γ) B) d1 d2
-    pure (back' (.dTrans pa (.pairEta ca) (.dTrans pb mid (.dSymm (.pairEta cb)))))
-  | _ => do
+  let generic : Unit → Option Cert := fun _ => do
     let (a', da?) ← whnfTm Γ a T'
     let (b', db?) ← whnfTm Γ b T'
     let core ← defEqW Γ a' b' T'
@@ -693,6 +811,30 @@ partial def defEq (Γ : Ctx) (a b T : Tm) : Option Cert :=
       | none => left
       | some db => .dTrans b' left (.dSymm db)
     pure (back' full)
+  -- η only when a side is an abstraction (or a pair); neutral terms are
+  -- compared by congruence, which would otherwise expand them forever
+  let whnfIs (x : Tm) (p : Tm → Bool) : Bool :=
+    p x || (match whnfTm Γ x T' with | some (x', _) => p x' | none => false)
+  let isLam : Tm → Bool := fun | .lam _ => true | _ => false
+  let isPair : Tm → Bool := fun | .pair .. => true | _ => false
+  match T' with
+  | .pi A B => if !(whnfIs a isLam || whnfIs b isLam) then generic () else do
+    let ca ← check Γ a T'
+    let cb ← check Γ b T'
+    let body ← defEq (.hyp A :: Γ) (.app (a.shift 1) (.var 0)) (.app (b.shift 1) (.var 0)) B
+    let la : Tm := .lam (.app (a.shift 1) (.var 0))
+    let lb : Tm := .lam (.app (b.shift 1) (.var 0))
+    pure (back' (.dTrans la (.eta ca) (.dTrans lb (.dLam (← isType Γ A) body) (.dSymm (.eta cb)))))
+  | .sig A B => if !(whnfIs a isPair || whnfIs b isPair) then generic () else do
+    let ca ← check Γ a T'
+    let cb ← check Γ b T'
+    let d1 ← defEq Γ (.fst a) (.fst b) A
+    let d2 ← defEq Γ (.snd a) (.snd b) (B.inst (.fst a))
+    let pa : Tm := .pair (.fst a) (.snd a)
+    let pb : Tm := .pair (.fst b) (.snd b)
+    let mid := Cert.dPair (← isType Γ A) (← isType (.hyp A :: Γ) B) d1 d2
+    pure (back' (.dTrans pa (.pairEta ca) (.dTrans pb mid (.dSymm (.pairEta cb)))))
+  | _ => generic ()
 
 /-- `DefEq Γ a b T` for terms in weak head normal form -/
 partial def defEqW (Γ : Ctx) (a b T : Tm) : Option Cert :=
@@ -761,12 +903,47 @@ partial def defEqW (Γ : Ctx) (a b T : Tm) : Option Cert :=
 
 end
 
+/-- the certificate of the fields of a constructor, from position `j`, in
+the scope `Γc` of the constructor -/
+partial def fieldsCert (Γc : Ctx) (np j : Nat) (ix : List Tm) (l : Kernel.Lvl) :
+    List Field → List Tm → Option Cert
+  | [], tgt => do
+    pure (.fNil (tgt.map (unskip (np + j))) (← hasTypes Γc tgt (ixInCtor np j ix)))
+  | .arg A :: fs, tgt => do
+    let c ← check Γc A (.U (Kernel.Lvl.shift (1 + np + j) l))
+    pure (.fArg (unskip (np + j) A) c (← fieldsCert (.hyp A :: Γc) np (j + 1) ix l fs tgt))
+  | .recur Δ es :: fs, tgt => do
+    let wsΔ := Δ.zipIdx.map fun (A, k) => unskip (np + j + k) A
+    let wses := es.map (unskip (np + j + Δ.length))
+    let cΔ ← teleSmall Γc Δ (Kernel.Lvl.shift (1 + np + j) l)
+    let cext ← hypsCert Γc Δ
+    let ces ← hasTypes (Γc.extend (hyps Δ)) es (ixInCtor np (j + Δ.length) ix)
+    let raw := rawFieldTy np j (.recur Δ es)
+    let craw ← isType Γc raw
+    pure (.fRecur wsΔ wses cΔ cext ces craw (← fieldsCert (.hyp raw :: Γc) np (j + 1) ix l fs tgt))
+where
+  teleSmall (Γ : Ctx) : List Tm → Kernel.Lvl → Option Cert
+    | [], _ => some .nil
+    | A :: Δ, l => do pure (.cons (← check Γ A (.U l)) (← teleSmall (.hyp A :: Γ) Δ (Kernel.Lvl.shift 1 l)))
+
+/-- the certificate of the validity of the data type `D (ps) : (ix) -> U l = cs`
+after `Γ` -/
+def dataCert (Γ : Ctx) (ps ix : List Tm) (l : Kernel.Lvl) (cs : List Ctor) : Option Cert := do
+  let cps ← hypsCert Γ ps
+  let cix ← hypsCert (Γ.extend (hyps ps)) ix
+  let cD ← hypsCert Γ [dataTy ps ix l]
+  let cP ← hypsCert (Γ.extend [.hyp (dataTy ps ix l)]) (psInCtor ps)
+  let Γc := ctorCtx Γ ps ix l
+  let ccs ← cs.mapM fun c => fieldsCert Γc ps.length 0 ix l c.fields c.target
+  pure (.eData cps cix cD cP (certList ccs))
+
 /-- the certificate of the validity of one entry after `Γ` -/
 def entryCert (Γ : Ctx) : Entry → Option Cert
   | .hyp A => (isType Γ A).map .eHyp
   | .defn A t => do pure (.eDefn (← isType Γ A) (← check Γ t A))
   | .lvl => some .eLvl
   | .cstr _ => some .eCstr
+  | .data ps ix l cs => dataCert Γ ps ix l cs
   | _ => none
 
 /-- the certificate of a program after `Γ`, entry by entry -/
