@@ -225,6 +225,15 @@ def spineT : Tm → Tm × List Tm
   | .app f a => let (h, as) := spineT f; (h, as ++ [a])
   | t => (t, [])
 
+/-- applications of the same reference to as many arguments: compared by
+congruence before reduction, since a reduct may have a split as its head,
+which has no type of its own -/
+def sameHead (a b : Tm) : Bool :=
+  match spineT a, spineT b with
+  | (.ref i st, xs), (.ref j st', ys) =>
+    !xs.isEmpty && xs.length == ys.length && Tm.eqb (.ref i st) (.ref j st')
+  | _, _ => false
+
 /-- the slot `d` does not occur in `t` -/
 def notIn (d : Nat) (t : Tm) : Bool := Tm.eqb ((unskip d t).rename (skipAt d)) t
 
@@ -259,6 +268,12 @@ partial def inferH (Γ : Ctx) (t : Tm) (hints : List Tm) : Option (Tm × Cert) :
     | [] => none
   | .ref i st => do
     pure (← (← resolve Γ i st).typeOf, .ref (← refCert Γ i st))
+  | .pair a b => do
+    -- a pair, at the non-dependent sum of the types of its components
+    let (A, ca) ← infer Γ a
+    let (B, cb) ← infer Γ b
+    let B' := B.shift 1
+    pure (.sig A B', .pair (← isType Γ A) (← isType (.hyp A :: Γ) B') ca cb)
   | .con n as =>
     -- a constructor of a data type in scope without parameters or indices
     firstOf ((List.range Γ.length).map fun i _ => do
@@ -293,13 +308,13 @@ partial def inferH (Γ : Ctx) (t : Tm) (hints : List Tm) : Option (Tm × Cert) :
     pure (.U (.max l m), .sig l m cA cB)
   | .app f a =>
     match inferPi Γ f with
-    | some (A, B, cf) => do pure (B.inst a, .app A B cf (← check Γ a A))
+    | some (A, B, cf) => do pure (appTy Γ A B a (.app A B cf (← check Γ a A)))
     | none => do
       let (Aa, ca) ← infer Γ a
       let (F, cf) ← inferH Γ f (Aa :: hints)
       let (F', e?) ← whnfTy Γ F
       match F' with
-      | .pi A B => pure (B.inst a, .app A B (convTo cf F F' e?) (← subsume Γ ca Aa A))
+      | .pi A B => pure (appTy Γ A B a (.app A B (convTo cf F F' e?) (← subsume Γ ca Aa A)))
       | _ => none
   | .fst p => do
     let (A, B, cp) ← inferSig Γ p
@@ -320,6 +335,14 @@ partial def inferH (Γ : Ctx) (t : Tm) (hints : List Tm) : Option (Tm × Cert) :
     let m ← match C with
       | .lam (.lam body) => do
         let (m'', _) ← inferUniv (.hyp (.id (A.shift 1) (x.shift 1) (.var 0)) :: .hyp A :: Γ) body
+        lvlUnshift 2 m''
+      | .lam body => do
+        -- one abstraction, whose body is a family over the paths
+        let (TB, _) ← infer (.hyp A :: Γ) body
+        let (TB', _) ← whnfTy (.hyp A :: Γ) TB
+        let .pi _ B2 := TB' | none
+        let (B2', _) ← whnfTy (.hyp (.U .zero) :: .hyp A :: Γ) B2
+        let .U m'' := B2' | none
         lvlUnshift 2 m''
       | _ => do
         let (TC, _) ← infer Γ C
@@ -388,6 +411,71 @@ partial def motiveRed (Γ : Ctx) (A x C : Tm) (m : Kernel.Lvl) (a b : Tm) :
     | _, _ => none
   | _ => none
 
+/-- `a u1 .. un`, where `a : Aa` is an abstraction, reduced by β as far as
+the abstractions go, with a certificate of `DefEq Γ (apps a us) t' T'`, and
+`T'` the type of the reduct (from `Aa`, which the abstraction has no way to
+give otherwise: its domains are not written) -/
+partial def headBeta (Γ : Ctx) (f F : Tm) (us : List Tm) (d? : Option Cert) :
+    Option (Tm × Option Cert × Tm) :=
+  match us with
+  | [] => some (f, d?, F)
+  | u :: rest => do
+    let (F', _) ← whnfTy Γ F
+    let .pi D E := F' | none
+    let cu ← check Γ u D
+    match f with
+    | .lam b => do
+      let step := Cert.beta D E (← isType Γ D) (← check (.hyp D :: Γ) b E) cu
+      let d := match d? with
+        | none => step
+        | some df => .dTrans (.app (.lam b) u) (.dApp D E df (.dRefl cu)) step
+      headBeta Γ (b.inst u) (E.inst u) rest (some d)
+    | _ =>
+      let d? := d?.map fun df => Cert.dApp D E df (.dRefl cu)
+      headBeta Γ (.app f u) (E.inst u) rest d?
+
+/-- the type `T`, in which the abstraction `a : Aa` was substituted, with the
+applications of `a` in head position reduced, along products and sums; with
+a certificate of `TyEq Γ T T'` when it changed -/
+partial def betaTy (Γ : Ctx) (a Aa T : Tm) : Option (Tm × Option Cert) :=
+  let both (D E : Tm) (mk : Tm → Tm → Tm)
+      (cert : Cert → Cert → Cert → Cert) : Option (Tm × Option Cert) := do
+    -- from the reduced side: the domain `D` itself may have no inferable
+    -- universe, being an application of `a`
+    let (D', eD?) ← betaTy Γ a Aa D
+    let (E', eE?) ← betaTy (.hyp D' :: Γ) (a.shift 1) (Aa.shift 1) E
+    if eD?.isNone && eE?.isNone then pure (T, none) else do
+    let cD' ← isType Γ D'
+    let eD ← match eD? with | some e => pure (Cert.eqSymm e) | none => pure (.eqRefl cD')
+    let eE ← match eE? with
+      | some e => pure (Cert.eqSymm e)
+      | none => do pure (.eqRefl (← isType (.hyp D' :: Γ) E))
+    pure (mk D' E', some (.eqSymm (cert cD' eD eE)))
+  match T with
+  | .pi D E => both D E .pi .eqPi
+  | .sig D E => both D E .sig .eqSig
+  | _ =>
+    let (h, us) := spineT T
+    if us.isEmpty || !Tm.eqb h a then some (T, none) else
+    match headBeta Γ a Aa us none with
+    | some (T', some d, S) => do
+      let (S', _) ← whnfTy Γ S
+      let .U m := S' | some (T, none)
+      let d' ← convD Γ d S (.U m)
+      pure (T', some (.eqUniv m d'))
+    | _ => some (T, none)
+
+/-- the type `B.inst a` of an application to `a : A`, reduced by `betaTy`
+when `a` is an abstraction; with the certificate moved to it -/
+partial def appTy (Γ : Ctx) (A B a : Tm) (c : Cert) : Tm × Cert :=
+  let T := B.inst a
+  match a with
+  | .lam _ =>
+    match betaTy Γ a A T with
+    | some (T', some e) => (T', .conv T c e)
+    | _ => (T, c)
+  | _ => (T, c)
+
 /-- the parts of a certificate of path induction, under conversions -/
 partial def jParts : Cert → Option (Kernel.Lvl × Kernel.Lvl × Cert × Cert × Cert × Cert × Cert × Cert)
   | .J l m cA cx cC cd cy cp => some (l, m, cA, cx, cC, cd, cy, cp)
@@ -452,9 +540,11 @@ partial def check (Γ : Ctx) (t T : Tm) : Option Cert :=
     | _ => none
   | .pair a b => do
     let (T', e?) ← whnfTy Γ T
+    let lv? := (inferUniv Γ T).map (·.1)
     match T' with
     | .sig A B => do
-      let c := Cert.pair (← isType Γ A) (← isType (.hyp A :: Γ) B) (← check Γ a A)
+      let c := Cert.pair (← isTypeL Γ A lv?) (← isTypeL (.hyp A :: Γ) B (lv?.map (Kernel.Lvl.shift 1)))
+        (← check Γ a A)
         (← check Γ b (B.inst a))
       pure (back c T' e?)
     | _ => none
@@ -464,11 +554,18 @@ partial def check (Γ : Ctx) (t T : Tm) : Option Cert :=
     | .lpi A => pure (back (.llam (← check (.lvl :: Γ) u A)) T' e?)
     | _ => none
   | .con n as => checkCon Γ n as T
-  | .app (.split bs) a => do
-    -- a split applied to its element, at a motive that does not depend on it
-    let (Sa, ca) ← infer Γ a
-    let cs ← check Γ (.split bs) (.pi Sa (T.shift 1))
-    pure (.app Sa (T.shift 1) cs ca)
+  | .app f a =>
+    let byInfer : Option Cert := do
+      let (S, c) ← infer Γ t
+      subsume Γ c S T
+    match f, byInfer with
+    | .split _, _ | _, none => do
+      -- a split (or an abstraction whose type cannot be inferred) applied to
+      -- its argument, at a type that does not depend on the argument
+      let (Sa, ca) ← infer Γ a
+      let cs ← check Γ f (.pi Sa (T.shift 1))
+      pure (.app Sa (T.shift 1) cs ca)
+    | _, some c => some c
   | .new (.ref i st) as => do
     let (T', e?) ← whnfTy Γ T
     let .recT R fs := T' | none
@@ -529,17 +626,25 @@ partial def subsume (Γ : Ctx) (c : Cert) (S T : Tm) : Option Cert :=
   | _, _ => do pure (.conv S c (← tyEq Γ S T))
 
 /-- a certificate of `IsType Γ A` -/
-partial def isType (Γ : Ctx) (A : Tm) : Option Cert :=
+partial def isType (Γ : Ctx) (A : Tm) : Option Cert := isTypeL Γ A none
+
+/-- `isType`, given a universe `U l` that `A` is known to lie in, for a type
+whose universe cannot be inferred (a split applied to its element, met in
+the reduct of a type) -/
+partial def isTypeL (Γ : Ctx) (A : Tm) (lv? : Option Kernel.Lvl) : Option Cert :=
+  let under (k : Nat) := lv?.map (Kernel.Lvl.shift k)
   match A with
-  | .pi A B => do pure (.tyPi (← isType Γ A) (← isType (.hyp A :: Γ) B))
-  | .sig A B => do pure (.tySig (← isType Γ A) (← isType (.hyp A :: Γ) B))
+  | .pi A B => do pure (.tyPi (← isTypeL Γ A lv?) (← isTypeL (.hyp A :: Γ) B (under 1)))
+  | .sig A B => do pure (.tySig (← isTypeL Γ A lv?) (← isTypeL (.hyp A :: Γ) B (under 1)))
   | .lpi A => do pure (.tyLpi (← isType (.lvl :: Γ) A))
   | .cpi k A => do pure (.tyCpi (← isType (.cstr k :: Γ) A))
   | .letE A t B => do
     pure (.tyLet (← isType Γ A) (← check Γ t A) (← isType (.defn A t :: Γ) B))
-  | _ => do
-    let (l, c) ← inferUniv Γ A
-    pure (.tyUniv l c)
+  | _ =>
+    match inferUniv Γ A, lv? with
+    | some (l, c), _ => some (.tyUniv l c)
+    | none, some l => do pure (.tyUniv l (← check Γ A (.U l)))
+    | none, none => none
 
 /-- the weak head normal form of the type `A`, with a certificate of
 `TyEq Γ A A'` when it differs from `A` -/
@@ -724,7 +829,14 @@ partial def whnfSp (Γ : Ctx) (t T : Tm) (args : List Tm) : Option (Tm × Option
       pure (t', some (dTrans? b d1 d2?), hd?)
     | _ => some (t, none, none)
   | .app f a => do
-    let (A, B, cf) ← inferFun Γ f a args
+    -- when the type of `f` cannot be inferred (an abstraction whose body is
+    -- itself an abstraction), check it at a non-dependent product into `T`
+    let (A, B, cf) ← match inferFun Γ f a args with
+      | some r => some r
+      | none => do
+        let (A, _) ← infer Γ a
+        let B := T.shift 1
+        pure (A, B, ← check Γ f (.pi A B))
     let (f', df?, hd?) ← whnfSp Γ f (.pi A B) (a :: args)
     let ca ← check Γ a A
     let dcong? := df?.map fun df => Cert.dApp A B df (.dRefl ca)
@@ -942,9 +1054,25 @@ where
 
 /-- a certificate of `TyEq Γ A B` -/
 partial def tyEq (Γ : Ctx) (A B : Tm) : Option Cert :=
-  if Tm.eqb A B then do pure (.eqRefl (← isType Γ A)) else do
+  if Tm.eqb A B then do pure (.eqRefl (← isType Γ A)) else
+  let cong? : Option Cert := if !sameHead A B then none else do
+    let (l, _) ← inferUniv Γ A
+    let (m, _) ← inferUniv Γ B
+    pure (.eqUniv (.max l m) (← defEqW Γ A B (.U (.max l m))))
+  match cong? with
+  | some c => some c
+  | none => do
   let (A', eA?) ← whnfTy Γ A
   let (B', eB?) ← whnfTy Γ B
+  -- the same normal form: no need for the normal form to be a type on its
+  -- own (a split applied to a variable has no type of its own)
+  if Tm.eqb A' B' then
+    match eA?, eB? with
+    | some eA, some eB => some (.eqTrans A' eA (.eqSymm eB))
+    | some eA, none => some eA
+    | none, some eB => some (.eqSymm eB)
+    | none, none => none
+  else
   let core ← tyEqW Γ A' B'
   let left := match eA? with
     | none => core
@@ -972,22 +1100,27 @@ partial def tyEqW (Γ : Ctx) (A B : Tm) : Option Cert :=
 
 /-- a certificate of `DefEq Γ a b T` -/
 partial def defEq (Γ : Ctx) (a b T : Tm) : Option Cert :=
-  if Tm.eqb a b then do pure (.dRefl (← check Γ a T)) else do
+  if Tm.eqb a b then do pure (.dRefl (← check Γ a T)) else
+  match (if sameHead a b then defEqW Γ a b T else none) with
+  | some d => some d
+  | none => do
   let (T', eT?) ← whnfTy Γ T
   let back' (d : Cert) : Cert := match eT? with
     | none => d
     | some e => .dConv T' d (.eqSymm e)
+  -- at the type `T` itself: its normal form may have a split as its head,
+  -- which has no type of its own
   let generic : Unit → Option Cert := fun _ => do
-    let (a', da?) ← whnfTm Γ a T'
-    let (b', db?) ← whnfTm Γ b T'
-    let core ← defEqW Γ a' b' T'
+    let (a', da?) ← whnfTm Γ a T
+    let (b', db?) ← whnfTm Γ b T
+    let core ← defEqW Γ a' b' T
     let left := match da? with
       | none => core
       | some da => .dTrans a' da core
     let full := match db? with
       | none => left
       | some db => .dTrans b' left (.dSymm db)
-    pure (back' full)
+    pure full
   -- η only when a side is an abstraction (or a pair); neutral terms are
   -- compared by congruence, which would otherwise expand them forever
   let whnfIs (x : Tm) (p : Tm → Bool) : Bool :=
