@@ -301,6 +301,12 @@ The implementation uses explicit fuel and termination arguments. Its logical fun
 > - **Direct test.** The test below now gives `false, false, false`, and a genuine loop such as $x+1\le x$ is still detected.
 > - **Regression test.** The file case with $k=1001$ is now the failing example `failing/level-large-offset.seg`, which is rejected with a type mismatch.
 > - **Test suites.** The regression tests, the failing examples, the *Symmetry* universe tests and the 345-case audit all give the expected results.
+> - **Full corpus.** After the fix, the Lean checker was run on all 350 developments in the repository:
+>   - which developments: `core`, all 144 `sag` libraries, `sag-model`, `russell-initiality`, `symmetry`, `setzer`, `lazy`, `dilators` and `novikov`;
+>   - result: 1,196,857 declarations, 0 failed;
+>   - comparison: the output matches the checker before the fix, apart from the timing-dependent list of slow declarations.
+>
+>   So none of the existing developments relied on the defect.
 
 The original [Level.lean](https://github.com/siddhartha-gadgil/unit/blob/e5fb6eb59e44174b782c563942facdcf8565dc4a/Unit/Level.lean) translates inequalities into Horn clauses on variables with successor offsets. To decide $l\le m$, it propagates lower bounds starting with the atoms in $m$ and asks whether they entail those of $l$. The original [Haskell algorithm](https://github.com/siddhartha-gadgil/unit/blob/e5fb6eb59e44174b782c563942facdcf8565dc4a/src/Level.hs) stops at a fixed point or when a mathematically chosen cap is crossed. The port additionally limits propagation to 100,000 rounds.
 
