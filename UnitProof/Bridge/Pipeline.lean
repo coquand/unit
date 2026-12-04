@@ -1,0 +1,80 @@
+module
+
+public import UnitProof.Bridge.Emit
+
+/-!
+# The verified pipeline
+
+UnitProof/Bridge/Pipeline.lean -- the checker, followed by the translation
+of the checked program to the kernel, the writing of its certificate and the
+replay of the certificate. The pipeline accepts a program only if the checker
+accepts it and the certificate of its translation replays.
+
+## Main results
+
+* `Unit.Bridge.verifyUnits`: translate, write the certificate, replay.
+* `Unit.Bridge.checkVerified`: the checker, then `verifyUnits` on the units it
+  filled.
+* `Unit.Bridge.checkVerified_sound`: a program accepted by the pipeline
+  translates to a valid context of the kernel: each of its declarations is
+  derivable in `UnitKernel`, after the ones before it.
+
+## What is trusted
+
+The theorem is about the translation of the program; that the translation
+says what the source says is not proved (`trProgram` is the specification of
+the meaning of a program in the kernel). Neither the checker nor the writer
+of certificates is trusted: the theorem holds whatever they do.
+-/
+
+@[expose] public section
+
+namespace Unit.Bridge
+
+open Unit.Kernel
+
+/-- whether every declaration of a checked program was accepted -/
+def allOk (evs : List Event) : Bool :=
+  evs.all fun e => match e.result.get with
+    | .ok _ => true
+    | .error _ => false
+
+/-- translate the units, write the certificate and replay it -/
+def verifyUnits (us : List Decl) : Bool :=
+  match trProgram us with
+  | some prog =>
+    match Emit.progCert [] prog with
+    | some c => replayProgram c prog
+    | none => false
+  | none => false
+
+/-- the units of a program after the checker has filled their holes -/
+def filledUnits (us : List Decl) : List Decl :=
+  (checkUnitsF defaultFuel (programCx us) us).2.2
+
+/-- the checker, then the verification of the units it filled -/
+def checkVerified (us : List Decl) : Bool :=
+  allOk (checkUnitsF defaultFuel (programCx us) us).2.1 && verifyUnits (filledUnits us)
+
+/-- the verification is sound: a verified list of units translates to a
+valid context of the kernel -/
+theorem verifyUnits_sound {us : List Decl} (h : verifyUnits us = true) :
+    ∃ prog, trProgram us = some prog ∧ ValidContext (Ctx.extend [] prog) := by
+  unfold verifyUnits at h
+  split at h
+  · rename_i prog htr
+    split at h
+    · exact ⟨prog, htr, replayProgram_sound h⟩
+    · cases h
+  · cases h
+
+/-- Soundness of the verified pipeline: if it accepts a program, the
+program (with the holes the checker filled) translates to the kernel, and
+every declaration of the translation is derivable in `UnitKernel` after the
+declarations before it. -/
+theorem checkVerified_sound {us : List Decl} (h : checkVerified us = true) :
+    ∃ prog, trProgram (filledUnits us) = some prog ∧ ValidContext (Ctx.extend [] prog) := by
+  unfold checkVerified at h
+  exact verifyUnits_sound (Bool.and_eq_true _ _ ▸ h).2
+
+end Unit.Bridge

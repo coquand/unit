@@ -76,30 +76,43 @@ def wrapCpi (sc : Scope) : List Cs → Tm → Option Tm
   | [], A => some A
   | c :: cs, A => do pure (.cpi (← trCs sc c) (← wrapCpi sc.anon cs A))
 
-/-- the translation of an expression -/
-partial def trExp (sc : Scope) : Exp → Option Tm
-  | .U l => (trLv sc l).map .U
-  | .var x => (sc.find? x).map (.ref · [])
-  | .app a b => do pure (.app (← trExp sc a) (← trExp sc b))
-  | .lam x b => (trExp (sc.bind x) b).map .lam
-  | .pi x a b => do pure (.pi (← trExp sc a) (← trExp (sc.bind x) b))
-  | .sig x a b => do pure (.sig (← trExp sc a) (← trExp (sc.bind x) b))
-  | .pair a b => do pure (.pair (← trExp sc a) (← trExp sc b))
-  | .fst a => (trExp sc a).map .fst
-  | .snd a => (trExp sc a).map .snd
-  | .idT a x y => do pure (.id (← trExp sc a) (← trExp sc x) (← trExp sc y))
-  | .refl a => (trExp sc a).map .refl
-  | .idJ a x c d y p => do
-    pure (.J (← trExp sc a) (← trExp sc x) (← trExp sc c) (← trExp sc d) (← trExp sc y) (← trExp sc p))
-  | .lpi x a => (trExp (sc.bind x) a).map .lpi
-  | .llam x a => (trExp (sc.bind x) a).map .llam
-  | .lapp a l => do pure (.lapp (← trExp sc a) (← trLv sc l))
-  | .cpi cs a => do wrapCpi sc cs (← trExp (sc.anonN cs.length) a)
-  | .letE (.mk us _) b =>
-    match us.toList with
-    | [.defn _ x a t] => do pure (.letE (← trExp sc a) (← trExp sc t) (← trExp (sc.bind x) b))
+/-- The translation of an expression, nested at most `d` deep (a bound
+that is never reached in practice; past it the translation fails). It
+recurses on `d`, so it is a total function whose results can be reasoned
+about. -/
+def trExpD : Nat → Scope → Exp → Option Tm
+  | 0, _, _ => none
+  | d + 1, sc, e =>
+  let trExp := trExpD d
+  match e with
+    | .U l => (trLv sc l).map .U
+    | .var x => (sc.find? x).map (.ref · [])
+    | .app a b => do pure (.app (← trExp sc a) (← trExp sc b))
+    | .lam x b => (trExp (sc.bind x) b).map .lam
+    | .pi x a b => do pure (.pi (← trExp sc a) (← trExp (sc.bind x) b))
+    | .sig x a b => do pure (.sig (← trExp sc a) (← trExp (sc.bind x) b))
+    | .pair a b => do pure (.pair (← trExp sc a) (← trExp sc b))
+    | .fst a => (trExp sc a).map .fst
+    | .snd a => (trExp sc a).map .snd
+    | .idT a x y => do pure (.id (← trExp sc a) (← trExp sc x) (← trExp sc y))
+    | .refl a => (trExp sc a).map .refl
+    | .idJ a x c d y p => do
+      pure (.J (← trExp sc a) (← trExp sc x) (← trExp sc c) (← trExp sc d) (← trExp sc y) (← trExp sc p))
+    | .lpi x a => (trExp (sc.bind x) a).map .lpi
+    | .llam x a => (trExp (sc.bind x) a).map .llam
+    | .lapp a l => do pure (.lapp (← trExp sc a) (← trLv sc l))
+    | .cpi cs a => do wrapCpi sc cs (← trExp (sc.anonN cs.length) a)
+    | .letE (.mk us _) b =>
+      match us.toList with
+      | [.defn _ x a t] => do pure (.letE (← trExp sc a) (← trExp sc t) (← trExp (sc.bind x) b))
+      | _ => none
     | _ => none
-  | _ => none
+
+/-- the depth bound of the translation -/
+def trDepth : Nat := 100000
+
+/-- the translation of an expression -/
+def trExp (sc : Scope) (e : Exp) : Option Tm := trExpD trDepth sc e
 
 /-- The translation of a list of units, after the scope `sc`: the kernel
 entries in declaration order, and the scope after them. -/
