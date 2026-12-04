@@ -39,9 +39,14 @@ translation fits. A split has a branch at every position, an absurd one at
 the dummy positions, so it can be typed only at a data type whose
 constructors are exactly the names of its branches.
 
-A field `a.l` of a record element names only its label: it becomes the
-position of `l` in the records in scope (which must agree). A derived member
-names its record, and is exact.
+**Members of records remain positional.** The kernel projects the member at
+a position of the record of the element, whatever that record is. A field
+`a.l` becomes the position of `l` in the records in scope (which must
+agree), and a derived member the position of the member in the record it
+names; if a checked program used a member of one record at an element of
+another, the translation would project the member at that position of the
+other. Padding records as data types are padded is not possible: a record
+holds only fields and definitions, and either can be projected.
 
 ## Main definitions
 
