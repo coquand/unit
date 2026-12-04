@@ -336,6 +336,15 @@ partial def check (Γ : Ctx) (t T : Tm) : Option Cert :=
     match T' with
     | .lpi A => pure (back (.llam (← check (.lvl :: Γ) u A)) T' e?)
     | _ => none
+  | .refl a => do
+    let (T', _) ← whnfTy Γ T
+    match T' with
+    | .id A _ _ => do
+      let (l, cA) ← inferUniv Γ A
+      subsume Γ (.refl l cA (← check Γ a A)) (.id A a a) T
+    | _ => do
+      let (S, c) ← infer Γ t
+      subsume Γ c S T
   | _ => do
     let (T', e?) ← whnfTy Γ T
     match T' with
@@ -635,7 +644,9 @@ partial def defEqW (Γ : Ctx) (a b T : Tm) : Option Cert :=
     let d := Cert.dId (← defEq Γ A1 A2 (.U l)) (← defEq Γ x1 x2 A1) (← defEq Γ y1 y2 A1)
     convD Γ d (.U l) T
   | .refl a1, .refl a2 => do
-    let (A, _) ← infer Γ a1
+    let A ← match T with
+      | .id A _ _ => pure A
+      | _ => do pure (← infer Γ a1).1
     let (l, cA) ← inferUniv Γ A
     convD Γ (.dRefl' l cA (← defEq Γ a1 a2 A)) (.id A a1 a1) T
   | .app f1 x1, .app f2 x2 => do
@@ -648,6 +659,22 @@ partial def defEqW (Γ : Ctx) (a b T : Tm) : Option Cert :=
   | .snd p1, .snd p2 => do
     let (A, B, _) ← inferSig Γ p1
     convD Γ (.dSnd A B (← defEq Γ p1 p2 (.sig A B))) (B.inst (.fst p1)) T
+  | .J A1 x1 C1 d1 y1 p1, .J A2 x2 C2 d2 y2 p2 => do
+    let (_, cJ) ← infer Γ a
+    let (l, m, _, _, _, _, _, _) ← jParts cJ
+    -- `DefEq` at the type `apps C1 [u, v]`, through its β-reduct when there is one
+    let atM (u v t1 t2 : Tm) : Option Cert :=
+      match motiveRed Γ A1 x1 C1 m u v with
+      | some (R, e) => do pure (.dConv R (← defEq Γ t1 t2 R) (.eqSymm e))
+      | none => defEq Γ t1 t2 (apps C1 [u, v])
+    let toT (c : Cert) : Option Cert :=
+      match motiveRed Γ A1 x1 C1 m y1 p1 with
+      | some (R, e) => convD Γ (.dConv (apps C1 [y1, p1]) c e) R T
+      | none => convD Γ c (apps C1 [y1, p1]) T
+    let PC : Tm := .pi A1 (.pi (.id (A1.shift 1) (x1.shift 1) (.var 0)) (.U (Kernel.Lvl.shift 2 m)))
+    let d := Cert.dJ l m (← defEq Γ A1 A2 (.U l)) (← defEq Γ x1 x2 A1) (← defEq Γ C1 C2 PC)
+      (← atM x1 (.refl x1) d1 d2) (← defEq Γ y1 y2 A1) (← defEq Γ p1 p2 (.id A1 x1 y1))
+    toT d
   | .lapp u1 l1, .lapp u2 l2 => do
     let (U0, _) ← infer Γ u1
     let (U', _) ← whnfTy Γ U0
