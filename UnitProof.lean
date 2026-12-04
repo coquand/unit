@@ -14,3 +14,5 @@ public import UnitProof.Kernel.Morph
 public import UnitProof.Kernel.Substitution
 public import UnitProof.Kernel.Inst
 public import UnitProof.Kernel.CtxConv
+public import UnitProof.Replay.Eq
+public import UnitProof.Replay.Level
