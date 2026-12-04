@@ -18,9 +18,15 @@ parameters, definitions that refer only to earlier declarations, level
 variables and constraints, over universes, products, sums, identity types,
 level and constraint products and local definitions; and data types (a
 definition whose body is a sum under abstractions over its parameters and
-indices), their constructors and splits. Locks and directives take no slot
-and are skipped (locks only make the checker unfold less). Modules,
-instances and records are not translated yet.
+indices), their constructors and splits; modules and records (segments,
+whose members are reached through instance steps), record types with fixed
+fields, elements of records and their members. An instance `module I = m`
+(and `open m`) abbreviates its module expression; when it gives arguments it
+is checked where it is declared, by an anonymous definition that refers to a
+member of the instance (a reference to it is valid only if its arguments
+are of the types of the parameters, and its constraints hold). Locks
+and directives take no slot and are skipped (locks only make the checker
+unfold less).
 
 **Constructors are positional.** The kernel names a constructor by its
 position in its data type and types it in the style of Curry, so the
@@ -86,6 +92,88 @@ def DataTab.forSplit? (dt : DataTab) (names : List String) :
   | [] => none
   | cs :: rest => if rest.all (· == cs) then some cs else none
 
+/-- What the translation knows of a module or a record: its members in
+order, with their ids and names, and what it knows of those that are modules
+or records. A member is found by its position. -/
+inductive MInfo where
+  /-- the members: id, name, whether it has a type (a parameter, a definition
+  or a data type), and what is known of it if it is a module or a record -/
+  | mk (mems : List (String × String × Bool × Option MInfo))
+
+/-- the position of the member `x` (an id or a name), and what is known of it -/
+def MInfo.member? (info : MInfo) (x : String) : Option (Nat × Option MInfo) :=
+  match info with
+  | .mk mems => do
+    let k ← mems.findIdx? fun (a, b, _) => a == x || b == x
+    let (_, _, _, sub) ← mems[k]?
+    pure (k, sub)
+
+/-- the position of the first member that has a type -/
+def MInfo.typed? : MInfo → Option Nat
+  | .mk mems => mems.findIdx? (·.2.2.1)
+
+/-- An instance `module I = m` (or `open m`): an abbreviation for the module
+expression, translated in the scope of depth `depth`: the slot and the
+steps, the arguments still to be given to the last module, and what is known
+of it. It takes no slot. -/
+structure InstInfo where
+  /-- the reference to the module, as `ref i st` -/
+  ref : Tm
+  /-- the arguments for the module, if the expression ends with them -/
+  args : Option (List Kernel.Arg)
+  /-- the depth of the scope of the declaration -/
+  depth : Nat
+  /-- what is known of the module -/
+  info : MInfo
+
+/-- what the translation knows of the declarations in scope -/
+structure Tab where
+  /-- the data types -/
+  dt : DataTab := []
+  /-- the modules and records, by id -/
+  mods : List (String × MInfo) := []
+  /-- the instances, by id and name -/
+  insts : List ((String × String) × InstInfo) := []
+  /-- the names of the members of each record, in order -/
+  recs : List (List String) := []
+
+/-- the position of the field `l`, the same in every record in scope that
+has a member named `l` -/
+def Tab.recPos? (tb : Tab) (l : String) : Option Nat :=
+  match (tb.recs.filterMap fun ms => ms.findIdx? (· == l)) with
+  | [] => none
+  | n :: ns => if ns.all (· == n) then some n else none
+
+/-- shift the arguments of an instance by `n` slots -/
+def shiftArgs (n : Nat) (as : List Kernel.Arg) : List Kernel.Arg :=
+  match (Tm.ref 0 [.mk as 0]).shift n with
+  | .ref _ [.mk as' _] => as'
+  | _ => as
+
+/-- The translation of a module expression: the slot of the module and the
+steps to it, the arguments it is given last (none if it does not end with
+arguments) and what is known of it. -/
+def trMExp (trA : Arg → Option Kernel.Arg) (tb : Tab) (sc : Scope) :
+    MExp → Option (Nat × List Step × Option (List Kernel.Arg) × MInfo)
+  | .var x =>
+    match sc.find? x with
+    | some i => do
+      let (id, _) ← sc[i]?
+      let (_, info) ← tb.mods.find? (·.1 == id)
+      pure (i, [], none, info)
+    | none => do
+      let (_, ii) ← tb.insts.find? fun ((a, b), _) => a == x || b == x
+      let .ref i st := ii.ref.shift (sc.length - ii.depth) | none
+      pure (i, st, ii.args.map (shiftArgs (sc.length - ii.depth)), ii.info)
+  | .sub m x => do
+    let (i, st, as?, info) ← trMExp trA tb sc m
+    let (k, sub) ← info.member? x
+    pure (i, st ++ [.mk (as?.getD []) k], none, ← sub)
+  | .app m as => do
+    let (i, st, as?, info) ← trMExp trA tb sc m
+    if as?.isSome then none
+    pure (i, st, some (← as.mapM trA), info)
+
 /-- the translation of a level -/
 def trLv (sc : Scope) : Lv → Option Kernel.Lvl
   | .var x => (sc.find? x).map .var
@@ -113,10 +201,13 @@ def wrapCpi (sc : Scope) : List Cs → Tm → Option Tm
 that is never reached in practice; past it the translation fails). It
 recurses on `d`, so it is a total function whose results can be reasoned
 about. -/
-def trExpD : Nat → DataTab → Scope → Exp → Option Tm
+def trExpD : Nat → Tab → Scope → Exp → Option Tm
   | 0, _, _, _ => none
   | d + 1, dt, sc, e =>
   let trExp := trExpD d dt
+  let trA (sc : Scope) : Arg → Option Kernel.Arg
+    | .tm t => (trExp sc t).map .tm
+    | .lv l => (trLv sc l).map .lv
   match e with
     | .U l => (trLv sc l).map .U
     | .var x => (sc.find? x).map (.ref · [])
@@ -140,12 +231,12 @@ def trExpD : Nat → DataTab → Scope → Exp → Option Tm
       | [.defn _ x a t] => do pure (.letE (← trExp sc a) (← trExp sc t) (← trExp (sc.bind x) b))
       | _ => none
     | .con c as => do
-      let n ← dt.conPos? c
+      let n ← dt.dt.conPos? c
       pure (.con n (← as.mapM (trExp sc)))
     | .split _ _ bs _ => do
       if bs.isEmpty then pure (.split []) else
       let names := bs.map fun | .mk c _ _ _ => c
-      let cs ← dt.forSplit? names
+      let cs ← dt.dt.forSplit? names
       -- one branch per constructor, in order; it binds the fields, then the
       -- recursive results of all the recursive fields
       let brs ← cs.mapM fun (c, recs, nf) => do
@@ -158,13 +249,35 @@ def trExpD : Nat → DataTab → Scope → Exp → Option Tm
         let sc' := (recs.map rname).foldl Scope.bind (xs.foldl Scope.bind sc)
         pure (Br.mk (nf + recs.length) (← trExp sc' b))
       pure (.split brs)
+    | .acc m x => do
+      let (i, st, as?, info) ← trMExp (trA sc) dt sc m
+      let (k, _) ← info.member? x
+      pure (.ref i (st ++ [.mk (as?.getD []) k]))
+    | .segT m fs => do
+      let (i, st, as?, info) ← trMExp (trA sc) dt sc m
+      if as?.isSome then none
+      let fixes ← fs.mapM fun (x, a) => do
+        let (k, _) ← info.member? x
+        let .tm v := a | none
+        pure (Fix.mk k (← trExp sc v))
+      pure (.recT (.ref i st) fixes)
+    | .new m => do
+      let (i, st, as?, _) ← trMExp (trA sc) dt sc m
+      let as := as?.getD []
+      let ts ← as.mapM fun | .tm t => some t | .lv _ => none
+      pure (.new (.ref i st) ts)
+    | .proj a l => do pure (.proj (← trExp sc a) (← dt.recPos? l))
+    | .mem m _ l a => do
+      let (_, _, _, info) ← trMExp (trA sc) dt sc m
+      let (k, _) ← info.member? l
+      pure (.proj (← trExp sc a) k)
     | _ => none
 
 /-- the depth bound of the translation -/
 def trDepth : Nat := 100000
 
 /-- the translation of an expression -/
-def trExp (dt : DataTab) (sc : Scope) (e : Exp) : Option Tm := trExpD trDepth dt sc e
+def trExp (dt : Tab) (sc : Scope) (e : Exp) : Option Tm := trExpD trDepth dt sc e
 
 /-- the abstractions around a term, and its body -/
 def stripLams : Exp → List String × Exp
@@ -191,7 +304,7 @@ def allPis : Exp → List (String × Exp) × Exp
 
 /-- the translation of a telescope, each type in the scope of the earlier ones;
 the scope after it -/
-def trTele (dt : DataTab) : Scope → List (String × Exp) → Option (List Tm × Scope)
+def trTele (dt : Tab) : Scope → List (String × Exp) → Option (List Tm × Scope)
   | sc, [] => some ([], sc)
   | sc, (x, a) :: ds => do
     let A ← trExp dt sc a
@@ -203,7 +316,7 @@ data type at slot `np + j` (in the scope `sc` of the field), whose parameters
 are the slots `np + j - 1, …, j`: a recursive field `(Δ) -> D ps es`, the
 parameters being the parameters of the data type, or a field in which `D`
 does not occur. -/
-def trField (dt : DataTab) (sc : Scope) (np j : Nat) (e : Exp) : Option Field :=
+def trField (dt : Tab) (sc : Scope) (np j : Nat) (e : Exp) : Option Field :=
   let (ds, c) := allPis e
   match spineE c with
   | (.var v, args) =>
@@ -224,7 +337,7 @@ def trField (dt : DataTab) (sc : Scope) (np j : Nat) (e : Exp) : Option Field :=
 
 /-- the translation of the fields of a constructor, from position `j`; the
 scope after them -/
-def trFields (dt : DataTab) (np : Nat) : Nat → Scope → List (String × Exp) →
+def trFields (dt : Tab) (np : Nat) : Nat → Scope → List (String × Exp) →
     Option (List Field × Scope)
   | _, sc, [] => some ([], sc)
   | j, sc, (x, e) :: fs => do
@@ -239,7 +352,7 @@ def recPositions (fs : List Field) : List Nat :=
 /-- The translation of a data type `i`/`x` whose type is `a` and whose
 definition is `b`: abstractions over the parameters and the indices around a
 sum. The kernel entry and the constructors for the table. -/
-def trData (dt : DataTab) (sc : Scope) (i x : String) (a b : Exp) :
+def trData (dt : Tab) (sc : Scope) (i x : String) (a b : Exp) :
     Option (Entry × List (String × List Nat × Nat)) := do
   let (lnames, body) := stripLams b
   let .sum _ ixs labels := body | none
@@ -260,42 +373,68 @@ def trData (dt : DataTab) (sc : Scope) (i x : String) (a b : Exp) :
   pure (.data ps ix l (cs.map (·.2)),
     cs.map fun (c, k) => (c, recPositions k.fields, k.fields.length))
 
-/-- The translation of a list of units, after the scope `sc` and the data
-types `dt`: the kernel entries in declaration order, and the scope after
-them. -/
-def trUnits (dt : DataTab) (sc : Scope) : List Decl → Option (Segment × Scope)
-  | [] => some ([], sc)
+/-- the translation of an argument of an instance -/
+def trArg (dt : Tab) (sc : Scope) : Arg → Option Kernel.Arg
+  | .tm t => (trExp dt sc t).map .tm
+  | .lv l => (trLv sc l).map .lv
+
+/-- The translation of a list of units, after the scope `sc` and what is
+known `dt` of the declarations in it: the kernel entries in declaration
+order, and the scope and what is known after them. -/
+def trUnits (dt : Tab) (sc : Scope) : List Decl → Option (Segment × Scope × Tab)
+  | [] => some ([], sc, dt)
   | .par i x a :: us => do
     let A ← trExp dt sc a
-    let (s, sc') ← trUnits dt ((i, x) :: sc) us
-    pure (.hyp A :: s, sc')
+    let (s, r) ← trUnits dt ((i, x) :: sc) us
+    pure (.hyp A :: s, r)
   | .defn i x a b :: us =>
     match trData dt sc i x a b with
     | some (e, cs) => do
-      let (s, sc') ← trUnits (cs :: dt) ((i, x) :: sc) us
-      pure (e :: s, sc')
+      let (s, r) ← trUnits { dt with dt := cs :: dt.dt } ((i, x) :: sc) us
+      pure (e :: s, r)
     | none => do
       let A ← trExp dt sc a
       let t ← trExp dt sc b
-      let (s, sc') ← trUnits dt ((i, x) :: sc) us
-      pure (.defn A t :: s, sc')
+      let (s, r) ← trUnits dt ((i, x) :: sc) us
+      pure (.defn A t :: s, r)
   | .lvl x :: us => do
-    let (s, sc') ← trUnits dt (sc.bind x) us
-    pure (.lvl :: s, sc')
+    let (s, r) ← trUnits dt (sc.bind x) us
+    pure (.lvl :: s, r)
   | .cstr cs :: us => trCstrs dt sc cs us
+  | .mod i x k body _ :: us => do
+    let (sb, scb, dtb) ← trUnits dt sc body
+    let typed := sb.map fun | .hyp _ | .defn .. | .data .. => true | _ => false
+    let mems := ((scb.take sb.length).reverse.zip typed).map fun ((a, b), ty) =>
+      (a, b, ty, (dtb.mods.find? (·.1 == a)).map (·.2))
+    let (k', recs) := match k with
+      | .module => (Kernel.SegKind.module, dtb.recs)
+      | .record _ => (Kernel.SegKind.record, mems.map (·.2.1) :: dtb.recs)
+    let dt' : Tab := { dt with dt := dtb.dt, recs := recs, mods := (i, .mk mems) :: dt.mods }
+    let (s, r) ← trUnits dt' ((i, x) :: sc) us
+    pure (.seg k' sb :: s, r)
+  | .inst i x m :: us => do
+    let (j, st, as?, info) ← trMExp (trArg dt sc) dt sc m
+    let ii : InstInfo := { ref := .ref j st, args := as?, depth := sc.length, info := info }
+    let dt' := { dt with insts := ((i, x), ii) :: dt.insts }
+    if as?.isNone && st.isEmpty then trUnits dt' sc us else do
+    -- The instance is checked where it is declared: an anonymous entry that
+    -- refers to a member of it, which is valid only if its arguments are.
+    let k ← info.typed?
+    let probe : Tm := .app (.lam (.U .zero)) (.ref j (st ++ [.mk (as?.getD []) k]))
+    let (s, r) ← trUnits dt' sc.anon us
+    pure (.defn (.U (.suc .zero)) probe :: s, r)
   | .lock _ :: us => trUnits dt sc us
   | .dir _ :: us => trUnits dt sc us
-  | _ => none
 where
   /-- the constraints of one unit, one slot each, then the rest -/
-  trCstrs (dt : DataTab) (sc : Scope) : List Cs → List Decl → Option (Segment × Scope)
+  trCstrs (dt : Tab) (sc : Scope) : List Cs → List Decl → Option (Segment × Scope × Tab)
     | [], us => trUnits dt sc us
     | c :: cs, us => do
       let k ← trCs sc c
-      let (s, sc') ← trCstrs dt sc.anon cs us
-      pure (.cstr k :: s, sc')
+      let (s, r) ← trCstrs dt sc.anon cs us
+      pure (.cstr k :: s, r)
 
 /-- the translation of a whole program -/
-def trProgram (us : List Decl) : Option Segment := (trUnits [] [] us).map (·.1)
+def trProgram (us : List Decl) : Option Segment := (trUnits {} [] us).map (·.1)
 
 end Unit.Bridge

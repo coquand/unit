@@ -11,15 +11,15 @@ to replay, so a mistake here can only make the verified pipeline reject a
 program, never accept one. Its functions are therefore `partial`.
 
 It covers the translation: universes, products, sums, identity types,
-levels, constraint products, local definitions, data types, constructors and
-splits, with references to the slots of the context.
+levels, constraint products, local definitions, data types, constructors,
+splits, modules and records, with references through instances of modules.
 
 * Typing is bidirectional: abstractions, pairs and level abstractions are
   checked against a type; everything else is inferred, then converted, with
   cumulativity between universes and the elimination of constraint products.
 * Conversion is type-directed: η for functions and pairs, then weak head
-  normal forms (β, δ, ζ, the projections of pairs, level β, path induction
-  and splits), then congruence. Each reduction step is recorded as a
+  normal forms (β, δ, ζ, the projections of pairs and of records, level β,
+  path induction and splits), then congruence. Each reduction step is recorded as a
   certificate. A split has no type of its own: its type is the one at which
   it is reached, when a definition is unfolded.
 * Inequalities of levels are found by shortest paths over the constraints.
@@ -230,10 +230,6 @@ def certList : List Cert → Cert
   | [] => .nil
   | c :: cs => .cons c (certList cs)
 
-/-- the certificate of a reference -/
-def refCert (st : List Step) : Option Cert :=
-  if st.isEmpty then some .rRoot else none
-
 mutual
 
 /-- infer the type of `t`, with a certificate of `HasType Γ t T` -/
@@ -250,8 +246,21 @@ partial def inferH (Γ : Ctx) (t : Tm) (hints : List Tm) : Option (Tm × Cert) :
       let (B, cb) ← inferH (.hyp A :: Γ) b (rest.map (·.shift 1))
       pure (.pi A B, .lam cA cb)
     | [] => none
-  | .ref i [] => do
-    pure (← slotType Γ i, .ref .rRoot)
+  | .ref i st => do
+    pure (← (← resolve Γ i st).typeOf, .ref (← refCert Γ i st))
+  | .recT (.ref i st) fs => do
+    let (l, c) ← recTCert Γ i st fs
+    pure (.U l, c)
+  | .new (.ref i st) as => do
+    let (l, cT) ← recTCert Γ i st []
+    let .seg .record s ← resolve Γ i st | none
+    let csa ← segArgsCert Γ (fun k => .proj (.new (.ref i st) as) k) [] [] s (as.map .tm)
+    pure (.recT (.ref i st) [], .new l cT csa)
+  | .proj a k => do
+    let (i, st, fs, ca) ← inferRec Γ a
+    let .seg .record s ← resolve Γ i st | none
+    let A ← (← s[k]?).typeOf
+    pure (A.subst (Sb.prepend (projVals a k) 0), .proj i st fs ca)
   | .U l => some (.U (.suc l), .univ)
   | .pi A B => do
     let (l, cA) ← inferUniv Γ A
@@ -436,6 +445,14 @@ partial def check (Γ : Ctx) (t T : Tm) : Option Cert :=
     | .lpi A => pure (back (.llam (← check (.lvl :: Γ) u A)) T' e?)
     | _ => none
   | .con n as => checkCon Γ n as T
+  | .new (.ref i st) as => do
+    let (T', e?) ← whnfTy Γ T
+    let .recT R fs := T' | none
+    if !Tm.eqb R (.ref i st) then none
+    let (l, cT) ← recTCert Γ i st fs
+    let .seg .record s ← resolve Γ i st | none
+    let csa ← segArgsCert Γ (fun k => .proj (.new (.ref i st) as) k) fs [] s (as.map .tm)
+    pure (back (.new l cT csa) T' e?)
   | .split bs =>
     firstOf ((splitInfo Γ T bs).map fun (i, st, P, C, ps, ix, cs) _ => do
       let c ← splitCertRaw Γ bs i st P C ps ix cs
@@ -542,7 +559,41 @@ partial def convD (Γ : Ctx) (d : Cert) (S T : Tm) : Option Cert :=
 `DefEq Γ t t' T` when it differs from `t` -/
 partial def whnfTm (Γ : Ctx) (t T : Tm) (args : List Tm := []) : Option (Tm × Option Cert) :=
   match t with
-  | .ref _ [] | .app .. => (whnfSp Γ t T args).map fun (t', d, _) => (t', d)
+  | .ref _ _ | .app .. => (whnfSp Γ t T args).map fun (t', d, _) => (t', d)
+  | .proj a k => do
+    let (i, st, fs, ca) ← inferRec Γ a
+    let .seg .record s ← resolve Γ i st | none
+    let R : Tm := .recT (.ref i st) fs
+    let A ← (← s[k]?).typeOf
+    let TA := A.subst (Sb.prepend (projVals a k) 0)
+    -- the reduct of `proj a k`, with a certificate at the type of the member
+    let r? : Option (Tm × Cert) ← pure <| match s[k]? with
+      | some (.defn _ body) => some (body.subst (Sb.prepend (projVals a k) 0), .projDefn i st fs ca)
+      | some (.hyp _) =>
+        match fixedAt fs k with
+        | some v => some (v, .projFix i st fs ca)
+        | none => do
+          let (a', da?) ← whnfTm Γ a R
+          let .new R' as := a' | none
+          if !Tm.eqb R' (.ref i st) then none
+          let n ← (hypPositions s).idxOf? k
+          let y ← as[n]?
+          let cnew ← check Γ a' R
+          let step := Cert.projNew i st fs n cnew
+          match da? with
+          | none => some (y, step)
+          | some da => do
+            -- the step is at the type of the member of `new`; move it to `TA`
+            let TA' := A.subst (Sb.prepend (projVals a' k) 0)
+            let stepA ← convD Γ step TA' TA
+            pure (y, .dTrans (.proj a' k) (.dProj i st fs da) stepA)
+      | _ => none
+    match r? with
+    | none => some (t, none)
+    | some (y, d) => do
+      let d1 ← convD Γ d TA T
+      let (t'', d2?) ← whnfTm Γ y T args
+      pure (t'', some (dTrans? y d1 d2?))
   | .fst p => do
     let (A, B, _) ← inferSig Γ p
     let (p', dp?) ← whnfTm Γ p (.sig A B)
@@ -641,13 +692,13 @@ applications; with the type of the head of the result when it is a split
 partial def whnfSp (Γ : Ctx) (t T : Tm) (args : List Tm) : Option (Tm × Option Cert × Option Tm) :=
   match t with
   | .split _ => some (t, none, some T)
-  | .ref i [] =>
-    match slotDefn Γ i with
-    | some (A, b) => do
-      let d1 ← convD Γ (.delta .rRoot) A T
+  | .ref i st =>
+    match resolve Γ i st with
+    | some (.defn A b) => do
+      let d1 ← convD Γ (.delta (← refCert Γ i st)) A T
       let (t', d2?, hd?) ← whnfSp Γ b T args
       pure (t', some (dTrans? b d1 d2?), hd?)
-    | none => some (t, none, none)
+    | _ => some (t, none, none)
   | .app f a => do
     let (A, B, cf) ← inferFun Γ f a args
     let (f', df?, hd?) ← whnfSp Γ f (.pi A B) (a :: args)
@@ -748,7 +799,7 @@ partial def splitCertRaw (Γ : Ctx) (bs : List Br) (i : Nat) (st : List Step) (P
     let .mk _ body := b
     let tele := conFieldTele D P c ++ recTele D P C c
     pure (Cert.br (← hypsCert Γ tele) (← check (Γ.extend (hyps tele)) body (branchTy D P C n c)))
-  pure (.split i st P C (← refCert st) (← hasTypes Γ P ps) (← hypsCert Γ ixT) (← isType ΓI X)
+  pure (.split i st P C (← refCert Γ i st) (← hasTypes Γ P ps) (← hypsCert Γ ixT) (← isType ΓI X)
     (← isType (.hyp X :: ΓI) C) (certList cbrs))
 
 /-- check the constructor `con n as` against `T`, an instance of its data type -/
@@ -761,7 +812,87 @@ partial def checkCon (Γ : Ctx) (n : Nat) (as : List Tm) (T : Tm) : Option Cert 
   let P := ys.take ps.length
   let cP ← hasTypes Γ P ps
   let cas ← hasTypes Γ as (conFieldTele D P c)
-  subsume Γ (.con i st P (← refCert st) cP cas) (apps D (P ++ conTarget 0 D P c as)) T
+  subsume Γ (.con i st P (← refCert Γ i st) cP cas) (apps D (P ++ conTarget 0 D P c as)) T
+
+/-- the certificate of the reference `ref i st` -/
+partial def refCert (Γ : Ctx) (i : Nat) (st : List Step) : Option Cert :=
+  match st.getLast? with
+  | none => some .rRoot
+  | some (.mk as _) => do
+    let pre := st.dropLast
+    let .seg .module s ← resolve Γ i pre | none
+    let csa ← segArgsCert Γ (fun k => .ref i (pre ++ [Step.mk as k])) [] [] s as
+    pure (.rStep (← refCert Γ i pre) csa)
+
+/-- the certificate of `SegArgs Γ self fs acc s as` -/
+partial def segArgsCert (Γ : Ctx) (self : Nat → Tm) (fs : List Fix) :
+    List Sv → Segment → List Kernel.Arg → Option Cert
+  | _, [], [] => some .nil
+  | acc, .hyp A :: s, .tm a :: as => do
+    let A' := A.subst (Sb.prepend acc 0)
+    let ca ← check Γ a A'
+    let cfix ← match fixedAt fs acc.length with
+      | none => some .nil
+      | some v => defEq Γ a v A'
+    pure (.saHyp ca cfix (← segArgsCert Γ self fs (acc ++ [.t a]) s as))
+  | acc, .lvl :: s, .lv l :: as => do
+    pure (.saLvl (← segArgsCert Γ self fs (acc ++ [.l l]) s as))
+  | acc, .cstr c :: s, as => do
+    let h ← holds? Γ (c.subst (Sb.prepend acc 0))
+    pure (.saCstr h (← segArgsCert Γ self fs (acc ++ [.t (.U .zero)]) s as))
+  | acc, e :: s, as =>
+    if e.isDecl then do
+      pure (.saDecl (← segArgsCert Γ self fs (acc ++ [.t (self acc.length)]) s as))
+    else none
+  | _, _, _ => none
+
+/-- the type of `a`, a record type `recT (ref i st) fs`, with a certificate -/
+partial def inferRec (Γ : Ctx) (a : Tm) : Option (Nat × List Step × List Fix × Cert) := do
+  -- the members of a literal element are typed while it is certified (a
+  -- field may depend on a derived member), so it is not typed here: that
+  -- would recurse forever
+  if let .new .. := a then none
+  let (Ta, ca) ← infer Γ a
+  let (Ta', e?) ← whnfTy Γ Ta
+  let .recT (.ref i st) fs := Ta' | none
+  pure (i, st, fs, convTo ca Ta Ta' e?)
+
+/-- the level of the record type `recT (ref i st) fs` (the join of the levels
+of its free fields), with the certificate of its formation -/
+partial def recTCert (Γ : Ctx) (i : Nat) (st : List Step) (fs : List Fix) :
+    Option (Kernel.Lvl × Cert) := do
+  let .seg .record s ← resolve Γ i st | none
+  let ls ← levels Γ 0 [] s
+  let l := ls.foldl (fun a b => if a = .zero then b else .max a b) .zero
+  pure (l, .recT (← refCert Γ i st) (← form l Γ 0 [] s))
+where
+  levels (Γ' : Ctx) (f : Nat) (acc : List Sv) : Segment → Option (List Kernel.Lvl)
+    | [] => some []
+    | .hyp A :: s =>
+      match fixedAt fs acc.length with
+      | some v => levels Γ' f (acc ++ [.t (v.shift f)]) s
+      | none => do
+        let A' := A.subst (Sb.prepend acc f)
+        let (m, _) ← inferUniv Γ' A'
+        let m' ← lvlUnshift f m
+        let rest ← levels (.hyp A' :: Γ') (f + 1) (acc.map (·.rename (· + 1)) ++ [.v 0]) s
+        pure (m' :: rest)
+    | .defn _ t :: s => levels Γ' f (acc ++ [.t (t.subst (Sb.prepend acc f))]) s
+    | _ => none
+  form (l : Kernel.Lvl) (Γ' : Ctx) (f : Nat) (acc : List Sv) : Segment → Option Cert
+    | [] => some .nil
+    | .hyp A :: s =>
+      match fixedAt fs acc.length with
+      | some v => do
+        let c ← check Γ' (v.shift f) (A.subst (Sb.prepend acc f))
+        pure (.rfFixed c (← form l Γ' f (acc ++ [.t (v.shift f)]) s))
+      | none => do
+        let A' := A.subst (Sb.prepend acc f)
+        let c ← check Γ' A' (.U (Kernel.Lvl.shift f l))
+        pure (.rfFree c (← form l (.hyp A' :: Γ') (f + 1) (acc.map (·.rename (· + 1)) ++ [.v 0]) s))
+    | .defn _ t :: s => do
+      pure (.rfDefn (← form l Γ' f (acc ++ [.t (t.subst (Sb.prepend acc f))]) s))
+    | _ => none
 
 /-- a certificate of `TyEq Γ A B` -/
 partial def tyEq (Γ : Ctx) (A B : Tm) : Option Cert :=
@@ -891,6 +1022,25 @@ partial def defEqW (Γ : Ctx) (a b T : Tm) : Option Cert :=
     let d := Cert.dJ l m (← defEq Γ A1 A2 (.U l)) (← defEq Γ x1 x2 A1) (← defEq Γ C1 C2 PC)
       (← atM x1 (.refl x1) d1 d2) (← defEq Γ y1 y2 A1) (← defEq Γ p1 p2 (.id A1 x1 y1))
     toT d
+  | .proj a1 k1, .proj a2 k2 => do
+    if k1 != k2 then none
+    let (i, st, fs, _) ← inferRec Γ a1
+    let .seg .record s ← resolve Γ i st | none
+    let A ← (← s[k1]?).typeOf
+    convD Γ (.dProj i st fs (← defEq Γ a1 a2 (.recT (.ref i st) fs))) (A.subst (Sb.prepend (projVals a1 k1) 0)) T
+  | .recT (.ref i st) fs1, .recT R2 fs2 => do
+    if !Tm.eqb R2 (.ref i st) || fs1.length != fs2.length then none
+    let (l1, c1) ← recTCert Γ i st fs1
+    let (l2, c2) ← recTCert Γ i st fs2
+    let l := if l1 = l2 then l1 else .max l1 l2
+    let up (l' : Kernel.Lvl) (c : Cert) : Option Cert :=
+      if l' = l then some c else do pure (.cumul l' c (← le? Γ l' l))
+    let fe ← (fs1.zip fs2).mapM fun (.mk k v, .mk k' v') => do
+      if k != k' then none
+      let (Tv, _) ← infer Γ v
+      pure (k, Tv, ← defEq Γ v v' Tv)
+    let cfe := fe.foldr (fun (_, Tv, d) rest => Cert.feCons Tv d rest) .nil
+    convD Γ (.dRecT (← up l1 c1) (← up l2 c2) cfe) (.U l) T
   | .lapp u1 l1, .lapp u2 l2 => do
     let (U0, _) ← infer Γ u1
     let (U', _) ← whnfTy Γ U0
@@ -937,18 +1087,22 @@ def dataCert (Γ : Ctx) (ps ix : List Tm) (l : Kernel.Lvl) (cs : List Ctor) : Op
   let ccs ← cs.mapM fun c => fieldsCert Γc ps.length 0 ix l c.fields c.target
   pure (.eData cps cix cD cP (certList ccs))
 
+mutual
+
 /-- the certificate of the validity of one entry after `Γ` -/
-def entryCert (Γ : Ctx) : Entry → Option Cert
+partial def entryCert (Γ : Ctx) : Entry → Option Cert
   | .hyp A => (isType Γ A).map .eHyp
   | .defn A t => do pure (.eDefn (← isType Γ A) (← check Γ t A))
   | .lvl => some .eLvl
   | .cstr _ => some .eCstr
   | .data ps ix l cs => dataCert Γ ps ix l cs
-  | _ => none
+  | .seg _ s => (progCert Γ s).map .eSeg
 
 /-- the certificate of a program after `Γ`, entry by entry -/
-def progCert (Γ : Ctx) : Segment → Option Cert
+partial def progCert (Γ : Ctx) : Segment → Option Cert
   | [] => some .nil
   | e :: s => do pure (.cons (← entryCert Γ e) (← progCert (e :: Γ) s))
+
+end
 
 end Unit.Bridge.Emit
