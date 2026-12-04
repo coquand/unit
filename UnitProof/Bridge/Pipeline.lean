@@ -39,10 +39,15 @@ lock only makes the checker reject more, which does not matter here.)
   in it, and the pipeline rejects the programs that contain them. This is a
   deliberate difference: the checker's collapse is a convenience for
   contexts that can never be instantiated, not part of the kernel.
-* Records with a level parameter (`record Mon (l : Level) { … }`). The
-  kernel's elements `new R as` take terms only, and a record type fixes
-  only fields, so such a record has no translation, and a program that
-  uses one is rejected.
+* An element at a record type that fixes more fields than its own type
+  (`NM : Mon[a]`, then `sub1 : Mon[a, N] = NM`). The checker accepts it by
+  unfolding `NM` to an element whose field is `N`; in the kernel `NM` has
+  only the type it was declared at, and record types with different fixed
+  fields are not related, so the declaration is not derivable.
+
+(Records whose first parameters are levels are translated as a module of
+those levels holding the record, so their levels are module arguments; a
+record type must then fix all of them.)
 -/
 
 @[expose] public section

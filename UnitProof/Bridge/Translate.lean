@@ -111,6 +111,10 @@ inductive MInfo where
   /-- the members: id, name, whether it has a type (a parameter, a definition
   or a data type), and what is known of it if it is a module or a record -/
   | mk (mems : List (String × String × Bool × Option MInfo))
+  /-- a record whose first parameters are the level variables `lvs`: it is
+  translated as a module of those levels whose last member is the record of
+  the rest (`inner`) -/
+  | lvRec (lvs : List String) (inner : MInfo)
 
 /-- the position of the member `x` (an id or a name), and what is known of it -/
 def MInfo.member? (info : MInfo) (x : String) : Option (Nat × Option MInfo) :=
@@ -119,10 +123,19 @@ def MInfo.member? (info : MInfo) (x : String) : Option (Nat × Option MInfo) :=
     let k ← mems.findIdx? fun (a, b, _) => a == x || b == x
     let (_, _, _, sub) ← mems[k]?
     pure (k, sub)
+  | .lvRec .. => none
+
+/-- the position of the field (or derived member) `x` of a record, in the
+record segment itself -/
+def MInfo.fieldPos? (info : MInfo) (x : String) : Option (Nat × Option MInfo) :=
+  match info with
+  | .lvRec _ inner => inner.member? x
+  | _ => info.member? x
 
 /-- the position of the first member that has a type -/
 def MInfo.typed? : MInfo → Option Nat
   | .mk mems => mems.findIdx? (·.2.2.1)
+  | .lvRec .. => none
 
 /-- An instance `module I = m` (or `open m`): an abbreviation for the module
 expression, translated in the scope of depth `depth`: the slot and the
@@ -253,7 +266,7 @@ def trExpD : Nat → Tab → Scope → Exp → Option Tm
         if y != x then none
         let A ← trExp sc (.segT m fs)
         let (_, _, _, info) ← trMExp (trA sc) dt sc m
-        let (k, _) ← info.member? l
+        let (k, _) ← info.fieldPos? l
         pure (.letE A (← trExp sc t) (.proj (.var 0) k))
       -- local definitions, one after the other: a let for each (a reference
       -- to one is by its id, or by its name)
@@ -275,7 +288,7 @@ def trExpD : Nat → Tab → Scope → Exp → Option Tm
       -- record in scope with that name must give them the same positions
       if xs.length != ls.length then none
       let cands := dt.mods.filter fun (id, _) => id == c || id.endsWith ("." ++ c)
-      let poss := cands.filterMap fun (_, info) => ls.mapM fun l => (info.member? l).map (·.1)
+      let poss := cands.filterMap fun (_, info) => ls.mapM fun l => (info.fieldPos? l).map (·.1)
       let ks ← poss.head?
       if poss.length != cands.length || !poss.all (· == ks) then none
       let body ← trExp (xs.foldl Scope.bind (sc.bind "")) b
@@ -305,16 +318,36 @@ def trExpD : Nat → Tab → Scope → Exp → Option Tm
     | .segT m fs => do
       let (i, st, as?, info) ← trMExp (trA sc) dt sc m
       if as?.isSome then none
-      let fixes ← fs.mapM fun (x, a) => do
-        let (k, _) ← info.member? x
-        let .tm v := a | none
-        pure (Fix.mk k (← trExp sc v))
-      pure (.recT (.ref i st) fixes)
+      match info with
+      | .lvRec lvs inner => do
+        -- every level parameter must be fixed: it is the argument of the module
+        let ls ← lvs.mapM fun x => do
+          let .lv l ← fs.lookup x | none
+          trLv sc l
+        let fixes ← (fs.filter fun (x, _) => !lvs.contains x).mapM fun (x, a) => do
+          let (k, _) ← inner.member? x
+          let .tm v := a | none
+          pure (Fix.mk k (← trExp sc v))
+        pure (.recT (.ref i (st ++ [.mk (ls.map .lv) lvs.length])) fixes)
+      | _ => do
+        let fixes ← fs.mapM fun (x, a) => do
+          let (k, _) ← info.member? x
+          let .tm v := a | none
+          pure (Fix.mk k (← trExp sc v))
+        pure (.recT (.ref i st) fixes)
     | .new m => do
-      let (i, st, as?, _) ← trMExp (trA sc) dt sc m
+      let (i, st, as?, info) ← trMExp (trA sc) dt sc m
       let as := as?.getD []
-      let ts ← as.mapM fun | .tm t => some t | .lv _ => none
-      pure (.new (.ref i st) ts)
+      -- the levels of a record with level parameters go to its module
+      let (st', as') ← match info with
+        | .lvRec lvs _ => do
+          let n := lvs.length
+          let lvA := as.take n
+          if lvA.length != n || !lvA.all (fun | .lv _ => true | _ => false) then none
+          pure (st ++ [.mk lvA n], as.drop n)
+        | _ => pure (st, as)
+      let ts ← as'.mapM fun | .tm t => some t | .lv _ => none
+      pure (.new (.ref i st') ts)
     | _ => none
 
 /-- the depth bound of the translation -/
@@ -460,14 +493,25 @@ def trUnits (dt : Tab) (sc : Scope) : List Decl → Option (Segment × Scope × 
   | .mod i x k body _ :: us => do
     let (sb, scb, dtb) ← trUnits dt sc body
     let typed := sb.map fun | .hyp _ | .defn .. | .data .. => true | _ => false
-    let mems := ((scb.take sb.length).reverse.zip typed).map fun ((a, b), ty) =>
-      (a, b, ty, (dtb.mods.find? (·.1 == a)).map (·.2))
+    let mems : List (String × String × Bool × Option MInfo) :=
+      ((scb.take sb.length).reverse.zip typed).map fun ((a, b), ty) =>
+        (a, b, ty, (dtb.mods.find? fun (p : String × MInfo) => p.1 == a).map (·.2))
     let (k', recs) := match k with
       | .module => (Kernel.SegKind.module, dtb.recs)
-      | .record _ => (Kernel.SegKind.record, mems.map (·.2.1) :: dtb.recs)
-    let dt' : Tab := { dt with dt := dtb.dt, recs := recs, mods := (i, .mk mems) :: dt.mods }
+      | .record _ => (Kernel.SegKind.record, mems.map (fun (m : String × String × Bool × Option MInfo) => m.2.1) :: dtb.recs)
+    -- a record whose first parameters are levels (and with no other level
+    -- variables): a module of the levels, whose last member is the record
+    let isLvl : Entry → Bool := fun | .lvl => true | _ => false
+    let nL := (sb.takeWhile isLvl).length
+    let lvRec := k' == Kernel.SegKind.record && nL > 0 && !(sb.drop nL).any isLvl
+    let (entry, info) : Entry × MInfo :=
+      if lvRec then
+        (Entry.seg .module (sb.take nL ++ [Entry.seg .record (sb.drop nL)]),
+          MInfo.lvRec ((mems.take nL).map fun (m : String × String × Bool × Option MInfo) => m.2.1) (.mk (mems.drop nL)))
+      else (Entry.seg k' sb, .mk mems)
+    let dt' : Tab := { dt with dt := dtb.dt, recs := recs, mods := (i, info) :: dt.mods }
     let (s, r) ← trUnits dt' ((i, x) :: sc) us
-    pure (.seg k' sb :: s, r)
+    pure (entry :: s, r)
   | .inst i x m :: us => do
     let (j, st, as?, info) ← trMExp (trArg dt sc) dt sc m
     let ii : InstInfo := { ref := .ref j st, args := as?, depth := sc.length, info := info }
