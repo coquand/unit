@@ -25,6 +25,20 @@ The theorem is about the translation of the program; that the translation
 says what the source says is not proved (`trProgram` is the specification of
 the meaning of a program in the kernel). Neither the checker nor the writer
 of certificates is trusted: the theorem holds whatever they do.
+
+## Where the checker accepts more than the kernel
+
+The pipeline is sound, not complete: some programs the checker accepts are
+rejected by it, on purpose. (The other way round, the kernel has no locks: a
+lock only makes the checker reject more, which does not matter here.)
+
+* Collapsed contexts. When the level constraints in scope have no model
+  (`a < b, b < a`), the checker warns that everything collapses and accepts
+  anything there (`refl zero : Id N zero (suc zero)`). `UnitKernel` has no
+  rule for an inconsistent context, so such declarations are not derivable
+  in it, and the pipeline rejects the programs that contain them. This is a
+  deliberate difference: the checker's collapse is a convenience for
+  contexts that can never be instantiated, not part of the kernel.
 -/
 
 @[expose] public section

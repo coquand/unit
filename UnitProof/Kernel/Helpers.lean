@@ -490,6 +490,9 @@ theorem fixedAt_subst (σ : Sb) (fs : List Fix) (k : Nat) :
 theorem Entry.isDecl_subst (σ : Sb) (e : Entry) : (e.subst σ).isDecl = e.isDecl := by
   cases e <;> rfl
 
+theorem Entry.isOpaque_subst (σ : Sb) (e : Entry) : (e.subst σ).isOpaque = e.isOpaque := by
+  cases e <;> rfl
+
 theorem hypPositionsFrom_subst : ∀ (s : Segment) (σ : Sb) (k : Nat),
     hypPositionsFrom k (Entry.substList σ s) = hypPositionsFrom k s
   | [], _, _ => rfl

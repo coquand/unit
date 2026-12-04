@@ -468,9 +468,10 @@ inductive RefOK : Ctx → Nat → List Step → Prop where
 
 /-- The arguments `as` instantiate the rest `s` of a segment, whose earlier
 entries have the values `acc`: a term of the type of each parameter, a level
-for each level variable, and the constraints hold. A member that is not
-instantiated (a definition, a data type or a segment) has the value
-`self k`. A parameter fixed in `fs` must be its fixed value. -/
+for each level variable, and the constraints hold. A definition has the
+value of its body, with the earlier entries substituted; another member
+that is not instantiated (a data type or a segment) has the value `self k`.
+A parameter fixed in `fs` must be its fixed value. -/
 inductive SegArgs : Ctx → (Nat → Tm) → List Fix → List Sv → Segment → List Arg → Prop where
   /-- the end of the segment -/
   | nil : SegArgs Γ self fs acc [] []
@@ -486,8 +487,11 @@ inductive SegArgs : Ctx → (Nat → Tm) → List Fix → List Sv → Segment �
   | cstr : Holds Γ (Cstr.subst (Sb.prepend acc 0) c) →
       SegArgs Γ self fs (acc ++ [.t (.U .zero)]) s as →
       SegArgs Γ self fs acc (.cstr c :: s) as
-  /-- a member that is not instantiated -/
-  | decl : e.isDecl = true → SegArgs Γ self fs (acc ++ [.t (self acc.length)]) s as →
+  /-- a definition, which has the value of its body -/
+  | defn : SegArgs Γ self fs (acc ++ [.t (Tm.subst (Sb.prepend acc 0) t)]) s as →
+      SegArgs Γ self fs acc (.defn A t :: s) as
+  /-- a data type or a segment, which is not instantiated -/
+  | decl : e.isOpaque = true → SegArgs Γ self fs (acc ++ [.t (self acc.length)]) s as →
       SegArgs Γ self fs acc (e :: s) as
 
 /-- The arguments `as` and `as'` of two instances of a segment are equal. -/
@@ -504,8 +508,11 @@ inductive SegArgsEq : Ctx → (Nat → Tm) → List Sv → Segment → List Arg 
   /-- a constraint -/
   | cstr : SegArgsEq Γ self (acc ++ [.t (.U .zero)]) s as as' →
       SegArgsEq Γ self acc (.cstr c :: s) as as'
-  /-- a member that is not instantiated -/
-  | decl : e.isDecl = true → SegArgsEq Γ self (acc ++ [.t (self acc.length)]) s as as' →
+  /-- a definition, which has the value of its body -/
+  | defn : SegArgsEq Γ self (acc ++ [.t (Tm.subst (Sb.prepend acc 0) t)]) s as as' →
+      SegArgsEq Γ self acc (.defn A t :: s) as as'
+  /-- a data type or a segment, which is not instantiated -/
+  | decl : e.isOpaque = true → SegArgsEq Γ self (acc ++ [.t (self acc.length)]) s as as' →
       SegArgsEq Γ self acc (e :: s) as as'
 
 /-- The record type with the segment `s` and the fixed fields `fs` (in the

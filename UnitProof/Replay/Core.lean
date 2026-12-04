@@ -310,7 +310,8 @@ inductive Cert where
   | saLvl (crest : Cert)
   /-- a constraint, which holds -/
   | saCstr (h : HoldsCert) (crest : Cert)
-  /-- a member that is not instantiated -/
+  /-- a member that is not instantiated: a definition, at its body, or a data
+  type or a segment -/
   | saDecl (crest : Cert)
   /-- equal arguments for a parameter -/
   | sqHyp (c crest : Cert)
@@ -318,7 +319,8 @@ inductive Cert where
   | sqLvl (h : HoldsCert) (crest : Cert)
   /-- a constraint -/
   | sqCstr (crest : Cert)
-  /-- a member that is not instantiated -/
+  /-- a member that is not instantiated: a definition, at its body, or a data
+  type or a segment -/
   | sqDecl (crest : Cert)
   -- records
   /-- a fixed field of a record type -/
@@ -992,8 +994,11 @@ def Cert.replaySegArgs (Γ : Ctx) (hv : ValidContext Γ) (self : Nat → Tm) (fs
     let ⟨hh⟩ ← hc.replay Γ (Cstr.subst (Sb.prepend acc 0) c)
     let ⟨hr⟩ ← crest.replaySegArgs Γ hv self fs (acc ++ [.t (.U .zero)]) s as
     pure ⟨.cstr hh hr⟩
+  | .saDecl crest, acc, .defn _ t :: s, as => do
+    let ⟨hr⟩ ← crest.replaySegArgs Γ hv self fs (acc ++ [.t (Tm.subst (Sb.prepend acc 0) t)]) s as
+    pure ⟨.defn hr⟩
   | .saDecl crest, acc, e :: s, as => do
-    let ⟨hd⟩ ← dec (e.isDecl = true)
+    let ⟨hd⟩ ← dec (e.isOpaque = true)
     let ⟨hr⟩ ← crest.replaySegArgs Γ hv self fs (acc ++ [.t (self acc.length)]) s as
     pure ⟨.decl hd hr⟩
   | _, _, _, _ => none
@@ -1016,8 +1021,11 @@ def Cert.replaySegArgsEq (Γ : Ctx) (hv : ValidContext Γ) (self : Nat → Tm) :
   | .sqCstr crest, acc, .cstr _ :: s, as, as' => do
     let ⟨hr⟩ ← crest.replaySegArgsEq Γ hv self (acc ++ [.t (.U .zero)]) s as as'
     pure ⟨.cstr hr⟩
+  | .sqDecl crest, acc, .defn _ t :: s, as, as' => do
+    let ⟨hr⟩ ← crest.replaySegArgsEq Γ hv self (acc ++ [.t (Tm.subst (Sb.prepend acc 0) t)]) s as as'
+    pure ⟨.defn hr⟩
   | .sqDecl crest, acc, e :: s, as, as' => do
-    let ⟨hd⟩ ← dec (e.isDecl = true)
+    let ⟨hd⟩ ← dec (e.isOpaque = true)
     let ⟨hr⟩ ← crest.replaySegArgsEq Γ hv self (acc ++ [.t (self acc.length)]) s as as'
     pure ⟨.decl hd hr⟩
   | _, _, _, _, _ => none

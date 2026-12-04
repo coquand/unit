@@ -78,6 +78,12 @@ def Entry.isDecl : Entry → Bool
   | .defn .. | .data .. | .seg .. => true
   | _ => false
 
+/-- Whether an entry is a member that an instance does not bind and that has
+no value of its own: a data type or a segment. (A definition has its body.) -/
+def Entry.isOpaque : Entry → Bool
+  | .data .. | .seg .. => true
+  | _ => false
+
 /-- The values of the slots of a segment `s` under an instance with the
 arguments `as`: a parameter takes the next term argument, a level variable
 the next level argument, a constraint a dummy value (it is never referred

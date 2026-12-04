@@ -274,17 +274,6 @@ def firstDiff : List Step → List Step → Nat → Option Nat
   | s1 :: r1, s2 :: r2, n => if Tm.eqb (.ref 0 [s1]) (.ref 0 [s2]) then firstDiff r1 r2 (n + 1) else some n
   | _, _, _ => none
 
-/-- the slot `d` does not occur in `t` -/
-def notIn (d : Nat) (t : Tm) : Bool := Tm.eqb ((unskip d t).rename (skipAt d)) t
-
-/-- no field of the record `s` has a type that mentions a derived member -/
-def recordFieldsPlain (s : Segment) : Bool :=
-  (s.zipIdx).all fun (e, j) => match e with
-    | .hyp A => (List.range j).all fun p => match s[p]? with
-      | some (.defn ..) => notIn (j - 1 - p) A
-      | _ => true
-    | _ => true
-
 /-- a list of certificates -/
 def certList : List Cert → Cert
   | [] => .nil
@@ -928,8 +917,10 @@ partial def segArgsEq (Γ : Ctx) (self : Nat → Tm) :
   | acc, .hyp A :: s, a :: as, a' :: as' => do
     let d ← defEq Γ a a' (A.subst (Sb.prepend acc 0))
     pure (.sqHyp d (← segArgsEq Γ self (acc ++ [.t a]) s as as'))
+  | acc, .defn _ t :: s, as, as' => do
+    pure (.sqDecl (← segArgsEq Γ self (acc ++ [.t (t.subst (Sb.prepend acc 0))]) s as as'))
   | acc, e :: s, as, as' =>
-    if e.isDecl then do
+    if e.isOpaque then do
       pure (.sqDecl (← segArgsEq Γ self (acc ++ [.t (self acc.length)]) s as as'))
     else none
   | _, _, _, _ => none
@@ -946,8 +937,10 @@ partial def modArgsEq (Γ : Ctx) (self : Nat → Tm) :
     pure (.sqLvl (← lvEq? Γ l l') (← modArgsEq Γ self (acc ++ [.l l]) s as as'))
   | acc, .cstr _ :: s, as, as' => do
     pure (.sqCstr (← modArgsEq Γ self (acc ++ [.t (.U .zero)]) s as as'))
+  | acc, .defn _ t :: s, as, as' => do
+    pure (.sqDecl (← modArgsEq Γ self (acc ++ [.t (t.subst (Sb.prepend acc 0))]) s as as'))
   | acc, e :: s, as, as' =>
-    if e.isDecl then do
+    if e.isOpaque then do
       pure (.sqDecl (← modArgsEq Γ self (acc ++ [.t (self acc.length)]) s as as'))
     else none
   | _, _, _, _ => none
@@ -1055,20 +1048,16 @@ partial def segArgsCert (Γ : Ctx) (self : Nat → Tm) (fs : List Fix) :
   | acc, .cstr c :: s, as => do
     let h ← holds? Γ (c.subst (Sb.prepend acc 0))
     pure (.saCstr h (← segArgsCert Γ self fs (acc ++ [.t (.U .zero)]) s as))
+  | acc, .defn _ t :: s, as => do
+    pure (.saDecl (← segArgsCert Γ self fs (acc ++ [.t (t.subst (Sb.prepend acc 0))]) s as))
   | acc, e :: s, as =>
-    if e.isDecl then do
+    if e.isOpaque then do
       pure (.saDecl (← segArgsCert Γ self fs (acc ++ [.t (self acc.length)]) s as))
     else none
   | _, _, _ => none
 
 /-- the type of `a`, a record type `recT (ref i st) fs`, with a certificate -/
 partial def inferRec (Γ : Ctx) (a : Tm) : Option (Nat × List Step × List Fix × Cert) := do
-  -- the members of a literal element are typed while it is certified: if a
-  -- field depends on a derived member, typing the element here would recurse
-  -- forever, so it is not typed
-  if let .new (.ref i st) _ := a then
-    let .seg .record s ← resolve Γ i st | none
-    if !recordFieldsPlain s then none
   let (Ta, ca) ← infer Γ a
   let (Ta', e?) ← whnfTy Γ Ta
   let .recT (.ref i st) fs := Ta' | none

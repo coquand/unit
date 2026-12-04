@@ -607,11 +607,17 @@ theorem SegArgs.wk (E : Entry) {Γ : Ctx} {self : Nat → Tm} {fs : List Fix} {a
     have hh := Holds.wk E hk hc
     rw [Cstr.subst_prepend_comm0] at hh
     exact .cstr (by simpa using hh) (by simpa [Sb.liftN_succ, Tm.subst, Lvl.subst] using ih)
+  | .defn (acc := acc) (t := t) h => fun k hk hE => by
+    have ih := SegArgs.wk E h k hk hE
+    simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
+      List.map_cons, List.map_nil, Sv.subst] at ih
+    rw [Tm.subst_prepend_comm0 acc (wk k) t] at ih
+    exact .defn (by simpa [Sb.liftN_succ] using ih)
   | .decl hd h => fun k hk hE => by
     have ih := SegArgs.wk E h k hk hE
     simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
       List.map_cons, List.map_nil, Sv.subst] at ih
-    exact .decl (by rw [Entry.isDecl_subst]; exact hd) (by simpa [Sb.liftN_succ] using ih)
+    exact .decl (by rw [Entry.isOpaque_subst]; exact hd) (by simpa [Sb.liftN_succ] using ih)
 
 theorem SegArgsEq.wk (E : Entry) {Γ : Ctx} {self : Nat → Tm} {acc : List Sv}
     {s : Segment} {as as' : List Arg} : SegArgsEq Γ self acc s as as' →
@@ -638,11 +644,17 @@ theorem SegArgsEq.wk (E : Entry) {Γ : Ctx} {self : Nat → Tm} {acc : List Sv}
     simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
       List.map_cons, List.map_nil, Sv.subst] at ih
     exact .cstr (by simpa [Sb.liftN_succ, Tm.subst, Lvl.subst] using ih)
+  | .defn (acc := acc) (t := t) h => fun k hk hE => by
+    have ih := SegArgsEq.wk E h k hk hE
+    simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
+      List.map_cons, List.map_nil, Sv.subst] at ih
+    rw [Tm.subst_prepend_comm0 acc (wk k) t] at ih
+    exact .defn (by simpa [Sb.liftN_succ] using ih)
   | .decl hd h => fun k hk hE => by
     have ih := SegArgsEq.wk E h k hk hE
     simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
       List.map_cons, List.map_nil, Sv.subst] at ih
-    exact .decl (by rw [Entry.isDecl_subst]; exact hd) (by simpa [Sb.liftN_succ] using ih)
+    exact .decl (by rw [Entry.isOpaque_subst]; exact hd) (by simpa [Sb.liftN_succ] using ih)
 
 theorem RecForm.wk (E : Entry) {Δ : Ctx} {f : Nat} {acc : List Sv} {s : Segment}
     {fs : List Fix} {l : Lvl} : RecForm Δ f acc s fs l →

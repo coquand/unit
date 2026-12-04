@@ -547,11 +547,17 @@ theorem SegArgs.subst {Γ : Ctx} {self : Nat → Tm} {fs : List Fix} {acc : List
     have hh := Holds.subst hs hc
     rw [Cstr.subst_prepend_comm0] at hh
     exact .cstr (by simpa using hh) (by simpa [Sb.liftN_succ, Tm.subst, Lvl.subst] using ih)
+  | .defn (acc := acc) (t := t) h => fun _ σ hs => by
+    have ih := SegArgs.subst h _ _ hs
+    simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
+      List.map_cons, List.map_nil, Sv.subst] at ih
+    rw [Tm.subst_prepend_comm0 acc σ t] at ih
+    exact .defn (by simpa [Sb.liftN_succ] using ih)
   | .decl hd h => fun _ _ hs => by
     have ih := SegArgs.subst h _ _ hs
     simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
       List.map_cons, List.map_nil, Sv.subst] at ih
-    exact .decl (by rw [Entry.isDecl_subst]; exact hd) (by simpa [Sb.liftN_succ] using ih)
+    exact .decl (by rw [Entry.isOpaque_subst]; exact hd) (by simpa [Sb.liftN_succ] using ih)
 
 theorem SegArgsEq.subst {Γ : Ctx} {self : Nat → Tm} {acc : List Sv}
     {s : Segment} {as as' : List Arg} : SegArgsEq Γ self acc s as as' →
@@ -578,11 +584,17 @@ theorem SegArgsEq.subst {Γ : Ctx} {self : Nat → Tm} {acc : List Sv}
     simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
       List.map_cons, List.map_nil, Sv.subst] at ih
     exact .cstr (by simpa [Sb.liftN_succ, Tm.subst, Lvl.subst] using ih)
+  | .defn (acc := acc) (t := t) h => fun _ σ hs => by
+    have ih := SegArgsEq.subst h _ _ hs
+    simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
+      List.map_cons, List.map_nil, Sv.subst] at ih
+    rw [Tm.subst_prepend_comm0 acc σ t] at ih
+    exact .defn (by simpa [Sb.liftN_succ] using ih)
   | .decl hd h => fun _ _ hs => by
     have ih := SegArgsEq.subst h _ _ hs
     simp only [List.map_append, List.length_append, List.length_cons, List.length_nil,
       List.map_cons, List.map_nil, Sv.subst] at ih
-    exact .decl (by rw [Entry.isDecl_subst]; exact hd) (by simpa [Sb.liftN_succ] using ih)
+    exact .decl (by rw [Entry.isOpaque_subst]; exact hd) (by simpa [Sb.liftN_succ] using ih)
 
 theorem RecForm.subst {Θ : Ctx} {f : Nat} {acc : List Sv} {s : Segment}
     {fs : List Fix} {l : Lvl} : RecForm Θ f acc s fs l →
