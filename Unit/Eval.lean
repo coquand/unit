@@ -11,8 +11,9 @@ instances (port of section 3 of Seg.hs).
 ## Main definitions
 
 * `evalLv`, `evalCs`: levels and constraints in an environment.
-* `dynOf`, `lookupVal`, `lookupDyn`, `lookupMember`, `lookupMod`: looking up
-  names in environments.
+* `dynOf`, `lookupDyn`, and the structural `findVal`, `findMember`,
+  `findMod`: looking up names in environments; `lookupVal`, `lookupMember`,
+  `lookupMod` then unfold what they find.
 * `mkGroup`, `mkRef`: frames for mutual groups and accesses to definitions.
 * `modEntry`, `evalMod`, `instUnits`, `instOf`: segments and their instances.
 * `eval`, with the computing eliminators `vapp` (including splits), `vfst`,
@@ -203,46 +204,144 @@ def vidj (a x c d y p : Val) : Val :=
   | .refl _ => d
   | _ => .idJ a x c d y p
 
+/-- what a name denotes in an environment, before anything is unfolded: a
+value, or a definition of a group with the environment of its frame -/
+inductive Found where
+  /-- a value (possibly an error) -/
+  | val (v : Val)
+  /-- a definition, with the environment of its group's frame -/
+  | defn (u : Decl) (r : Env)
+
+/-- find a variable: a bound value, a definition of a group, or (if unbound)
+a rigid constant; structural on the environment -/
+def findVal (r0 : Env) (x : String) : Found :=
+  match r0 with
+  | .nil => .val (.const x [])
+  | .var r y v => if x == y then .val v else findVal r x
+  | .decl r y v => if x == y then .val v else findVal r x
+  | .lvl r y _ => if x == y then .val (.err ("level used as a term: " ++ x)) else findVal r x
+  | .defs r g _ _ =>
+    match g.find? x with
+    | some u@(.defn ..) => .defn u r0
+    | _ => findVal r x
+
+/-- find a member of an instance by its name in the segment; structural on
+the environment -/
+def findMember (r0 : Env) (x : String) : Found :=
+  match r0 with
+  | .nil => .val (.err ("no member: " ++ x))
+  | .var r y v => if x == y then .val v else findMember r x
+  | .decl r y v => if x == y then .val v else findMember r x
+  | .lvl r y _ => if x == y then .val (.err ("level used as a term: " ++ x)) else findMember r x
+  | .defs r g _ _ =>
+    match g.find? x with
+    | some u@(.defn _ y ..) => if y == x then .defn u r0 else findMember r x
+    | some (.mod _ y ..) =>
+      if y == x then .val (.err ("module used as a term: " ++ x)) else findMember r x
+    | some (.inst _ y _) =>
+      if y == x then .val (.err ("module used as a term: " ++ x)) else findMember r x
+    | _ => findMember r x
+
+/-- find the unit of the segment named x, with the environment of its group's
+frame; structural on the environment -/
+def findMod (r0 : Env) (x : String) : Except String (Env × Decl) :=
+  match r0 with
+  | .nil => .error ("unbound module: " ++ x)
+  | .var r _ _ => findMod r x
+  | .decl r _ _ => findMod r x
+  | .lvl r _ _ => findMod r x
+  | .defs r g _ _ =>
+    match g.find? x with
+    | some u@(.mod ..) => .ok (r0, u)
+    | some u@(.inst ..) => .ok (r0, u)
+    | some _ => .error ("not a module: " ++ x)
+    | none => findMod r x
+
+/-- the step of `selfEnvFixed` for one item: the environment so far and
+whether %self is bound yet; `vp` gives the projections of the element t and
+`grp` the frames of groups -/
+def selfStep (md : Mod) (heads fixed : List (String × Val)) (t : Val) (vp : String → Val)
+    (grp : Env → Grp → Env) (st : Env × Bool) (it : Item) : Env × Bool :=
+  let (r, self) := st
+  let hs := md.recordHeads
+  let headVal := fun p => (heads.lookup p).getD (.const p [])
+  -- bind %self (once) before the first item that is not a head parameter
+  let withSelf := if self then r else .var r "%self" t
+  match it with
+  | .one (.par _ p _) =>
+    if hs.contains p then (.var r p (headVal p), self)
+    else (.decl withSelf p ((fixed.lookup p).getD (vp p)), true)
+  | .one (.lvl p) =>
+    match headVal p with
+    | .lvl l => (.lvl r p l, self)
+    | _ => (withSelf, true)
+  | .one (.cstr _) => (r, self)
+  | .grp g => (grp withSelf g, true)
+  | .one _ => (withSelf, true)
+
+/-!
+## Termination of evaluation
+
+Evaluation is not total on arbitrary expressions (`(\x -> x x) (\x -> x x)`),
+so fuel cannot be avoided entirely.  But it is spent only where evaluation
+leaves the expression it was given:
+
+* entering the body of a closure (`capp`, `lcapp`),
+* unfolding a definition (`unfoldRef`),
+* the body of a branch of a split (`vapp`) and a recursive result (`recVal`),
+* computing a module entry from its unit (`modEntryRaw`),
+* computing a derived member of a record (`memberAt`).
+
+Everything else terminates by a lexicographic measure
+`(fuel, size, rank)`: `eval`, `evalMod` and `evalArg` recurse on subterms
+(size `sizeOf e + 1`), and the functions on values (size 0) call one another
+only downwards in rank, or with less fuel.  Lookups in environments are the
+structural `findVal`, `findMember` and `findMod`, outside the group.
+-/
+
+/-- the decreasing proofs of the evaluator: less fuel, or the same fuel and a
+smaller term or rank -/
+macro "eval_decreasing" : tactic =>
+  `(tactic| (simp_wf
+             simp only [Prod.lex_def, true_and, and_true]
+             first
+             | decide
+             | omega
+             | (have h := List.sizeOf_lt_of_mem ‹_ ∈ _›
+                try simp only [Prod.mk.sizeOf_spec] at h
+                omega)))
+
 mutual
 
 /-- the value of a variable; a definition gives an access to it, and an
 unbound name is a rigid constant -/
 def lookupVal (fuel : Nat) (r0 : Env) (x : String) : Val :=
-  match fuel with
-  | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    match r0 with
-    | .nil => .const x []
-    | .var r y v => if x == y then v else lookupVal fuel r x
-    | .decl r y v => if x == y then v else lookupVal fuel r x
-    | .lvl r y _ => if x == y then .err ("level used as a term: " ++ x) else lookupVal fuel r x
-    | .defs r g _ _ =>
-      match g.find? x with
-      | some u@(.defn ..) => mkRef fuel u r0
-      | _ => lookupVal fuel r x
+  match findVal r0 x with
+  | .val v => v
+  | .defn u r => mkRef fuel u r
+termination_by (fuel, 0, 4)
+decreasing_by all_goals eval_decreasing
 
 /-- a frame for a group; its module entries are computed on demand in the
 same frame without them (a module never refers to itself) -/
 def mkGroup (fuel : Nat) (r : Env) (g : Grp) : Env :=
-  match fuel with
-  | 0 => r
-  | fuel + 1 =>
-    let dyn := dynOf r
-    let hasMods := g.units.any fun u => match u with
-      | .mod .. | .inst .. => true
-      | _ => false
-    if !hasMods then .defs r g dyn #[] else
-    let frame0 := Env.defs r g dyn #[]
-    .defs r g dyn (g.units.map fun u => Thunk.mk fun _ => modEntryRaw fuel frame0 u)
+  let dyn := dynOf r
+  let hasMods := g.units.any fun u => match u with
+    | .mod .. | .inst .. => true
+    | _ => false
+  if !hasMods then .defs r g dyn #[] else
+  let frame0 := Env.defs r g dyn #[]
+  .defs r g dyn (g.units.map fun u => Thunk.mk fun _ => modEntryRaw fuel frame0 u)
+termination_by (fuel, 0, 2)
+decreasing_by all_goals eval_decreasing
 
 /-- an access to a definition; a record's constructor is its body -/
 def mkRef (fuel : Nat) (u : Decl) (r : Env) : Val :=
-  match fuel with
-  | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    if isNewDef u then unfoldRef fuel u r else .ref u r
+  if isNewDef u then unfoldRef fuel u r else .ref u r
+termination_by (fuel, 0, 3)
+decreasing_by all_goals eval_decreasing
 
-/-- the body of a definition, evaluated in its environment -/
+/-- the body of a definition, evaluated in its environment (spends fuel) -/
 def unfoldRef (fuel : Nat) (u : Decl) (r : Env) : Val :=
   match fuel with
   | 0 => .err "out of fuel"
@@ -250,23 +349,24 @@ def unfoldRef (fuel : Nat) (u : Decl) (r : Env) : Val :=
     match u with
     | .defn _ _ _ b => eval fuel r b
     | _ => .err "unfoldRef: not a definition"
+termination_by (fuel, 0, 2)
+decreasing_by all_goals eval_decreasing
 
 /-- the module entry of a unit of a group -/
 def modEntry (fuel : Nat) (rho : Env) (u : Decl) : Except String Mod :=
-  match fuel with
-  | 0 => .error "out of fuel"
-  | fuel + 1 =>
-    match rho with
-    | .defs _ g _ mods =>
-      match g.idx.get? u.id with
-      | some k => match mods[k]? with
-        | some t => t.get
-        | none => modEntryRaw fuel rho u
+  match rho with
+  | .defs _ g _ mods =>
+    match g.idx.get? u.id with
+    | some k => match mods[k]? with
+      | some t => t.get
       | none => modEntryRaw fuel rho u
-    | _ => modEntryRaw fuel rho u
+    | none => modEntryRaw fuel rho u
+  | _ => modEntryRaw fuel rho u
+termination_by (fuel, 0, 2)
+decreasing_by all_goals eval_decreasing
 
 /-- compute the module entry of a module or instance unit; a module without
-parameters gets its instance environment -/
+parameters gets its instance environment (spends fuel) -/
 def modEntryRaw (fuel : Nat) (rho : Env) (u : Decl) : Except String Mod :=
   match fuel with
   | 0 => .error "out of fuel"
@@ -277,197 +377,187 @@ def modEntryRaw (fuel : Nat) (rho : Env) (u : Decl) : Except String Mod :=
         (if hasParams mus then none else some (instUnits fuel rho items.toList [])) k)
     | .inst _ _ m => evalMod fuel rho m
     | _ => .error "not a module"
+termination_by (fuel, 0, 1)
+decreasing_by all_goals eval_decreasing
 
 /-- a member of an instance, by its name in the segment -/
 def lookupMember (fuel : Nat) (r0 : Env) (x : String) : Val :=
-  match fuel with
-  | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    match r0 with
-    | .nil => .err ("no member: " ++ x)
-    | .var r y v => if x == y then v else lookupMember fuel r x
-    | .decl r y v => if x == y then v else lookupMember fuel r x
-    | .lvl r y _ => if x == y then .err ("level used as a term: " ++ x) else lookupMember fuel r x
-    | .defs r g _ _ =>
-      match g.find? x with
-      | some u@(.defn _ y ..) => if y == x then mkRef fuel u r0 else lookupMember fuel r x
-      | some (.mod _ y ..) => if y == x then .err ("module used as a term: " ++ x) else lookupMember fuel r x
-      | some (.inst _ y _) => if y == x then .err ("module used as a term: " ++ x) else lookupMember fuel r x
-      | _ => lookupMember fuel r x
+  match findMember r0 x with
+  | .val v => v
+  | .defn u r => mkRef fuel u r
+termination_by (fuel, 0, 4)
+decreasing_by all_goals eval_decreasing
 
 /-- the segment named x in an environment -/
 def lookupMod (fuel : Nat) (r0 : Env) (x : String) : Except String Mod :=
-  match fuel with
-  | 0 => .error "out of fuel"
-  | fuel + 1 =>
-    match r0 with
-    | .nil => .error ("unbound module: " ++ x)
-    | .var r _ _ => lookupMod fuel r x
-    | .decl r _ _ => lookupMod fuel r x
-    | .lvl r _ _ => lookupMod fuel r x
-    | .defs r g _ _ =>
-      match g.find? x with
-      | some u@(.mod ..) => modEntry fuel r0 u
-      | some u@(.inst ..) => modEntry fuel r0 u
-      | some _ => .error ("not a module: " ++ x)
-      | none => lookupMod fuel r x
+  match findMod r0 x with
+  | .ok (r, u) => modEntry fuel r u
+  | .error msg => .error msg
+termination_by (fuel, 0, 3)
+decreasing_by all_goals eval_decreasing
 
 /-- instantiate a module body: parameters bound to the arguments in order,
 groups of definitions in between -/
 def instUnits (fuel : Nat) (r : Env) (items : List Item) (vs : List Val) : Env :=
-  match fuel with
-  | 0 => r
-  | fuel + 1 =>
-    match items with
-    | [] => r
-    | .grp g :: rest => instUnits fuel (mkGroup fuel r g) rest vs
-    | .one u :: rest =>
+  (items.foldl (fun (st : Env × List Val) it =>
+    let (r, vs) := st
+    match it with
+    | .grp g => (mkGroup fuel r g, vs)
+    | .one u =>
       match u, vs with
-      | .par _ x _, v :: vs' => instUnits fuel (.var r x v) rest vs'
-      | .lvl x, .lvl l :: vs' => instUnits fuel (.lvl r x l) rest vs'
-      | .par _ x _, [] => instUnits fuel (.var r x (.err ("missing argument for " ++ x))) rest []
-      | .lvl x, _ => instUnits fuel (.lvl r x (Lvl.var x)) rest vs
-      | _, _ => instUnits fuel r rest vs
+      | .par _ x _, v :: vs' => (.var r x v, vs')
+      | .lvl x, .lvl l :: vs' => (.lvl r x l, vs')
+      | .par _ x _, [] => (.var r x (.err ("missing argument for " ++ x)), [])
+      | .lvl x, _ => (.lvl r x (Lvl.var x), vs)
+      | _, _ => (r, vs)) (r, vs)).1
+termination_by (fuel, 0, 3)
+decreasing_by all_goals eval_decreasing
 
 /-- evaluate a module expression: a name, a submodule or an application to
 arguments -/
 def evalMod (fuel : Nat) (r : Env) (m : MExp) : Except String Mod :=
-  match fuel with
-  | 0 => .error "out of fuel"
-  | fuel + 1 =>
-    match m with
-    | .var x => lookupMod fuel r x
-    | .sub n x => do
-      let md ← evalMod fuel r n
-      let ri ← instOf md
-      lookupMod fuel ri x
-    | .app n as => do
-      let md ← evalMod fuel r n
-      pure (md.withInst (some (instUnits fuel md.env md.items.toList (as.map (evalArg fuel r)))))
+  match m with
+  | .var x => lookupMod fuel r x
+  | .sub n x => do
+    let md ← evalMod fuel r n
+    let ri ← instOf md
+    lookupMod fuel ri x
+  | .app n as => do
+    let md ← evalMod fuel r n
+    pure (md.withInst (some (instUnits fuel md.env md.items.toList
+      (as.attach.map fun ⟨a, _⟩ => evalArg fuel r a))))
+termination_by (fuel, SizeOf.sizeOf m + 1, 0)
+decreasing_by all_goals eval_decreasing
 
 /-- evaluate an argument: a term, or a level -/
 def evalArg (fuel : Nat) (r : Env) (a : Arg) : Val :=
-  match fuel with
-  | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    match a with
-    | .tm e => eval fuel r e
-    | .lv l => .lvl (evalLv r l)
+  match a with
+  | .tm e => eval fuel r e
+  | .lv l => .lvl (evalLv r l)
+termination_by (fuel, SizeOf.sizeOf a + 1, 0)
+decreasing_by all_goals eval_decreasing
 
 /-- evaluate an expression in an environment -/
 def eval (fuel : Nat) (r : Env) (e : Exp) : Val :=
-  match fuel with
-  | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    match e with
-    | .U l => .U (evalLv r l)
-    | .var x => lookupVal fuel r x
-    | .app a b => vapp fuel (eval fuel r a) (eval fuel r b)
-    | .lam x b => .lam x b r
-    | .pi x a b => .pi (eval fuel r a) x b r
-    | .letE g b => eval fuel (mkGroup fuel r g) b
-    | .sum t ix cs => .sum t (dynVals r) ix cs r
-    | .con c as => .con c (as.map (eval fuel r))
-    | .split t k bs on => .split t (dynVals r) k [] bs r on
-    | .sig x a b => .sig (eval fuel r a) x b r
-    | .pair a b => .pair (eval fuel r a) (eval fuel r b)
-    | .fst a => vfst (eval fuel r a)
-    | .snd a => vsnd (eval fuel r a)
-    | .proj a l => vproj fuel (eval fuel r a) l
-    | .idT a x y => .idT (eval fuel r a) (eval fuel r x) (eval fuel r y)
-    | .refl a => .refl (eval fuel r a)
-    | .idJ a x c d y p => vidj (eval fuel r a) (eval fuel r x) (eval fuel r c) (eval fuel r d) (eval fuel r y) (eval fuel r p)
-    | .lpi x a => .lpi x a r
-    | .llam x a => .llam x a r
-    | .lapp a l => vlapp fuel (eval fuel r a) (evalLv r l)
-    | .cpi cs a => .cpi (cs.map (evalCs r)) (eval fuel r a)
-    | .acc m x =>
-      match evalMod fuel r m >>= instOf with
-      | .ok ri => lookupMember fuel ri x
+  match e with
+  | .U l => .U (evalLv r l)
+  | .var x => lookupVal fuel r x
+  | .app a b => vapp fuel (eval fuel r a) (eval fuel r b)
+  | .lam x b => .lam x b r
+  | .pi x a b => .pi (eval fuel r a) x b r
+  | .letE g b => eval fuel (mkGroup fuel r g) b
+  | .sum t ix cs => .sum t (dynVals r) ix cs r
+  | .con c as => .con c (as.map fun a => eval fuel r a)
+  | .split t k bs on => .split t (dynVals r) k [] bs r on
+  | .sig x a b => .sig (eval fuel r a) x b r
+  | .pair a b => .pair (eval fuel r a) (eval fuel r b)
+  | .fst a => vfst (eval fuel r a)
+  | .snd a => vsnd (eval fuel r a)
+  | .proj a l => vproj fuel (eval fuel r a) l
+  | .idT a x y => .idT (eval fuel r a) (eval fuel r x) (eval fuel r y)
+  | .refl a => .refl (eval fuel r a)
+  | .idJ a x c d y p =>
+    vidj (eval fuel r a) (eval fuel r x) (eval fuel r c) (eval fuel r d) (eval fuel r y)
+      (eval fuel r p)
+  | .lpi x a => .lpi x a r
+  | .llam x a => .llam x a r
+  | .lapp a l => vlapp fuel (eval fuel r a) (evalLv r l)
+  | .cpi cs a => .cpi (cs.map (evalCs r)) (eval fuel r a)
+  | .acc m x =>
+    match evalMod fuel r m >>= instOf with
+    | .ok ri => lookupMember fuel ri x
+    | .error msg => .err msg
+  | .segT m fs =>
+    match evalMod fuel r m with
+    | .ok md => .segT md (fs.attach.map fun ⟨(x, a), _⟩ => (x, evalArg fuel r a))
+    | .error msg => .err msg
+  | .new m =>
+    match evalMod fuel r m with
+    | .ok md => match instOf md with
+      | .ok ri => .inst md ri
       | .error msg => .err msg
-    | .segT m fs =>
-      match evalMod fuel r m with
-      | .ok md => .segT md (fs.map fun (x, a) => (x, evalArg fuel r a))
-      | .error msg => .err msg
-    | .new m =>
-      match evalMod fuel r m with
-      | .ok md => match instOf md with
-        | .ok ri => .inst md ri
-        | .error msg => .err msg
-      | .error msg => .err msg
-    | .projU a l => vproj fuel (eval fuel r a) l
-    | .mem m as l a =>
-      match evalMod fuel r m with
-      | .ok md => memberAt fuel md ((paramNames md.headUnits).zip (as.map (evalArg fuel r))) (eval fuel r a) l
-      | .error msg => .err msg
-    | .hole => .const "_unfilled" []
-    | .unfilled => .err "a hidden argument was not filled (its definition failed)"
+    | .error msg => .err msg
+  | .projU a l => vproj fuel (eval fuel r a) l
+  | .mem m as l a =>
+    match evalMod fuel r m with
+    | .ok md =>
+      memberAt fuel md ((paramNames md.headUnits).zip (as.attach.map fun ⟨b, _⟩ => evalArg fuel r b))
+        (eval fuel r a) l
+    | .error msg => .err msg
+  | .hole => .const "_unfilled" []
+  | .unfilled => .err "a hidden argument was not filled (its definition failed)"
+termination_by (fuel, SizeOf.sizeOf e + 1, 0)
+decreasing_by all_goals eval_decreasing
 
-/-- apply a closure to a value -/
+/-- apply a closure to a value (spends fuel) -/
 def capp (fuel : Nat) (x : String) (b : Exp) (r : Env) (v : Val) : Val :=
   match fuel with
   | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    eval fuel (.var r x v) b
+  | fuel + 1 => eval fuel (.var r x v) b
+termination_by (fuel, 0, 1)
+decreasing_by all_goals eval_decreasing
 
-/-- apply a level closure to a level -/
+/-- apply a level closure to a level (spends fuel) -/
 def lcapp (fuel : Nat) (x : String) (b : Exp) (r : Env) (l : Lvl) : Val :=
   match fuel with
   | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    eval fuel (.lvl r x l) b
+  | fuel + 1 => eval fuel (.lvl r x l) b
+termination_by (fuel, 0, 1)
+decreasing_by all_goals eval_decreasing
 
-/-- application; a split on an indexed family first absorbs its indices -/
+/-- application; a split on an indexed family first absorbs its indices (the
+body of a branch spends fuel) -/
 def vapp (fuel : Nat) (f v : Val) : Val :=
-  match fuel with
-  | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    match f with
-    | .lam x b r => capp fuel x b r v
-    | .split t d k is bs r on =>
-      if (is.length : Int) < k then .split t d k (is ++ [v]) bs r on
-      else if overBudget f then .app f v
-      else
-        match v with
-        | .con c vs =>
-          match findBranch c bs with
-          | some (xs, rs, b) =>
-            match bindAll r xs vs with
-            | some r1 => eval fuel (recBind fuel t c f (recIdxBind t is r1) xs vs rs) b
+  match f with
+  | .lam x b r => capp fuel x b r v
+  | .split t d k is bs r on =>
+    if (is.length : Int) < k then .split t d k (is ++ [v]) bs r on
+    else if overBudget f then .app f v
+    else
+      match _h : fuel with
+      | 0 => .err "out of fuel"
+      | fuel' + 1 =>
+      match v with
+      | .con c vs =>
+        match findBranch c bs with
+        | some (xs, rs, b) =>
+          match bindAll r xs vs with
+          | some r1 => eval fuel' (recBind fuel t c f (recIdxBind t is r1) xs vs rs) b
+          | none => .err "split: constructor arity mismatch"
+        | none => if k < 0 then .app f v else .err ("split: no branch for " ++ c)
+      | .err m => sig m (.app f v)
+      | _ =>
+        match recordFields v, bs with
+        | some vs, [.mk _ xs _ b] =>
+          match bindAll r xs vs with
+          | some r1 => eval fuel' r1 b
+          | none => .err "split: constructor arity mismatch"
+        | _, _ =>
+          match on, bs with
+          | .record ls, [.mk _ xs _ b] =>
+            match bindAll r xs (ls.map fun l => vproj fuel v l) with
+            | some r1 => eval fuel' r1 b
             | none => .err "split: constructor arity mismatch"
-          | none => if k < 0 then .app f v else .err ("split: no branch for " ++ c)
-        | .err m => sig m (.app f v)
-        | _ =>
-          match recordFields v, bs with
-          | some vs, [.mk _ xs _ b] =>
-            match bindAll r xs vs with
-            | some r1 => eval fuel r1 b
-            | none => .err "split: constructor arity mismatch"
-          | _, _ =>
-            match on, bs with
-            | .record ls, [.mk _ xs _ b] =>
-              match bindAll r xs (ls.map (vproj fuel v)) with
-              | some r1 => eval fuel r1 b
-              | none => .err "split: constructor arity mismatch"
-            | _, _ => .app f v
-    | _ => .app f v
+          | _, _ => .app f v
+  | _ => .app f v
+termination_by (fuel, 0, 9)
+decreasing_by all_goals eval_decreasing
 
 /-- the recursive results of a branch: the split itself applied to the
 recursive fields (strict) -/
 def recBind (fuel : Nat) (t c : String) (f : Val) (r0 : Env) (xs : List String) (vs : List Val)
     (rs : List RecR) : Env :=
-  match fuel with
-  | 0 => r0
-  | fuel + 1 =>
-    rs.foldl (fun r rr =>
-      match rr with
-      | .mk j _ _ y =>
-        if j < 0 then
-          .var r y (.err ("recursive result " ++ shortName y ++ " of " ++ shortId t
-                          ++ ": the split was not annotated (its definition failed)"))
-        else .var r y (recVal fuel t c (splitBase f) r0 xs vs rr)) r0
+  rs.foldl (fun r rr =>
+    match rr with
+    | .mk j _ _ y =>
+      if j < 0 then
+        .var r y (.err ("recursive result " ++ shortName y ++ " of " ++ shortId t
+                        ++ ": the split was not annotated (its definition failed)"))
+      else .var r y (recVal fuel t c (splitBase f) r0 xs vs rr)) r0
+termination_by (fuel, 0, 8)
+decreasing_by all_goals eval_decreasing
 
-/-- the recursive result of a recursive field -/
+/-- the recursive result of a recursive field (spends fuel) -/
 def recVal (fuel : Nat) (t c : String) (f : Val) (r0 : Env) (xs : List String) (vs : List Val)
     (rr : RecR) : Val :=
   match fuel with
@@ -475,83 +565,53 @@ def recVal (fuel : Nat) (t c : String) (f : Val) (r0 : Env) (xs : List String) (
   | fuel + 1 =>
     match rr with
     | .mk j n es _ =>
-      if n == 0 then vapp fuel (es.foldl (fun a e => vapp fuel a (eval fuel r0 e)) f) (vs.getD j.toNat default)
+      if n == 0 then
+        vapp fuel (es.foldl (fun a e => vapp fuel a (eval fuel r0 e)) f) (vs.getD j.toNat default)
       else eval fuel (.var r0 (recSelf t c j) f) (recLam t c j n.toNat es (xs.getD j.toNat ""))
-
+termination_by (fuel, 0, 7)
+decreasing_by all_goals eval_decreasing
 
 /-- the projection of a field or derived member, computing on records -/
 def vproj (fuel : Nat) (w : Val) (l : String) : Val :=
-  match fuel with
-  | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    match w with
-    | .vvar _ md fs => if md.isDerived l then memberAt fuel md fs w l else .proj w l
-    | .inst m r =>
-      if m.isDerived l then memberAt fuel m (m.recordHeads.map fun h => (h, lookupDyn r h)) w l
-      else lookupMember fuel r l
-    | _ => .proj w l
+  match w with
+  | .vvar _ md fs => if md.isDerived l then memberAt fuel md fs w l else .proj w l
+  | .inst m r =>
+    if m.isDerived l then memberAt fuel m (m.recordHeads.map fun h => (h, lookupDyn r h)) w l
+    else lookupMember fuel r l
+  | _ => .proj w l
+termination_by (fuel, 0, 6)
+decreasing_by all_goals eval_decreasing
 
 /-- application to a level, computing on level abstractions -/
 def vlapp (fuel : Nat) (w : Val) (l : Lvl) : Val :=
-  match fuel with
-  | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    match w with
-    | .llam x b r => lcapp fuel x b r l
-    | _ => .lapp w l
-
+  match w with
+  | .llam x b r => lcapp fuel x b r l
+  | _ => .lapp w l
+termination_by (fuel, 0, 2)
+decreasing_by all_goals eval_decreasing
 
 /-- the environment of the derived members of a record at the element t;
 with the fields a type fixes bound to their values (for types only) -/
 def selfEnvFixed (fuel : Nat) (md : Mod) (heads fixed : List (String × Val)) (t : Val) : Env :=
-  match fuel with
-  | 0 => md.env
-  | fuel + 1 =>
-    selfEnvGo fuel md heads fixed t md.env false md.items.toList
-
-/-- the environment of the derived members of a record at the element t,
-item by item: the environment so far, whether %self is bound yet, and the
-items left -/
-def selfEnvGo (fuel : Nat) (md : Mod) (heads fixed : List (String × Val)) (t : Val) (r : Env)
-    (self : Bool) (items : List Item) : Env :=
-  match fuel with
-  | 0 => r
-  | fuel + 1 =>
-    let hs := md.recordHeads
-    let headVal := fun p => (heads.lookup p).getD (.const p [])
-    let go := selfEnvGo fuel md heads fixed t
-    match items with
-    | [] => r
-    | it :: us =>
-      match it with
-      | .one (.par _ p _) =>
-        if hs.contains p then go (.var r p (headVal p)) self us
-        else if !self then go (.var r "%self" t) true (it :: us)
-        else go (.decl r p ((fixed.lookup p).getD (vproj fuel t p))) self us
-      | .one (.lvl p) =>
-        match headVal p with
-        | .lvl l => go (.lvl r p l) self us
-        | _ => if !self then go (.var r "%self" t) true (it :: us) else go r self us
-      | .one (.cstr _) => go r self us
-      | .grp g =>
-        if !self then go (.var r "%self" t) true (it :: us)
-        else go (mkGroup fuel r g) self us
-      | .one _ =>
-        if !self then go (.var r "%self" t) true (it :: us) else go r self us
+  (md.items.toList.foldl
+    (selfStep md heads fixed t (fun p => vproj fuel t p) (fun r g => mkGroup fuel r g))
+    (md.env, false)).1
+termination_by (fuel, 0, 8)
+decreasing_by all_goals eval_decreasing
 
 /-- the environment of the derived members of a record at the element t -/
 def selfEnv (fuel : Nat) (md : Mod) (heads : List (String × Val)) (t : Val) : Env :=
-  match fuel with
-  | 0 => md.env
-  | fuel + 1 =>
-    selfEnvFixed fuel md heads [] t
+  selfEnvFixed fuel md heads [] t
+termination_by (fuel, 0, 9)
+decreasing_by all_goals eval_decreasing
 
-/-- the member l of a record at the element t -/
+/-- the member l of a record at the element t (spends fuel) -/
 def memberAt (fuel : Nat) (md : Mod) (heads : List (String × Val)) (t : Val) (l : String) : Val :=
   match fuel with
   | 0 => .err "out of fuel"
-  | fuel + 1 =>
-    lookupMember fuel (selfEnv fuel md heads t) l
+  | fuel + 1 => lookupMember fuel (selfEnv fuel md heads t) l
+termination_by (fuel, 0, 5)
+decreasing_by all_goals eval_decreasing
 
 end
 

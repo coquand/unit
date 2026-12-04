@@ -821,9 +821,20 @@ the kernel. There are two kinds of termination argument:
   the traversals of syntax. Their measures are structural or `sizeOf`.
 - **Fuel.** Evaluation, conversion, read-back, checking and filling may
   genuinely diverge. Each of these functions takes an explicit
-  `fuel : Nat`, which counts recursion depth. Running out gives an error
-  value: `Val.err`, a failed check, or "not convertible". The entry points
-  supply `defaultFuel` (2^62 − 1), which a real run never exhausts.
+  `fuel : Nat`. Running out gives an error value: `Val.err`, a failed check,
+  or "not convertible". The entry points supply `defaultFuel` (2^62 − 1),
+  which a real run never exhausts.
+- **Evaluation spends fuel only where it must.** `eval` recurses on the
+  expression, with the lexicographic measure (fuel, size, rank). Fuel is
+  spent only when evaluation leaves its expression:
+  - entering a closure body,
+  - unfolding a definition,
+  - taking a branch of a split or computing a recursive result,
+  - computing a module entry,
+  - computing a derived member of a record.
+
+  Lookups in environments are structural and use no fuel. For conversion,
+  read-back, checking and filling, fuel still counts recursion depth.
 
 The time budget (`overBudget`) remains a separate runtime guard. In the logic
 it is the constant `false`.
