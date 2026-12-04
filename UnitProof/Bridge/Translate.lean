@@ -255,8 +255,15 @@ def trExpD : Nat → Tab → Scope → Exp → Option Tm
         let (_, _, _, info) ← trMExp (trA sc) dt sc m
         let (k, _) ← info.member? l
         pure (.letE A (← trExp sc t) (.proj (.var 0) k))
-      | [.defn _ x a t], _ => do pure (.letE (← trExp sc a) (← trExp sc t) (← trExp (sc.bind x) b))
-      | _, _ => none
+      -- local definitions, one after the other: a let for each (a reference
+      -- to one is by its id, or by its name)
+      | ds, _ =>
+        let rec lets (sc : Scope) : List Decl → Option Tm
+          | [] => trExp sc b
+          | .defn i x a t :: rest => do
+            pure (.letE (← trExp sc a) (← trExp sc t) (← lets ((i, x) :: sc) rest))
+          | _ :: _ => none
+        lets sc ds
     | .con c as => do
       let n ← dt.dt.conPos? c
       if as.length ≥ dt.dummy then none

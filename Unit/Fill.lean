@@ -33,9 +33,6 @@ is quoted back into a term of the current scope.
 
 namespace Unit
 
-/-- the name the filling pass gives the element of a projection -/
-def guardId : String := "#el"
-
 /-- A member `mk a` of the element `a` of the record type `ta`, with the
 element annotated by its type: `let #el : T = a in mk #el`. The annotation
 names the record whose member is taken; it is what the translation to the
@@ -44,6 +41,36 @@ def guardMember (cx : Cx) (a : Exp) (ta : Val) (mk : Exp → Exp) : Exp :=
   match quote cx ta with
   | some T => .letE (mkGrp [.defn guardId guardId T a]) (mk (.var guardId))
   | none => mk a
+
+/-- The projections of variables of record type in `e` (a hidden argument
+the filling pass found, in the context `cx`), annotated with the record type
+as `guardMember` does; the variables bound in `e` (and in `bs`) are left. -/
+def guardProjs (cx : Cx) (bs : List String) : Nat → Exp → Exp
+  | 0, e => e
+  | n + 1, e =>
+    let go := guardProjs cx bs n
+    match e with
+    | .proj (.var y) l =>
+      if bs.contains y then e else
+      match cx.tys.find? y with
+      | some t =>
+        let t' := cx.force t
+        match t' with
+        | .segT .. => guardMember cx (.var y) t' (.proj · l)
+        | _ => e
+      | none => e
+    | .proj a l => .proj (go a) l
+    | .app a b => .app (go a) (go b)
+    | .lam x b => .lam x (guardProjs cx (x :: bs) n b)
+    | .pi x a b => .pi x (go a) (guardProjs cx (x :: bs) n b)
+    | .sig x a b => .sig x (go a) (guardProjs cx (x :: bs) n b)
+    | .pair a b => .pair (go a) (go b)
+    | .fst a => .fst (go a)
+    | .snd a => .snd (go a)
+    | .idT a x y => .idT (go a) (go x) (go y)
+    | .refl a => .refl (go a)
+    | .lapp a l => .lapp (go a) l
+    | e => e
 
 mutual
 /-- whether a term still needs filling: a hole, an unresolved member projection, or a split whose arity, kind or recursive positions are not yet known -/
@@ -938,9 +965,9 @@ def fillSpine (fuel : Nat) (cx : Cx) (e : Exp) (mexp : Option Val) : Res (Exp ×
       match sols'.lookup (hole i) with
       | some v =>
         match quoteWith fuel { sc with unfold := false } v with
-        | some q => pure (i, q)
+        | some q => pure (i, guardProjs cx [] defaultFuel q)
         | none => match quoteWith fuel sc v with
-          | some q => pure (i, q)
+          | some q => pure (i, guardProjs cx [] defaultFuel q)
           | none => failWith ("hidden argument " ++ toString (i + 1) ++ " of " ++ pretty h
               ++ " was found, but it cannot be written in this scope: "
               ++ "no name for  " ++ ((quoteBlame cx v).take 300).toString

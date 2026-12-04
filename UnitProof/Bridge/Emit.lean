@@ -583,6 +583,13 @@ partial def check (Γ : Ctx) (t T : Tm) : Option Cert :=
     | .lpi A => pure (back (.llam (← check (.lvl :: Γ) u A)) T' e?)
     | _ => none
   | .con n as => checkCon Γ n as T
+  | .letE A t0 b =>
+    match infer Γ t with
+    | some (S, c) => subsume Γ c S T
+    | none => do
+      -- the body (an abstraction, say) at `T` itself
+      let B := T.shift 1
+      pure (.letE B (← isType Γ A) (← check Γ t0 A) (← check (.defn A t0 :: Γ) b B))
   | .app f a =>
     let byInfer : Option Cert := do
       let (S, c) ← infer Γ t
@@ -837,7 +844,10 @@ partial def whnfTm (Γ : Ctx) (t T : Tm) (args : List Tm := []) : Option (Tm × 
       else some (t, none)
     | _ => some (t, none)
   | .letE A t0 b => do
-    let (B, cb) ← infer (.defn A t0 :: Γ) b
+    -- the body at its inferred type, or (an abstraction, say) at `T` itself
+    let (B, cb) ← match infer (.defn A t0 :: Γ) b with
+      | some r => some r
+      | none => do pure (T.shift 1, ← check (.defn A t0 :: Γ) b (T.shift 1))
     let step := Cert.zeta B (← isType Γ A) (← check Γ t0 A) cb
     let d1 ← convD Γ step (B.inst t0) T
     let (t'', d2?) ← whnfTm Γ (b.inst t0) T args

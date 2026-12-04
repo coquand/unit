@@ -24,6 +24,10 @@ read off its id); quoting fails rather than guess.
 
 namespace Unit
 
+/-- the name the filling pass (and quoting) gives the element of a
+projection, annotated with its record type -/
+def guardId : String := "#el"
+
 /-- the scope a value is quoted into -/
 structure QScope where
   /-- the names of the generic variables in scope, by index -/
@@ -340,7 +344,17 @@ def quoteWith (fuel : Nat) (sc : QScope) (v0 : Val) : Option Exp :=
     | .pair a b => do pure (.pair (← q a) (← q b))
     | .fst a => (q a).map .fst
     | .snd a => (q a).map .snd
-    | .proj a l => (q a).map (.proj · l)
+    | .proj a l => do
+      let a' ← q a
+      -- a field of a variable of a record type, annotated with that type (as
+      -- the filling pass does): the translation to the kernel finds the
+      -- field by its name in the record the annotation names
+      match a with
+      | .vvar _ m fs =>
+        match q (.segT m fs) with
+        | some T => pure (.letE (mkGrp [.defn guardId guardId T a']) (.proj (.var guardId) l))
+        | none => pure (.proj a' l)
+      | _ => pure (.proj a' l)
     | .inst m r =>
       match sc.etas.find? (fun (w, _) => eqVal fuel w v0) with
       | some (_, x) => some (.var x)
