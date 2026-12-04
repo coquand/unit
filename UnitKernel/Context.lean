@@ -55,11 +55,14 @@ def hyps (Δ : List Tm) : Segment := Δ.map .hyp
 def Entry.typeOf : Entry → Option Tm
   | .hyp A => some A
   | .defn A _ => some A
-  | .data ps ix l _ => some (piTele ps (piTele ix (.U l)))
+  | .data ps ix l _ => some (piTele ps (piTele ix (.U (l.shift (ps.length + ix.length)))))
   | _ => none
 
-/-- the type of a data type `D (ps) : (ix) -> U l` -/
-def dataTy (ps ix : List Tm) (l : Lvl) : Tm := piTele ps (piTele ix (.U l))
+/-- the type of a data type `D (ps) : (ix) -> U l`; the level `l`, in the
+scope of the context of the data type, is shifted under the parameters and
+the indices -/
+def dataTy (ps ix : List Tm) (l : Lvl) : Tm :=
+  piTele ps (piTele ix (.U (l.shift (ps.length + ix.length))))
 
 /-! ## References -/
 
