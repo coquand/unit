@@ -41,12 +41,12 @@ its expected rejections. Its README describes the cases this exposed.
 | `inconsistency/` | 30 | 30 | attempted closed proofs of `Empty` |
 | `foundations/` | 15 | 12 | principles absent from pure Unit |
 | `substitution/` | 33 | 33 | dependent substitution, conversion, closures, eta, locks |
-| `identity/` | 19 | 16 | identity types and path induction |
+| `identity/` | 20 | 17 | identity types and path induction |
 | `indexed/` | 33 | 31 | indexed inductive families |
-| `universes/` | 29 | 29 | universe polymorphism and constraints |
-| `modules/` | 48 | 48 | modules, records, refinements, instances |
+| `universes/` | 30 | 30 | universe polymorphism and constraints |
+| `modules/` | 49 | 49 | modules, records, refinements, instances |
 | `interaction/` | 19 | 18 | combinations of these features |
-| **Total** | **226** | **217** | |
+| **Total** | **229** | **219** | |
 
 What each directory covers:
 
@@ -113,22 +113,34 @@ The checker rejects that form, so filling a hidden argument with such an
 element failed. The Haskell checker had the same bug. Both now write
 `new R`, and `interaction/hidden-new-no-params.seg` is the regression test.
 
-**Completeness gaps.** In each of these, a valid program is rejected. None of
-them is a soundness issue.
+**Two completeness gaps, now fixed.**
+
+- **A J motive written as a one-argument lambda.** `\ z -> D z` used to be
+  rejected ("cannot infer a type"), although it is eta-equal to the valid
+  motive `D`. `checkMotive` and the filling of J now check a one-binder
+  lambda by binding `z` and inferring a family over the paths. The
+  regression test is `identity/J-motive-eta.seg`.
+- **Derived members and eta at a refined record variable.** For
+  `q : Box[A := N, value := suc zero]`, the projection `q.get` (with
+  `get = value`) used to differ from `q.value`. A variable's projections
+  and its derived members now use the fields its type fixes (`vproj`,
+  `selfEnv`). The regression test is `modules/refined-derived-member.seg`.
+
+**Levels are semilattice terms, not natural numbers (decided 2026-12).**
 
 - **A join on the right of a constraint.** The level solver encodes
   constraints as Horn clauses. It draws no conclusion from a join on the
   right of a constraint. So `constraint x+ <= x \/ y` does not give
-  `U x : U y`, although `x+1 <= max(x, y)` forces `x+1 <= y`. The Haskell
-  solver works the same way.
-- **A J motive written as a one-argument lambda.** `\ z -> D z` is rejected
-  ("cannot infer a type"), although it is eta-equal to a valid motive `D`.
-  `checkMotive` only special-cases `\ z q -> ..`.
-  `identity/J-motive-arity.seg` depends on this message.
-- **Derived members and eta at a refined record variable.** For
-  `q : Box[A := N, value := suc zero]`, the projection `q.get` (with
-  `get = value`) is not convertible to `q.value`. Conversion is untyped and
-  does not see the fixed field.
+  `U x : U y`, although `x+1 <= max(x, y)` forces `x+1 <= y` in ℕ. The
+  solver decides the word problem for join-semilattices with an
+  inflationary endomorphism (Bezem–Coquand), as `Level.hs` documents. In
+  that semantics the inference does not hold, so the solver is complete for
+  it. The Haskell solver works the same way.
+- **The decision.** These semantics are kept: the solver stays polynomial
+  and needs no case analysis on joins. A program that relies on ℕ-specific
+  reasoning about levels is rejected, which is never unsound.
+  `universes/join-hypothesis-semilattice.seg` pins the behaviour: it
+  rejects `U x : U y` and accepts `U x : U (x \/ y)` under the constraint.
 
 **Behaviours to keep in mind.**
 

@@ -765,6 +765,21 @@ def checkMotive (fuel : Nat) (cx : Cx) (c : Exp) (va vx : Val) : Res Unit :=
       let (cx1, vz) := cx.extVar z va
       let (cx2, _) := cx1.extVar q (.idT va vx vz)
       checkType fuel cx2 body
+    | .lam z body => do
+      -- a motive with one binder,  \ z -> body  with body a family over the
+      -- paths (eta-equal to  \ z q -> body q ): bind z, then the type of body
+      -- must be  (q : Id A x z) -> U _
+      let (cx1, vz) := cx.extVar z va
+      let t ← inferD fuel cx1 body
+      match cx1.force t with
+      | .pi a2 x2 b2 r2 => do
+        if conv fuel cx1.cc a2 (.idT va vx vz) then pure ()
+        else failWith "J: the motive has the wrong second domain"
+        let (cx2, vq) := cx1.extVar "$q" a2
+        match cx2.force (capp fuel x2 b2 r2 vq) with
+        | .U _ => pure ()
+        | _ => failWith "J: the motive does not land in a universe"
+      | _ => failWith "J: the motive takes two arguments"
     | _ => do
       let t ← inferD fuel cx c
       match cx.force t with

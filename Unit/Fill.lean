@@ -667,6 +667,10 @@ def fillI (fuel : Nat) (cx : Cx) (e : Exp) : Res (Exp × Val) :=
           let (cx1, vz) := cx.extVar z va
           let (cx2, _) := cx1.extVar q (.idT va vx vz)
           (fillT fuel cx2 body).map fun b => .lam z (.lam q b)
+        | .lam z body =>
+          -- a motive with one binder (see checkMotive)
+          let (cx1, _) := cx.extVar z va
+          (fillI fuel cx1 body).map fun (b, _) => .lam z b
         | _ => (fillI fuel cx c).map (·.1)
       let vc := cx.ev c'
       let d' ← fillC fuel cx d (vapp fuel (vapp fuel vc vx) (.refl vx))

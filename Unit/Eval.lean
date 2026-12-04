@@ -574,7 +574,10 @@ decreasing_by all_goals eval_decreasing
 /-- the projection of a field or derived member, computing on records -/
 def vproj (fuel : Nat) (w : Val) (l : String) : Val :=
   match w with
-  | .vvar _ md fs => if md.isDerived l then memberAt fuel md fs w l else .proj w l
+  | .vvar _ md fs =>
+    -- a field the variable's type fixes is that value (as the checker types
+    -- it); other fields are neutral
+    if md.isDerived l then memberAt fuel md fs w l else (fs.lookup l).getD (.proj w l)
   | .inst m r =>
     if m.isDerived l then memberAt fuel m (m.recordHeads.map fun h => (h, lookupDyn r h)) w l
     else lookupMember fuel r l
@@ -591,7 +594,7 @@ termination_by (fuel, 0, 2)
 decreasing_by all_goals eval_decreasing
 
 /-- the environment of the derived members of a record at the element t;
-with the fields a type fixes bound to their values (for types only) -/
+with the fields a type fixes bound to their values -/
 def selfEnvFixed (fuel : Nat) (md : Mod) (heads fixed : List (String × Val)) (t : Val) : Env :=
   (md.items.toList.foldl
     (selfStep md heads fixed t (fun p => vproj fuel t p) (fun r g => mkGroup fuel r g))
@@ -599,9 +602,13 @@ def selfEnvFixed (fuel : Nat) (md : Mod) (heads fixed : List (String × Val)) (t
 termination_by (fuel, 0, 8)
 decreasing_by all_goals eval_decreasing
 
-/-- the environment of the derived members of a record at the element t -/
+/-- the environment of the derived members of a record at the element t.  The
+given values are its heads and, for a variable of a refined record type, the
+fields that type fixes: those fields are bound to their values, so that a
+derived member agrees with the projection of the field (`vproj`).  For an
+element `new R[..]` only heads are given, and its fields are projected. -/
 def selfEnv (fuel : Nat) (md : Mod) (heads : List (String × Val)) (t : Val) : Env :=
-  selfEnvFixed fuel md heads [] t
+  selfEnvFixed fuel md heads heads t
 termination_by (fuel, 0, 9)
 decreasing_by all_goals eval_decreasing
 

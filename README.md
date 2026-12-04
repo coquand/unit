@@ -846,7 +846,7 @@ it is the constant `false`.
     python3 tests/adversarial/run.py                # adversarial tests, with their reasons
     tests/props/run.sh                              # property-based (metamorphic) tests
 
-`tests/adversarial/` has 226 hand-written soundness and typing-rule tests.
+`tests/adversarial/` has 229 hand-written soundness and typing-rule tests.
 They cover attempted proofs of `Empty`, principles absent from Unit,
 substitution, identity types, indexed families, universes, modules and
 records, and their interactions. Each negative test is rejected at a named
