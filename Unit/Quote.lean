@@ -347,7 +347,8 @@ def quoteWith (fuel : Nat) (sc : QScope) (v0 : Val) : Option Exp :=
       | none => do
         let me ← segPath m.id m.env
         let as ← (paramNames m.units).mapM (fun x => qArg (lookupDyn r x))
-        pure (.new (.app me as))
+        -- a record without parameters is  new R , not  new R[]  (which is rejected)
+        pure (.new (if as.isEmpty then me else .app me as))
     | .segT m fs => do
       let me ← segPath m.id m.env
       let fs' ← fs.mapM (fun (x, a) => (qArg a).map (x, ·))

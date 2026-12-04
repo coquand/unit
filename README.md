@@ -843,6 +843,33 @@ it is the constant `false`.
     ./run-tests-lean.sh | diff tests.expected -    # the regression tests, as for Haskell
     ./failing/run.sh | diff failing/expected -     # the modes of failure
     python3 tests/audit/run.py --checker .lake/build/bin/seg --out /tmp/audit
+    python3 tests/adversarial/run.py                # adversarial tests, with their reasons
+    tests/props/run.sh                              # property-based (metamorphic) tests
+
+`tests/adversarial/` has 226 hand-written soundness and typing-rule tests.
+They cover attempted proofs of `Empty`, principles absent from Unit,
+substitution, identity types, indexed families, universes, modules and
+records, and their interactions. Each negative test is rejected at a named
+declaration for a named reason, and has an accepted control.
+`tests/adversarial/README.md` explains the method and records the findings.
+The generated audit (`tests/audit/`) also checks each expected rejection for
+its reason.
+
+`segprop` (`PropTest.lean`, `Unit/Props.lean`) tests general properties of
+the checker over every accepted declaration of a development:
+
+- **Read-back:** a quoted body or type checks again and is convertible with
+  the original.
+- **Conversion laws:** reflexivity, symmetry and transitivity.
+- **Alpha-equivalence:** renaming every binder changes no verdict.
+- **Weakening:** inserting unused parameters and definitions changes no
+  verdict.
+- **Substitution:** `f c` has the type `B[c/x]`.
+- **Determinism:** evaluation is deterministic, and weak head normalisation
+  is idempotent.
+
+`tests/props/run.sh` runs it over the examples and the `domain/`
+developments; `SEGPROP_CORE=1` adds `core/`. CI runs all of these.
 
 `failing/` has one small file per mode of failure, with its expected output
 in `failing/expected`: lexical errors, parse errors, imports, scope errors
