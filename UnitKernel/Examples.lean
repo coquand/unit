@@ -100,7 +100,7 @@ theorem pred_one :
     DefEq natCtx (.app (.split [.mk 0 (.con 0 []), .mk 2 (.var 1)]) (.con 1 [.con 0 []]))
       (.con 0 []) (.var 0) :=
   DefEq.splitBeta (i := 0) (st := []) (P := []) (ix := []) (C := .var 1) (n := 1) (c := sucC)
-    (nb := 2) (b := .var 1) (as := [.con 0 []]) (ixs := []) pred_typed rfl rfl rfl one_typed rfl
+    (nb := 2) (b := .var 1) (as := [.con 0 []]) (ixs := []) pred_typed rfl .nil rfl rfl one_typed rfl
     rfl rfl
 
 /-- the field of `suc`, at `N` -/
