@@ -18,3 +18,4 @@ public import UnitProof.Replay.Eq
 public import UnitProof.Replay.Level
 public import UnitProof.Replay.Core
 public import UnitProof.Replay.Program
+public import UnitProof.Bridge.Translate
