@@ -13,7 +13,8 @@ recursive field have as many terms as the index telescope.
 ## Main results
 
 * `Unit.Kernel.ValidContext.shape`: the head of a valid context has its shape.
-* `Unit.Kernel.RefOK.resolve_shape`: so does what a valid reference resolves to.
+* `Unit.Kernel.ValidContext.resolve_shape`, `Unit.Kernel.RefOK.resolve_shape`: so does
+  what a reference resolves to in a valid context.
 -/
 
 @[expose] public section
@@ -168,15 +169,25 @@ theorem ValidContext.shape_getElem {Γ : Ctx} (h : ValidContext Γ) {i : Nat} {e
   rw [List.drop_eq_getElem_cons hi] at hd
   exact ValidContext.shape hd
 
-/-- what a valid reference resolves to has its shape -/
-theorem RefOK.resolve_shape {Γ : Ctx} {i : Nat} {st : List Step} {e : Entry}
-    (h : RefOK Γ i st) (he : resolve Γ i st = some e) : Entry.Shape e := by
+/-- what a reference resolves to in a valid context has its shape -/
+theorem ValidContext.resolve_shape {Γ : Ctx} {i : Nat} {st : List Step} {e : Entry}
+    (h : ValidContext Γ) (he : resolve Γ i st = some e) : Entry.Shape e := by
   unfold resolve Ctx.lookup at he
   cases hl : Γ[i]? with
   | none => simp [hl] at he
   | some e0 =>
     simp only [hl, Option.map_some] at he
-    exact resolveFrom_shape st _ _ (Entry.Shape.subst _ _ (h.valid.shape_getElem hl)) he
+    exact resolveFrom_shape st _ _ (Entry.Shape.subst _ _ (h.shape_getElem hl)) he
+
+/-- the shape of a data type a reference resolves to in a valid context -/
+theorem ValidContext.data_shape {Γ : Ctx} {i : Nat} {st : List Step} {ps ix : List Tm} {l : Lvl}
+    {cs : List Ctor} (h : ValidContext Γ) (he : resolve Γ i st = some (.data ps ix l cs)) :
+    DataShape ix cs := h.resolve_shape he
+
+/-- what a valid reference resolves to has its shape -/
+theorem RefOK.resolve_shape {Γ : Ctx} {i : Nat} {st : List Step} {e : Entry}
+    (h : RefOK Γ i st) (he : resolve Γ i st = some e) : Entry.Shape e :=
+  h.valid.resolve_shape he
 
 /-- the shape of a data type a valid reference resolves to -/
 theorem RefOK.data_shape {Γ : Ctx} {i : Nat} {st : List Step} {ps ix : List Tm} {l : Lvl}

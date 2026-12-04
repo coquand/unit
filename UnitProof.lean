@@ -8,3 +8,5 @@ public import UnitProof.Kernel.Resolve
 public import UnitProof.Kernel.Helpers
 public import UnitProof.Kernel.Validity
 public import UnitProof.Kernel.Shape
+public import UnitProof.Kernel.WeakenBase
+public import UnitProof.Kernel.Weaken
