@@ -186,8 +186,20 @@ def freshTel (rs : RS) (tel : List TItem) : Rz Unit := do
   xs.forM (fresh rs)
   dupCheck xs
 
+/-- the termination proofs of this file: the hypotheses `_hm`, `_hm'`, `_hm''` that an
+element is in a list bound its size by that of the list; then the sizes of the constructors
+are unfolded and linear arithmetic concludes -/
+macro "size_decr" : tactic => `(tactic| (
+  try have := List.sizeOf_lt_of_mem $(Lean.mkIdent `_hm)
+  try have := List.sizeOf_lt_of_mem $(Lean.mkIdent `_hm')
+  try have := List.sizeOf_lt_of_mem $(Lean.mkIdent `_hm'')
+  first
+  | omega
+  | (simp_all; done)
+  | (simp_all; omega)))
+
 /-- resolves a raw expression as a level -/
-partial def resLv (rs : RS) (r : R) : Rz Lv :=
+def resLv (rs : RS) (r : R) : Rz Lv :=
   match r with
   | .var x => match rs.look x with
     | some .lvl => pure (.var x)
@@ -246,6 +258,52 @@ def spineR (r : R) (as : List R) : R × List R :=
   | .app a b => spineR a (b :: as)
   | _ => (r, as)
 
+/-- the expression of a term (left) or level (right) argument of a spine -/
+def sumR : R ⊕ R → R
+  | .inl a => a
+  | .inr a => a
+
+/-- the head of a spine is no larger than the expression -/
+theorem spineL_head (r : R) (as : List (R ⊕ R)) :
+    SizeOf.sizeOf (spineL r as).1 ≤ SizeOf.sizeOf r := by
+  fun_induction spineL r as <;> simp_all <;> omega
+
+/-- an argument of a spine is an argument given or smaller than the expression -/
+theorem spineL_args (r : R) (as : List (R ⊕ R)) :
+    ∀ x ∈ (spineL r as).2, x ∈ as ∨ SizeOf.sizeOf (sumR x) < SizeOf.sizeOf r := by
+  fun_induction spineL r as with
+  | case1 a b as ih =>
+    intro x hx
+    rcases ih x hx with h | h
+    · simp at h
+      rcases h with h | h
+      · subst h; simp [sumR]; omega
+      · exact .inl h
+    · right; simp; omega
+  | case2 a l as ih =>
+    intro x hx
+    rcases ih x hx with h | h
+    · simp at h
+      rcases h with h | h
+      · subst h; simp [sumR]; omega
+      · exact .inl h
+    · right; simp; omega
+  | case3 => intro x hx; exact .inl hx
+
+/-- an argument of a term spine is an argument given or smaller than the expression -/
+theorem spineR_args (r : R) (as : List R) :
+    ∀ x ∈ (spineR r as).2, x ∈ as ∨ SizeOf.sizeOf x < SizeOf.sizeOf r := by
+  fun_induction spineR r as with
+  | case1 a b as ih =>
+    intro x hx
+    rcases ih x hx with h | h
+    · simp at h
+      rcases h with h | h
+      · subst h; simp; omega
+      · exact .inl h
+    · right; simp; omega
+  | case2 => intro x hx; exact .inl hx
+
 /-- the constructors declared by data units, with their numbers of explicit fields -/
 def labelsOf (us : List RUnit) : List (String × Nat) :=
   us.flatMap fun u => match u with
@@ -292,9 +350,13 @@ def targetIdx (x i : String) (bs : List Bind) (k : Nat) (c : String) (tg : Exp) 
 
 mutual
 /-- the constructor lists of the indexed families declared in units -/
-partial def ixGo (us : List RUnit) : List (List String) := us.flatMap ixOne
+def ixGo (us : List RUnit) : List (List String) :=
+  match us with
+  | [] => []
+  | u :: us => ixOne u ++ ixGo us
+termination_by SizeOf.sizeOf us
 /-- the constructor lists of the indexed families declared in a unit -/
-partial def ixOne (u : RUnit) : List (List String) :=
+def ixOne (u : RUnit) : List (List String) :=
   match u with
   | .data _ _ _ (some t) ls =>
     match t with
@@ -304,14 +366,17 @@ partial def ixOne (u : RUnit) : List (List String) :=
   | .module _ _ _ us => ixGo us
   | .fails us => ixGo us
   | _ => []
+termination_by SizeOf.sizeOf u
 /-- the constructor lists of the indexed families declared in a raw expression -/
-partial def ixInR (e : R) : List (List String) :=
+def ixInR (e : R) : List (List String) :=
   match e with
   | .letE us b => ixGo us ++ ixInR b
-  | .split _ bs => bs.flatMap fun (_, _, _, .mk b ws) => ixGo ws ++ ixInR b
+  | .split _ bs => bs.attach.flatMap fun ⟨(_, _, _, .mk b ws), _hm⟩ => ixGo ws ++ ixInR b
   | .lam _ b => ixInR b
   | .app a b => ixInR a ++ ixInR b
   | _ => []
+termination_by SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 end
 
 /-- the constructors of all the indexed families of the program, if there are any -/
@@ -322,23 +387,30 @@ def ixLabels (rus : List RUnit) : Option (List String) :=
 
 mutual
 /-- the constructors declared in units, also in modules, lets and wheres -/
-partial def allLabels (us : List RUnit) : List (String × Nat) := us.flatMap alGo
+def allLabels (us : List RUnit) : List (String × Nat) :=
+  match us with
+  | [] => []
+  | u :: us => alGo u ++ allLabels us
+termination_by SizeOf.sizeOf us
 /-- the constructors declared in a unit -/
-partial def alGo (u : RUnit) : List (String × Nat) :=
+def alGo (u : RUnit) : List (String × Nat) :=
   match u with
   | .data .. => labelsOf [u]
   | .defn _ _ _ _ (some (.mk e ws)) => allLabels ws ++ alInR e
   | .module _ _ _ us => allLabels us
   | .fails us => allLabels us
   | _ => []
+termination_by SizeOf.sizeOf u
 /-- the constructors declared in a raw expression -/
-partial def alInR (e : R) : List (String × Nat) :=
+def alInR (e : R) : List (String × Nat) :=
   match e with
   | .letE us b => allLabels us ++ alInR b
-  | .split _ bs => bs.flatMap fun (_, _, _, .mk b ws) => allLabels ws ++ alInR b
+  | .split _ bs => bs.attach.flatMap fun ⟨(_, _, _, .mk b ws), _hm⟩ => allLabels ws ++ alInR b
   | .lam _ b => alInR b
   | .app a b => alInR a ++ alInR b
   | _ => []
+termination_by SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 end
 
 /-- the units that may not occur in a record -/
@@ -390,31 +462,71 @@ def membersOf (after before : RS) : List (String × Option ModInfo) :=
     | .mod _ mi => some (x, some mi)
     | _ => none
 
+/-- applies a resolved head to its arguments following the mask; a hole at each hidden
+position without an argument `{..}`.  The arguments are smaller than the bound `B`, below
+which `resT` resolves terms (`resE` passes itself, and so terminates); `resL` resolves levels -/
+def insertHoles (B : Nat) (resT : (e : R) → SizeOf.sizeOf e < B → Rz Exp) (resL : R → Rz Lv)
+    (acc : Exp) (ps : List Pos) (as : List {x : R ⊕ R // SizeOf.sizeOf (sumR x) < B}) : Rz Exp :=
+  let plain := fun (e : R) (he : SizeOf.sizeOf e < B) => match e, he with
+    | .hid _, _ => throw "a hidden argument {..} where the declaration has an explicit one"
+    | e, he => resT e he
+  match ps, as with
+  | .h :: ps, ⟨.inl (.hid e), h⟩ :: as => do
+    insertHoles B resT resL (.app acc (← resT e (by simp [sumR] at h; omega))) ps as
+  | .h :: ps, as => insertHoles B resT resL (.app acc .hole) ps as
+  | .e :: ps, ⟨.inl e, h⟩ :: as => do insertHoles B resT resL (.app acc (← plain e h)) ps as
+  | .l :: ps, ⟨.inr l, _⟩ :: as => do insertHoles B resT resL (.lapp acc (← resL l)) ps as
+  | [], as => as.foldlM (fun acc a => match a with
+      | ⟨.inl e, h⟩ => do pure (Exp.app acc (← plain e h))
+      | ⟨.inr l, _⟩ => do pure (Exp.lapp acc (← resL l))) acc
+  | _, [] => pure acc
+  | .l :: _, ⟨.inl _, _⟩ :: _ => throw "a level argument (@l) is expected here"
+  | .e :: _, ⟨.inr _, _⟩ :: _ => throw "a term argument is expected here, not a level"
+
+/-- names the split of a definition body (under its lets) by the definition -/
+def nameSplit (i : String) (e : Exp) : Exp :=
+  match e with
+  | .split _ k bs on => .split i k bs on
+  | .letE g b => .letE g (nameSplit i b)
+  | _ => e
+
+/-! The resolver proper.  The functions are mutually recursive; each call is on a smaller
+raw expression, telescope or list of units, or on the same one from a function placed
+higher in the order resE > resE0 > {resHead, headMask, isModExp, segInfo} > resM (and
+varInfo > segInfo, resLocal > sequentialDefs, resDef > resDef'), so the measure is four
+times the size plus the rank of the function. -/
+
 mutual
 
+/-- the module information of a raw type that is a segment (a module expression, possibly
+instantiated), if any -/
+def segInfo (rs : RS) (r : R) : Option ModInfo :=
+  match _hr : r with
+  | .var _ | .dot .. => match resM rs r with
+    | .ok (_, mi) => some mi
+    | .error _ => none
+  | .inst h _ => segInfo rs h
+  | _ => none
+termination_by 4 * SizeOf.sizeOf r + 1
+decreasing_by all_goals size_decr
+
 /-- a variable of segment type remembers the segment, for  open c -/
-partial def varInfo (rs : RS) (a : R) : SInfo :=
-  let rec segInfo (r : R) : Option ModInfo :=
-    match r with
-    | .var _ | .dot .. => match resM rs r with
-      | .ok (_, mi) => some mi
-      | .error _ => none
-    | .inst h _ => segInfo h
-    | _ => none
-  match segInfo a with
+def varInfo (rs : RS) (a : R) : SInfo :=
+  match segInfo rs a with
   | some mi => .varS mi
   | none => .var
+termination_by 4 * SizeOf.sizeOf a + 2
+decreasing_by all_goals size_decr
 
 /-- resolves a telescope: its binders and the state with them in scope -/
-partial def resTel (rs : RS) (tel : List TItem) : Rz (List Bind × RS) :=
+def resTel (rs : RS) (tel : List TItem) : Rz (List Bind × RS) :=
   match tel with
   | [] => pure ([], rs)
   | t :: ts => match t with
-    | .vars xs a => do
+    | .vars xs a | .varsH xs a => do
       let a' ← resE rs a
       let (bs, rs') ← resTel (rs.bind (xs.map fun x => (x, varInfo rs a))) ts
       pure (xs.map (Bind.var · a') ++ bs, rs')
-    | .varsH xs a => resTel rs (.vars xs a :: ts)
     | .lvls xs => do
       let (bs, rs') ← resTel (rs.bind (xs.map fun x => (x, SInfo.lvl))) ts
       pure (xs.map Bind.lvl ++ bs, rs')
@@ -422,9 +534,11 @@ partial def resTel (rs : RS) (tel : List TItem) : Rz (List Bind × RS) :=
       let cs' ← cs.mapM (resCs rs)
       let (bs, rs') ← resTel rs ts
       pure (.cs cs' :: bs, rs')
+termination_by 4 * SizeOf.sizeOf tel
+decreasing_by all_goals size_decr
 
 /-- resolves a module expression: a name, a dotted name or an instantiation `M[..]` -/
-partial def resM (rs : RS) (r : R) : Rz (MExp × ModInfo) :=
+def resM (rs : RS) (r : R) : Rz (MExp × ModInfo) :=
   match r with
   | .var x => match rs.look x with
     | some (.mod i mi) => pure (.var i, mi)
@@ -445,12 +559,18 @@ partial def resM (rs : RS) (r : R) : Rz (MExp × ModInfo) :=
     | missing => throw (mi.kindWord ++ " " ++ mi.path ++ ": no argument for "
         ++ " ".intercalate (missing.map (·.1)))
   | _ => throw ("not a module expression: " ++ r.show)
+termination_by 4 * SizeOf.sizeOf r
+decreasing_by all_goals size_decr
 
 /-- resolves the arguments of `M[..]` (positional, then named) against the parameters of `M` -/
-partial def resArgs (rs : RS) (mi : ModInfo) (as : List (Option String × R)) : Rz (List (String × Arg)) := do
+def resArgs (rs : RS) (mi : ModInfo) (as : List (Option String × R)) : Rz (List (String × Arg)) := do
+  -- each argument expression with the bound on its size
+  let as' : List (Option String × {e : R // SizeOf.sizeOf e < SizeOf.sizeOf as}) :=
+    as.attach.map fun ⟨(n, e), hm⟩ =>
+      (n, ⟨e, by have := List.sizeOf_lt_of_mem hm; simp at this; omega⟩)
   let ps := mi.params
-  let pos := as.takeWhile (·.1.isNone)
-  let named := as.dropWhile (·.1.isNone)
+  let pos := as'.takeWhile (·.1.isNone)
+  let named := as'.dropWhile (·.1.isNone)
   if pos.length > ps.length then throw (mi.kindWord ++ " " ++ mi.path ++ ": too many arguments")
   let posNamed := (ps.map (·.1)).zip (pos.map (·.2))
   let named' ← named.mapM fun (n, e) => match n with
@@ -458,19 +578,23 @@ partial def resArgs (rs : RS) (mi : ModInfo) (as : List (Option String × R)) : 
     | none => throw "positional argument after a named one"
   let all' := posNamed ++ named'
   dupCheck (all'.map (·.1))
-  all'.mapM fun (x, e) => match ps.lookup x with
+  all'.mapM fun (x, ⟨e, _he⟩) => match ps.lookup x with
     | some .tm => do pure (x, Arg.tm (← resE rs e))
     | some .lv => do pure (x, Arg.lv (← resLv rs e))
     | none => throw (mi.kindWord ++ " " ++ mi.path ++ " has no parameter " ++ x)
+termination_by 4 * SizeOf.sizeOf as + 1
+decreasing_by all_goals size_decr
 
 /-- resolves the head of an instantiation as a module -/
-partial def resHead (rs : RS) (r : R) : Rz (MExp × ModInfo) :=
-  match r with
+def resHead (rs : RS) (r : R) : Rz (MExp × ModInfo) :=
+  match _hr : r with
   | .var _ | .dot .. => resM rs r
   | _ => throw "not a segment"
+termination_by 4 * SizeOf.sizeOf r + 1
+decreasing_by all_goals size_decr
 
 /-- the argument mask of a head name: a local declaration or a member -/
-partial def headMask (rs : RS) (h : R) : List Pos :=
+def headMask (rs : RS) (h : R) : List Pos :=
   match h with
   | .var x => (rs.masksM.find? x).getD []
   | .dot a l =>
@@ -483,65 +607,55 @@ partial def headMask (rs : RS) (h : R) : List Pos :=
         | _ => []
       | _ => []
   | _ => []
+termination_by 4 * SizeOf.sizeOf h + 1
+decreasing_by all_goals size_decr
 
 /-- resolves an expression, inserting holes at its hidden argument positions -/
-partial def resE (rs : RS) (r : R) : Rz Exp :=
-  let (h, as) := spineL r []
+def resE (rs : RS) (r : R) : Rz Exp :=
+  match hs : spineL r [] with
+  | (h, as) =>
+  have hh : SizeOf.sizeOf h ≤ SizeOf.sizeOf r := by
+    have := spineL_head r []; rw [hs] at this; exact this
   if !as.isEmpty || isHeadR h then
     let ps := headMask rs h
     if ps.contains .h || as.any isHidR then do
       let h' ← resE0 rs h
-      insertHoles rs h' ps as
+      -- the arguments, with the bound on their size
+      let as' := as.attach.map fun (p : Subtype (· ∈ as)) =>
+        (⟨p.1, ((spineL_args r [] p.1 (by rw [hs]; exact p.2)).resolve_left (by simp))⟩ :
+          {x : R ⊕ R // SizeOf.sizeOf (sumR x) < SizeOf.sizeOf r})
+      insertHoles (SizeOf.sizeOf r) (fun e _he => resE rs e) (resLv rs) h' ps as'
     else resE0 rs r
   else resE0 rs r
-
-/-- applies a resolved head to its arguments following the mask; a hole at each hidden position without an argument `{..}` -/
-partial def insertHoles (rs : RS) (acc : Exp) (ps : List Pos) (as : List (R ⊕ R)) : Rz Exp :=
-  let plain := fun (e : R) => match e with
-    | .hid _ => throw "a hidden argument {..} where the declaration has an explicit one"
-    | _ => resE rs e
-  match ps, as with
-  | .h :: ps, .inl (.hid e) :: as => do insertHoles rs (.app acc (← resE rs e)) ps as
-  | .h :: ps, as => insertHoles rs (.app acc .hole) ps as
-  | .e :: ps, .inl e :: as => do insertHoles rs (.app acc (← plain e)) ps as
-  | .l :: ps, .inr l :: as => do insertHoles rs (.lapp acc (← resLv rs l)) ps as
-  | [], as => as.foldlM (fun acc a => match a with
-      | .inl e => do pure (Exp.app acc (← plain e))
-      | .inr l => do pure (Exp.lapp acc (← resLv rs l))) acc
-  | _, [] => pure acc
-  | .l :: _, .inl _ :: _ => throw "a level argument (@l) is expected here"
-  | .e :: _, .inr _ :: _ => throw "a term argument is expected here, not a level"
+termination_by 4 * SizeOf.sizeOf r + 3
+decreasing_by all_goals size_decr
 
 /-- whether a raw expression resolves as a module expression -/
-partial def isModExp (rs : RS) (r : R) : Bool :=
+def isModExp (rs : RS) (r : R) : Bool :=
   match resM rs r with
   | .ok _ => true
   | .error _ => false
+termination_by 4 * SizeOf.sizeOf r + 1
+decreasing_by all_goals size_decr
 
 /-- resolves an expression without inserting holes at its head -/
-partial def resE0 (rs : RS) (r : R) : Rz Exp :=
+def resE0 (rs : RS) (r : R) : Rz Exp :=
   let asType := fun (mi : ModInfo) (e : Exp) =>
     if mi.isRecord || rs.survey then pure e else throw mi.notRecord
-  let recordHead : R → Option ModInfo := fun a =>
-    match a with
-    | .inst h _ => match resHead rs h with
-      | .ok (_, mi) => if mi.isRecord then some mi else none
-      | .error _ => none
-    | .var _ | .dot .. => match resM rs a with
-      | .ok (_, mi) => if mi.isRecord then some mi else none
-      | .error _ => none
-    | _ => none
   let conCase : Option (Rz Exp) :=
-    match spineR r [] with
+    match hsp : spineR r [] with
     | (.var x, as) =>
       if (rs.look x).isNone && rs.labels.contains (x, as.length) then
-        some ((as.mapM (resE rs)).map (.con x))
+        some ((as.attach.mapM fun (p : Subtype (· ∈ as)) =>
+          have : SizeOf.sizeOf p.1 < SizeOf.sizeOf r :=
+            (spineR_args r [] p.1 (by rw [hsp]; exact p.2)).resolve_left (by simp)
+          resE rs p.1).map (.con x))
       else none
     | _ => none
   match conCase with
   | some res => res
   | none =>
-  match r with
+  match _hr : r with
   | .var x => match rs.look x with
     | some .var => pure (.var x)
     | some (.defn i) => pure (.var i)
@@ -586,7 +700,7 @@ partial def resE0 (rs : RS) (r : R) : Rz Exp :=
     let (us', rs') ← resLocal rs us
     pure (Exp.mkLet us' (← resE rs' b))
   | .tuple es => do
-    let es' ← es.mapM (resE rs)
+    let es' ← es.attach.mapM fun ⟨e, _hm⟩ => resE rs e
     match es'.reverse with
     | [] => throw "empty tuple"
     | l :: init => pure (init.foldl (fun acc e => Exp.pair e acc) l)
@@ -602,7 +716,18 @@ partial def resE0 (rs : RS) (r : R) : Rz Exp :=
       | some none => pure (.acc m l)
       | some (some mi') => asType mi' (.segT (.sub m l) [])
       | none => throw ("no member " ++ l ++ " in module " ++ mi.path)
-    else match recordHead a with
+    else
+      -- the record of which `a` is the head, if any
+      let recordHead : Option ModInfo :=
+        match _ha : a with
+        | .inst h _ => match resHead rs h with
+          | .ok (_, mi) => if mi.isRecord then some mi else none
+          | .error _ => none
+        | .var _ | .dot .. => match resM rs a with
+          | .ok (_, mi) => if mi.isRecord then some mi else none
+          | .error _ => none
+        | _ => none
+      match recordHead with
       | some mi => throw ("the member " ++ l ++ " of the record " ++ mi.path
           ++ " is reached through an element, not through the record")
       | none => do pure (.projU (← resE rs a) l)
@@ -621,7 +746,7 @@ partial def resE0 (rs : RS) (r : R) : Rz Exp :=
     pure (.new m)
   | .split o bs => do
     dupCheck (bs.map (·.1))
-    let bs' ← bs.mapM fun (c, xs, ys, b) => do
+    let bs' ← bs.attach.mapM fun ⟨(c, xs, ys, b), _hm⟩ => do
       dupCheck ((xs ++ ys).filter (· != "_"))
       let b' ← resBody (rs.bind ((xs ++ ys).map (·, SInfo.var))) b
       pure (Branch.mk c xs (ys.map fun y => RecR.mk (-1) (-1) [] y) b')
@@ -641,17 +766,21 @@ partial def resE0 (rs : RS) (r : R) : Rz Exp :=
   | .hole => pure .hole
   | .suc _ => throw "a level used as a term"
   | .max .. => throw "a level used as a term"
+termination_by 4 * SizeOf.sizeOf r + 2
+decreasing_by all_goals size_decr
 
 /-- resolves a body with its where block -/
-partial def resBody (rs : RS) (b : RBody) : Rz Exp :=
+def resBody (rs : RS) (b : RBody) : Rz Exp :=
   match b with
   | .mk e [] => resE rs e
   | .mk e us => do
     let (us', rs') ← resLocal rs us
     pure (Exp.mkLet us' (← resE rs' e))
+termination_by 4 * SizeOf.sizeOf b + 2
+decreasing_by all_goals size_decr
 
 /-- a let / where block: definitions only, one mutual group -/
-partial def resLocal (rs : RS) (us : List RUnit) : Rz (List Decl × RS) := do
+def resLocal (rs : RS) (us : List RUnit) : Rz (List Decl × RS) := do
   let names := us.filterMap fun u => match u with
     | .defn _ x .. => some x
     | .data _ x .. => some x
@@ -661,36 +790,36 @@ partial def resLocal (rs : RS) (us : List RUnit) : Rz (List Decl × RS) := do
   sequentialDefs { rs with labels := rs.labels ++ newLabels,
                            labelSet := newLabels.foldl (fun s (c, _) => s.insert c) rs.labelSet }
     true (fun o x => rs.path ++ x ++ "#" ++ toString o) us
+termination_by 4 * SizeOf.sizeOf us + 1
+decreasing_by all_goals size_decr
 
 /-- resolves definitions in order, each in scope of the next -/
-partial def sequentialDefs (rs0 : RS) (local_ : Bool) (idOf : Nat → String → String) (us : List RUnit) :
-    Rz (List Decl × RS) := do
-  let mut r := rs0
-  let mut acc : Array Decl := #[]
-  for v in us do
+def sequentialDefs (rs0 : RS) (local_ : Bool) (idOf : Nat → String → String) (us : List RUnit) :
+    Rz (List Decl × RS) :=
+  match us with
+  | [] => pure ([], rs0)
+  | v :: vs => do
     let (x, i, m) := match v with
       | .defn o y tel _ _ => (y, idOf o y, telMask tel)
       | .data o y .. => (y, idOf o y, [])
       | _ => ("", "", [])
-    let v' ← resDef r local_ v
-    acc := acc.push v'
-    r := (r.bind [(x, .defn i)]).withMasks [(x, m)]
-  return (acc.toList, r)
+    let v' ← resDef rs0 local_ v
+    let (vs', r) ← sequentialDefs ((rs0.bind [(x, .defn i)]).withMasks [(x, m)]) local_ idOf vs
+    pure (v' :: vs', r)
+termination_by 4 * SizeOf.sizeOf us
+decreasing_by all_goals size_decr
 
 /-- resolves a definition, with its name in the error message -/
-partial def resDef (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
+def resDef (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
   match resDef' rs local_ u with
   | .ok d => pure d
   | .error m => throw ("in " ++ rs.path ++ unitNm u ++ ": " ++ m)
+termination_by 4 * SizeOf.sizeOf u + 1
+decreasing_by all_goals size_decr
 
 /-- resolves a definition or a data type -/
-partial def resDef' (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
+def resDef' (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
   let idOf := fun (x : String) (o : Nat) => rs.path ++ x ++ (if local_ then "#" ++ toString o else "")
-  let rec nameSplit (i : String) (e : Exp) : Exp :=
-    match e with
-    | .split _ k bs on => .split i k bs on
-    | .letE g b => .letE g (nameSplit i b)
-    | _ => e
   match u with
   | .defn o x tel a mb => do
     let (bs, rs1) ← resTel rs tel
@@ -719,18 +848,18 @@ partial def resDef' (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
     match chk with
     | .error m => throw ("in the indices of " ++ x ++ ": " ++ m)
     | .ok () => pure ()
-    let ls' ← ls.mapM fun (c, ctel, mt) => do
+    let ls' ← ls.attach.mapM fun ⟨(c, ctel, mt), _hm⟩ => do
       freshTel rsF ctel
       let (cbs, rsC) ← resTel rsF ctel
       let tel' ← cbs.mapM fun bd => match bd with
         | .var y a => pure (y, a)
         | _ => throw "only term binders in a constructor"
-      let es : List Exp ← match mt with
-        | none =>
+      let es : List Exp ← match mt, _hm with
+        | none, _ =>
           if k == 0 then pure []
           else throw ("the constructor " ++ c ++ " of the indexed family " ++ x
             ++ " needs its target:  " ++ c ++ " .. : " ++ x ++ " ps es")
-        | some tg =>
+        | some tg, _hm =>
           if k == 0 then
             throw ("the constructor " ++ c ++ " has a target, but " ++ x ++ " has no indices")
           else do
@@ -739,9 +868,13 @@ partial def resDef' (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
       pure (Label.mk c tel' es)
     pure (.defn i x (piB bs ty') (lamB bs ((ix.map (·.1)).foldr Exp.lam (.sum i ix ls'))))
   | _ => throw "not a definition"
+termination_by 4 * SizeOf.sizeOf u
+decreasing_by all_goals size_decr
+
+end
 
 /-- the id of the definition named in `opaque` or `transparent` -/
-partial def lockId (rs : RS) (e : R) : Rz String :=
+def lockId (rs : RS) (e : R) : Rz String :=
   let rec withArgs (r : R) : Bool :=
     match r with
     | .inst .. => true
@@ -771,8 +904,34 @@ partial def lockId (rs : RS) (e : R) : Rz String :=
       | _ => throw ("opaque/transparent: no definition " ++ x ++ " in " ++ mi.path)
   | _ => throw "opaque/transparent: expected a name"
 
+/-- resolves a run of definitions and data types at the top level of a module or of the
+program: their names are fresh and distinct, and each is in scope of the next -/
+def resGroup (rs : RS) (g : List RUnit) : Rz (List Decl × RS) := do
+  let names := g.filterMap fun v => match v with
+    | .defn _ x .. => some x
+    | .data _ x .. => some x
+    | _ => none
+  names.forM (fresh rs)
+  dupCheck names
+  sequentialDefs rs false (fun _ x => rs.path ++ x) g
+
+/-- whether a unit is a definition with a body or a data type -/
+def isDefU : RUnit → Bool
+  | .defn _ _ _ _ (some _) => true
+  | .data .. => true
+  | _ => false
+
+/-- dropping the first elements does not enlarge a list -/
+theorem sizeOf_dropWhile_le {α : Type} [SizeOf α] (p : α → Bool) (l : List α) :
+    SizeOf.sizeOf (l.dropWhile p) ≤ SizeOf.sizeOf l := by
+  induction l with
+  | nil => simp
+  | cons x xs ih =>
+    simp only [List.dropWhile]
+    split <;> simp <;> omega
+
 /-- the units of a module body or of the program, in order -/
-partial def resUnits (rs : RS) (us0 : List RUnit) (n : Nat) : Rz (List Decl × RS) :=
+def resUnits (rs : RS) (us0 : List RUnit) (n : Nat) : Rz (List Decl × RS) :=
   match us0 with
   | [] => pure ([], rs)
   | u :: us =>
@@ -836,14 +995,24 @@ partial def resUnits (rs : RS) (us0 : List RUnit) (n : Nat) : Rz (List Decl × R
           | none => none)
         kind
       let rsAfter := { (rs.bind [(x, .mod (rs.path ++ x) mi)]) with locks := rsBody.locks }
-      let us2 := match recordCon x tel body with
+      -- the constructor of a record, when it resolves and its name is free: resolving it
+      -- in front of the following units is resolving it alone, then the units after it
+      -- (it joins their group of definitions, whose names differ from its own)
+      let recCon : Option (List Decl × RS) := match recordCon x tel body with
         | some c@(.defn _ mk ..) =>
-          if isRec && !(us.flatMap definedNames).contains mk
-            && (match resUnits rsAfter [c] n with | .ok _ => true | .error _ => false)
-          then c :: us else us
-        | _ => us
-      let (us', rs') ← resUnits rsAfter us2 n
-      pure (Decl.mkMod (rs.path ++ x) x ukind all' :: us', rs')
+          if isRec && !(us.flatMap definedNames).contains mk then
+            match resGroup rsAfter [c] with
+            | .ok res => some res
+            | .error _ => none
+          else none
+        | _ => none
+      match recCon with
+      | some (cs', rsC) =>
+        let (us', rs') ← resUnits rsC us n
+        pure (Decl.mkMod (rs.path ++ x) x ukind all' :: cs' ++ us', rs')
+      | none =>
+        let (us', rs') ← resUnits rsAfter us n
+        pure (Decl.mkMod (rs.path ++ x) x ukind all' :: us', rs')
     | .modInst x e => do
       fresh rs x
       match e with
@@ -903,24 +1072,16 @@ partial def resUnits (rs : RS) (us0 : List RUnit) (n : Nat) : Rz (List Decl × R
     | .fails xs => match resUnits rs xs n with
       | .error msg => directive (pure (.fails [.dir (.normal (.var ("#resolution failed: " ++ msg)))]))
       | .ok (xs', _) => directive (pure (.fails xs'))
-    | _ => do
-      let isDefU := fun (v : RUnit) => match v with
-        | .defn _ _ _ _ (some _) => true
-        | .data .. => true
-        | _ => false
-      let g := (u :: us).takeWhile isDefU
-      let rest := (u :: us).dropWhile isDefU
-      let names := g.filterMap fun v => match v with
-        | .defn _ x .. => some x
-        | .data _ x .. => some x
-        | _ => none
-      names.forM (fresh rs)
-      dupCheck names
-      let (g', rsG) ← sequentialDefs rs false (fun _ x => rs.path ++ x) g
+    | .defn _ _ _ _ (some _) | .data .. => do
+      -- u is a definition: the group is u and the definitions after it
+      let g := u :: us.takeWhile isDefU
+      let rest := us.dropWhile isDefU
+      have := sizeOf_dropWhile_le isDefU us
+      let (g', rsG) ← resGroup rs g
       let (us', rs') ← resUnits rsG rest n
       pure (g' ++ us', rs')
-
-end
+termination_by SizeOf.sizeOf us0
+decreasing_by all_goals size_decr
 
 ------------------------------------------------------------------------
 -- Occurrences: every let is numbered within its declaration
@@ -929,13 +1090,23 @@ end
 def mapL {α β : Type} (f : Nat → α → Nat × β) (n : Nat) (xs : List α) : Nat × List β :=
   xs.foldl (fun (k, acc) x => let (k', y) := f k x; (k', acc ++ [y])) (n, [])
 
+/-- the units of a group are smaller than the group -/
+theorem Grp.sizeOf_toList (us : Array Decl) (idx : NameIndex) :
+    SizeOf.sizeOf us.toList < SizeOf.sizeOf (Grp.mk us idx) := by
+  cases us; simp; omega
+
+/-! The numbering recurses on the subexpressions and the units of lets and modules: the
+measure is twice the size, plus one for `numE0` which hands over to `numE`. -/
+
 mutual
 /-- numbers the lets of declarations; the `k`-th unit is named `pre@k` -/
-partial def numberUnits (pre : String) (us : List Decl) : List Decl :=
-  us.zipIdx.map fun (u, k) => numberUnit (pre ++ "@" ++ toString k) u
+def numberUnits (pre : String) (us : List Decl) : List Decl :=
+  us.attach.zipIdx.map fun (⟨u, _hm⟩, k) => numberUnit (pre ++ "@" ++ toString k) u
+termination_by 2 * SizeOf.sizeOf us
+decreasing_by all_goals size_decr
 
 /-- numbers the lets of a declaration -/
-partial def numberUnit (here : String) (u : Decl) : Decl :=
+def numberUnit (here : String) (u : Decl) : Decl :=
   match u with
   | .defn i x a b => .defn i x (numE0 (i ++ ":") a) (numE0 (i ++ "=") b)
   | .par i x a => .par i x (numE0 (i ++ ":") a)
@@ -947,142 +1118,170 @@ partial def numberUnit (here : String) (u : Decl) : Decl :=
     | .conv a b => let (n, a') := numE here 0 a; .conv a' (numE here n b).2
     | .fails vs => .fails (numberUnits here vs))
   | _ => u
+termination_by 2 * SizeOf.sizeOf u
+decreasing_by all_goals size_decr
 
 /-- numbers the lets of an expression from 0 -/
-partial def numE0 (pre : String) (e : Exp) : Exp := (numE pre 0 e).2
+def numE0 (pre : String) (e : Exp) : Exp := (numE pre 0 e).2
+termination_by 2 * SizeOf.sizeOf e + 1
+decreasing_by all_goals size_decr
 
 /-- numbers the lets of an expression from `n`, returning the next number -/
-partial def numE (pre : String) (n : Nat) (e : Exp) : Nat × Exp :=
-  let one := fun (f : Exp → Exp) (a : Exp) => let (n', a') := numE pre n a; (n', f a')
-  let two := fun (f : Exp → Exp → Exp) (a b : Exp) =>
-    let (n1, a') := numE pre n a
-    let (n2, b') := numE pre n1 b
-    (n2, f a' b')
-  let numTel := fun (m : Nat) (tel : List (String × Exp)) =>
-    mapL (fun k (x, a) => let (k', a') := numE pre k a; (k', (x, a'))) m tel
+def numE (pre : String) (n : Nat) (e : Exp) : Nat × Exp :=
   match e with
-  | .app a b => two .app a b
-  | .lam x b => one (.lam x) b
-  | .pi x a b => two (.pi x) a b
-  | .sig x a b => two (.sig x) a b
-  | .letE g b =>
-    let us' := numberUnits (pre ++ "#" ++ toString n ++ "let") g.units.toList
+  | .app a b => let (n1, a') := numE pre n a; let (n2, b') := numE pre n1 b; (n2, .app a' b')
+  | .lam x b => let (n', b') := numE pre n b; (n', .lam x b')
+  | .pi x a b => let (n1, a') := numE pre n a; let (n2, b') := numE pre n1 b; (n2, .pi x a' b')
+  | .sig x a b => let (n1, a') := numE pre n a; let (n2, b') := numE pre n1 b; (n2, .sig x a' b')
+  | .letE (.mk us idx) b =>
+    have := Grp.sizeOf_toList us idx
+    let us' := numberUnits (pre ++ "#" ++ toString n ++ "let") us.toList
     let (n', b') := numE pre (n + 1) b
     (n', Exp.mkLet us' b')
   | .sum t ix cs =>
-    let (n0, ix') := numTel n ix
-    let (n', cs') := mapL (fun m (Label.mk c tel es) =>
-      let (m', tel') := numTel m tel
-      let (m'', es') := mapL (numE pre) m' es
-      (m'', Label.mk c tel' es')) n0 cs
+    let (n0, ix') := mapL (fun k (⟨(x, a), _hm⟩ : Subtype (· ∈ ix)) =>
+      let (k', a') := numE pre k a; (k', (x, a'))) n ix.attach
+    let (n', cs') := mapL (fun m (⟨Label.mk c tel es, _hm⟩ : Subtype (· ∈ cs)) =>
+      let (m', tel') := mapL (fun k (⟨(x, a), _hm'⟩ : Subtype (· ∈ tel)) =>
+        let (k', a') := numE pre k a; (k', (x, a'))) m tel.attach
+      let (m'', es') := mapL (fun k (⟨a, _hm'⟩ : Subtype (· ∈ es)) => numE pre k a) m' es.attach
+      (m'', Label.mk c tel' es')) n0 cs.attach
     (n', .sum t ix' cs')
-  | .con c as => let (n', as') := mapL (numE pre) n as; (n', .con c as')
+  | .con c as =>
+    let (n', as') := mapL (fun k (⟨a, _hm⟩ : Subtype (· ∈ as)) => numE pre k a) n as.attach
+    (n', .con c as')
   | .split t k bs on =>
-    let (n', bs') := mapL (fun m (Branch.mk c xs rs b) =>
-      let (m', b') := numE pre m b; (m', Branch.mk c xs rs b')) n bs
+    let (n', bs') := mapL (fun m (⟨Branch.mk c xs rs b, _hm⟩ : Subtype (· ∈ bs)) =>
+      let (m', b') := numE pre m b; (m', Branch.mk c xs rs b')) n bs.attach
     (n', .split t k bs' on)
-  | .pair a b => two .pair a b
-  | .fst a => one .fst a
-  | .snd a => one .snd a
-  | .proj a l => one (.proj · l) a
-  | .projU a l => one (.projU · l) a
-  | .mem m as l a => one (.mem m as l) a
+  | .pair a b => let (n1, a') := numE pre n a; let (n2, b') := numE pre n1 b; (n2, .pair a' b')
+  | .fst a => let (n', a') := numE pre n a; (n', .fst a')
+  | .snd a => let (n', a') := numE pre n a; (n', .snd a')
+  | .proj a l => let (n', a') := numE pre n a; (n', .proj a' l)
+  | .projU a l => let (n', a') := numE pre n a; (n', .projU a' l)
+  | .mem m as l a => let (n', a') := numE pre n a; (n', .mem m as l a')
   | .idT a x y =>
-    match mapL (numE pre) n [a, x, y] with
-    | (n', [a', x', y']) => (n', .idT a' x' y')
-    | _ => (n, e)
-  | .refl a => one .refl a
+    let (n1, a') := numE pre n a
+    let (n2, x') := numE pre n1 x
+    let (n3, y') := numE pre n2 y
+    (n3, .idT a' x' y')
+  | .refl a => let (n', a') := numE pre n a; (n', .refl a')
   | .idJ a x c d y p =>
-    match mapL (numE pre) n [a, x, c, d, y, p] with
-    | (n', [a', x', c', d', y', p']) => (n', .idJ a' x' c' d' y' p')
-    | _ => (n, e)
-  | .lpi x a => one (.lpi x) a
-  | .llam x a => one (.llam x) a
-  | .lapp a l => one (.lapp · l) a
-  | .cpi cs a => one (.cpi cs) a
+    let (n1, a') := numE pre n a
+    let (n2, x') := numE pre n1 x
+    let (n3, c') := numE pre n2 c
+    let (n4, d') := numE pre n3 d
+    let (n5, y') := numE pre n4 y
+    let (n6, p') := numE pre n5 p
+    (n6, .idJ a' x' c' d' y' p')
+  | .lpi x a => let (n', a') := numE pre n a; (n', .lpi x a')
+  | .llam x a => let (n', a') := numE pre n a; (n', .llam x a')
+  | .lapp a l => let (n', a') := numE pre n a; (n', .lapp a' l)
+  | .cpi cs a => let (n', a') := numE pre n a; (n', .cpi cs a')
   | .acc m x => let (n', m') := numM pre n m; (n', .acc m' x)
   | .segT m fs =>
     let (n1, m') := numM pre n m
-    let (n2, fs') := mapL (fun k (x, a) => let (k', a') := numA pre k a; (k', (x, a'))) n1 fs
+    let (n2, fs') := mapL (fun k (⟨(x, a), _hm⟩ : Subtype (· ∈ fs)) =>
+      let (k', a') := numA pre k a; (k', (x, a'))) n1 fs.attach
     (n2, .segT m' fs')
   | .new m => let (n', m') := numM pre n m; (n', .new m')
   | _ => (n, e)
+termination_by 2 * SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 
 /-- numbers the lets of a module expression -/
-partial def numM (pre : String) (n : Nat) (m : MExp) : Nat × MExp :=
+def numM (pre : String) (n : Nat) (m : MExp) : Nat × MExp :=
   match m with
   | .var _ => (n, m)
   | .sub a x => let (n', a') := numM pre n a; (n', .sub a' x)
   | .app a as =>
     let (n1, a') := numM pre n a
-    let (n2, as') := mapL (numA pre) n1 as
+    let (n2, as') := mapL (fun k (⟨b, _hm⟩ : Subtype (· ∈ as)) => numA pre k b) n1 as.attach
     (n2, .app a' as')
+termination_by 2 * SizeOf.sizeOf m
+decreasing_by all_goals size_decr
 
 /-- numbers the lets of an argument -/
-partial def numA (pre : String) (n : Nat) (a : Arg) : Nat × Arg :=
+def numA (pre : String) (n : Nat) (a : Arg) : Nat × Arg :=
   match a with
   | .tm e => let (n', e') := numE pre n e; (n', .tm e')
   | .lv _ => (n, a)
+termination_by 2 * SizeOf.sizeOf a
+decreasing_by all_goals size_decr
 end
 
 ------------------------------------------------------------------------
 -- Splits and sums are named by their definition and their path in it
 
-/-- one level of subexpressions -/
-def mapExp (f : Exp → Exp) (e : Exp) : Exp :=
-  match e with
-  | .app a b => .app (f a) (f b)
-  | .lam x b => .lam x (f b)
-  | .pi x a b => .pi x (f a) (f b)
-  | .sig x a b => .sig x (f a) (f b)
-  | .pair a b => .pair (f a) (f b)
-  | .fst a => .fst (f a)
-  | .snd a => .snd (f a)
-  | .con c as => .con c (as.map f)
-  | .proj a l => .proj (f a) l
-  | .projU a l => .projU (f a) l
-  | .idT a x y => .idT (f a) (f x) (f y)
-  | .refl a => .refl (f a)
-  | .idJ a x c d y p => .idJ (f a) (f x) (f c) (f d) (f y) (f p)
-  | .lpi x a => .lpi x (f a)
-  | .llam x a => .llam x (f a)
-  | .lapp a l => .lapp (f a) l
-  | .cpi cs a => .cpi cs (f a)
-  | _ => e
+/-- one level of subexpressions, where `f` receives the bound on the size of what it maps -/
+def mapExpD (e : Exp) (f : (x : Exp) → SizeOf.sizeOf x < SizeOf.sizeOf e → Exp) : Exp :=
+  match e, f with
+  | .app a b, f => .app (f a (by simp; omega)) (f b (by simp; omega))
+  | .lam x b, f => .lam x (f b (by simp; omega))
+  | .pi x a b, f => .pi x (f a (by simp; omega)) (f b (by simp; omega))
+  | .sig x a b, f => .sig x (f a (by simp; omega)) (f b (by simp; omega))
+  | .pair a b, f => .pair (f a (by simp; omega)) (f b (by simp; omega))
+  | .fst a, f => .fst (f a (by simp))
+  | .snd a, f => .snd (f a (by simp))
+  | .con c as, f => .con c (as.attach.map fun ⟨a, hm⟩ =>
+      f a (by have := List.sizeOf_lt_of_mem hm; simp; omega))
+  | .proj a l, f => .proj (f a (by simp; omega)) l
+  | .projU a l, f => .projU (f a (by simp; omega)) l
+  | .idT a x y, f => .idT (f a (by simp; omega)) (f x (by simp; omega)) (f y (by simp; omega))
+  | .refl a, f => .refl (f a (by simp))
+  | .idJ a x c d y p, f => .idJ (f a (by simp; omega)) (f x (by simp; omega))
+      (f c (by simp; omega)) (f d (by simp; omega)) (f y (by simp; omega)) (f p (by simp; omega))
+  | .lpi x a, f => .lpi x (f a (by simp; omega))
+  | .llam x a, f => .llam x (f a (by simp; omega))
+  | .lapp a l, f => .lapp (f a (by simp; omega)) l
+  | .cpi cs a, f => .cpi cs (f a (by simp; omega))
+  | e, _ => e
 
 /-- the id of a split or sum: the id of its definition and its path in it -/
 def pathId (i : String) (p : List (List String)) : String := i ++ "\x00" ++ encodePath p
 
 mutual
 /-- names the splits and sums of declarations by their path -/
-partial def pathUnits (us : List Decl) : List Decl := us.map pathUnit
+def pathUnits (us : List Decl) : List Decl := us.attach.map fun ⟨u, _hm⟩ => pathUnit u
+termination_by SizeOf.sizeOf us
+decreasing_by all_goals size_decr
 
 /-- names the splits and sums of a declaration by their path -/
-partial def pathUnit (u : Decl) : Decl :=
+def pathUnit (u : Decl) : Decl :=
   match u with
   | .defn i x a b => .defn i x (pathInner a) (pathE i [] b)
   | .par i x a => .par i x (pathInner a)
   | .mod i x k us _ => Decl.mkMod i x k (pathUnits us)
   | .dir (.fails vs) => .dir (.fails (pathUnits vs))
   | _ => u
+termination_by SizeOf.sizeOf u
+decreasing_by all_goals size_decr
 
 /-- names the splits and sums of the lets in an expression not in canonical position -/
-partial def pathInner (e : Exp) : Exp :=
+def pathInner (e : Exp) : Exp :=
   match e with
-  | .letE g b => Exp.mkLet (pathUnits g.units.toList) (pathInner b)
-  | _ => mapExp pathInner e
+  | .letE (.mk us idx) b =>
+    have := Grp.sizeOf_toList us idx
+    Exp.mkLet (pathUnits us.toList) (pathInner b)
+  | e => mapExpD e fun x _hx => pathInner x
+termination_by SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 
 /-- names the splits and sums of a definition body, following its lambdas, branches and lets -/
-partial def pathE (i : String) (p : List (List String)) (e : Exp) : Exp :=
+def pathE (i : String) (p : List (List String)) (e : Exp) : Exp :=
   match e with
   | .lam x b => .lam x (pathE i (p ++ [["v", x]]) b)
   | .llam x b => .llam x (pathE i (p ++ [["l", x]]) b)
   | .split _ k bs on =>
-    .split (pathId i p) k (bs.map fun (Branch.mk c xs rs b) =>
+    .split (pathId i p) k (bs.attach.map fun ⟨Branch.mk c xs rs b, _hm⟩ =>
       Branch.mk c xs rs (pathE i (p ++ [("c" :: c :: xs)]) b)) on
   | .sum _ ix cs => .sum (pathId i p) ix cs
-  | .letE g b => Exp.mkLet (pathUnits g.units.toList) (pathE i p b)
+  | .letE (.mk us idx) b =>
+    have := Grp.sizeOf_toList us idx
+    Exp.mkLet (pathUnits us.toList) (pathE i p b)
   | _ => e
+termination_by SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 end
 
 ------------------------------------------------------------------------
@@ -1111,68 +1310,129 @@ def subExpsS (e : Exp) : List Exp :=
   | .segT _ fs => fs.filterMap fun (_, a) => match a with | .tm a => some a | _ => none
   | _ => []
 
+/-- the term arguments of a module expression -/
+def tMargs (m : MExp) : List Exp :=
+  match m with
+  | .var _ => []
+  | .sub n _ => tMargs n
+  | .app n as => tMargs n ++ as.filterMap fun a => match a with | .tm a => some a | _ => none
+
+/-- a term argument in a list of arguments is smaller than the list -/
+theorem sizeOf_tm_lt {x : Exp} {as : List Arg}
+    (h : x ∈ as.filterMap fun a => match a with | .tm a => some a | _ => none) :
+    SizeOf.sizeOf x < SizeOf.sizeOf as := by
+  simp only [List.mem_filterMap] at h
+  obtain ⟨a, ha, hx⟩ := h
+  have := List.sizeOf_lt_of_mem ha
+  cases a <;> simp at hx
+  subst hx; simp at this; omega
+
+/-- a term argument of a module expression is smaller than it -/
+theorem tMargs_sizeOf (m : MExp) : ∀ x ∈ tMargs m, SizeOf.sizeOf x < SizeOf.sizeOf m := by
+  fun_induction tMargs m with
+  | case1 => simp
+  | case2 n s ih => intro x hx; have := ih x hx; simp; omega
+  | case3 n as ih =>
+    intro x hx
+    rcases List.mem_append.mp hx with hx | hx
+    · have := ih x hx; simp; omega
+    · have := sizeOf_tm_lt hx; simp; omega
+
+/-- an immediate subexpression is smaller than the expression -/
+theorem subExpsS_sizeOf {x e : Exp} (h : x ∈ subExpsS e) : SizeOf.sizeOf x < SizeOf.sizeOf e := by
+  cases e with
+  | con c as => simp only [subExpsS] at h; have := List.sizeOf_lt_of_mem h; simp; omega
+  | segT m fs =>
+    simp only [subExpsS, List.mem_filterMap] at h
+    obtain ⟨⟨s, a⟩, ha, hx⟩ := h
+    have := List.sizeOf_lt_of_mem ha
+    cases a <;> simp at hx
+    subst hx; simp at this ⊢; omega
+  | _ =>
+    simp [subExpsS] at h
+    all_goals (rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> (simp; try omega))
+
 /-- an id without its occurrence suffix `#..` -/
 def shortI (i : String) : String := String.ofList (i.toList.takeWhile (· != '#'))
 
+/-- the term arguments of a module expression, for the placement check -/
+def srMargs (m : MExp) : List Exp := tMargs m
+
+/-! The placement check: srLocal hands its unit over to srUnit, so the measure is twice the
+size, plus one for srLocal. -/
+
 mutual
 /-- the definitions with a split or a data type that is not the body of a definition of a segment -/
-partial def splitReport (us : List Decl) : List String := us.flatMap srUnit
+def splitReport (us : List Decl) : List String := us.attach.flatMap fun ⟨u, _hm⟩ => srUnit u
 
 /-- the misplaced splits and data types of a unit -/
-partial def srUnit (u : Decl) : List String :=
+def srUnit (u : Decl) : List String :=
   match u with
   | .defn i _ a b => srOther i a ++ srCanon i b
   | .par i _ a => srOther i a
-  | .mod _ _ _ us _ => us.flatMap srUnit
+  | .mod _ _ _ us _ => us.attach.flatMap fun ⟨v, _hm⟩ => srUnit v
   | .dir (.fails _) => []
-  | .inst i _ m => (srMargs m).flatMap (srOther i)
+  | .inst i _ m => (srMargs m).attach.flatMap fun ⟨x, hx⟩ =>
+      have := tMargs_sizeOf m x hx
+      srOther i x
   | .dir (.normal e) => srOther "#normal" e
   | .dir (.type e) => srOther "#type" e
   | .dir (.conv a b) => srOther "#conv" a ++ srOther "#conv" b
   | _ => []
+termination_by 2 * SizeOf.sizeOf u
+decreasing_by all_goals size_decr
 
 /-- the misplaced splits and data types of a local unit: none may occur -/
-partial def srLocal (u : Decl) : List String :=
+def srLocal (u : Decl) : List String :=
   match u with
   | .defn i _ a b => srOther i a ++ srOther i b
-  | _ => srUnit u
-
-/-- the term arguments of a module expression -/
-partial def srMargs (m : MExp) : List Exp :=
-  match m with
-  | .var _ => []
-  | .sub n _ => srMargs n
-  | .app n as => srMargs n ++ as.filterMap fun a => match a with | .tm a => some a | _ => none
+  | u => srUnit u
+termination_by 2 * SizeOf.sizeOf u + 1
+decreasing_by all_goals size_decr
 
 /-- the misplaced splits and data types in canonical position, where they are allowed -/
-partial def srCanon (i : String) (e : Exp) : List String :=
+def srCanon (i : String) (e : Exp) : List String :=
   match e with
   | .lam _ b => srCanon i b
   | .llam _ b => srCanon i b
-  | .split _ _ bs _ => bs.flatMap fun (Branch.mk _ _ _ b) => srCanon i b
-  | .sum _ ix cs => ix.flatMap (fun (_, t) => srOther i t)
-      ++ cs.flatMap fun (Label.mk _ tel es) => (tel.map (·.2) ++ es).flatMap (srOther i)
-  | .letE g b => g.units.toList.flatMap srLocal ++ srCanon i b
-  | _ => srOther i e
+  | .split _ _ bs _ => bs.attach.flatMap fun ⟨Branch.mk _ _ _ b, _hm⟩ => srCanon i b
+  | .sum _ ix cs => ix.attach.flatMap (fun ⟨(_, t), _hm⟩ => srOther i t)
+      ++ cs.attach.flatMap fun ⟨Label.mk _ tel es, _hm⟩ =>
+        tel.attach.flatMap (fun ⟨(_, t), _hm'⟩ => srOther i t)
+          ++ es.attach.flatMap fun ⟨t, _hm'⟩ => srOther i t
+  | .letE (.mk us idx) b =>
+    have := Grp.sizeOf_toList us idx
+    us.toList.attach.flatMap (fun ⟨u, _hm⟩ => srLocal u) ++ srCanon i b
+  | e => srOther i e
+termination_by 2 * SizeOf.sizeOf e + 1
+decreasing_by all_goals size_decr
 
 /-- the misplaced splits and data types outside canonical position: all of them -/
-partial def srOther (i : String) (e : Exp) : List String :=
+def srOther (i : String) (e : Exp) : List String :=
   match e with
   | .split .. => [shortI i]
   | .sum .. => [shortI i]
-  | .letE g b => g.units.toList.flatMap srLocal ++ srOther i b
-  | _ => (subExpsS e).flatMap (srOther i)
+  | .letE (.mk us idx) b =>
+    have := Grp.sizeOf_toList us idx
+    us.toList.attach.flatMap (fun ⟨u, _hm⟩ => srLocal u) ++ srOther i b
+  | e => (subExpsS e).attach.flatMap fun ⟨x, hx⟩ =>
+      have := subExpsS_sizeOf hx
+      srOther i x
+termination_by 2 * SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 end
 
 /-- the members of records that contain a split or a data type -/
-partial def recordReport (us : List Decl) : List String :=
-  us.flatMap fun u => match u with
-    | .mod _ _ (.record _) vs _ => vs.flatMap fun v => match v with
+def recordReport (us : List Decl) : List String :=
+  us.attach.flatMap fun ⟨u, _hm⟩ => match u, _hm with
+    | .mod _ _ (.record _) vs _, _ => vs.flatMap fun v => match v with
       | .defn i _ a b => splitReport [.par i "" a, .par i "" b]
       | .par i _ a => splitReport [.par i "" a]
       | _ => []
-    | .mod _ _ _ vs _ => recordReport vs
-    | _ => []
+    | .mod _ _ _ vs _, _hm => recordReport vs
+    | _, _ => []
+termination_by SizeOf.sizeOf us
+decreasing_by all_goals size_decr
 
 ------------------------------------------------------------------------
 -- No shadowing between variables and levels
@@ -1180,9 +1440,19 @@ partial def recordReport (us : List Decl) : List String :=
 /-- sets of names -/
 abbrev SSet := Std.HashSet String
 
+/-- the report of `x` if it shadows a name in scope -/
+def shNew (w : String) (sc : SSet) (x : String) : List String :=
+  if x != "_" && sc.contains x then
+    [w ++ ": " ++ x ++ (if sc.contains ("%" ++ x) then " (a level)" else " (a variable)")]
+  else []
+
+/-- checks the binders `xs`, then continues with them in scope -/
+def shBinds (w : String) (sc : SSet) (xs : List String) (k : SSet → List String) : List String :=
+  xs.flatMap (shNew w sc) ++ k (xs.foldr (fun x s => s.insert x) sc)
+
 mutual
 /-- the names in units that shadow a name in `sc`; `w` says where -/
-partial def shadowUnits (w : String) (sc : SSet) (us : List Decl) : List String :=
+def shadowUnits (w : String) (sc : SSet) (us : List Decl) : List String :=
   match us with
   | [] => []
   | u :: us =>
@@ -1193,67 +1463,66 @@ partial def shadowUnits (w : String) (sc : SSet) (us : List Decl) : List String 
     | .mod i _ _ vs _ => shadowUnits i sc vs ++ shadowUnits w sc us
     | .inst i _ m => shMexp i sc m ++ shadowUnits w sc us
     | .dir (.fails _) => shadowUnits w sc us
-    | .dir d =>
-      let es := match d with
-        | .normal e => [e]
-        | .type e => [e]
-        | .conv a b => [a, b]
-        | _ => []
-      es.flatMap (shExpr w sc) ++ shadowUnits w sc us
+    | .dir (.normal e) => shExpr w sc e ++ shadowUnits w sc us
+    | .dir (.type e) => shExpr w sc e ++ shadowUnits w sc us
+    | .dir (.conv a b) => shExpr w sc a ++ shExpr w sc b ++ shadowUnits w sc us
     | _ => shadowUnits w sc us
-
-/-- the report of `x` if it shadows a name in scope -/
-partial def shNew (w : String) (sc : SSet) (x : String) : List String :=
-  if x != "_" && sc.contains x then
-    [w ++ ": " ++ x ++ (if sc.contains ("%" ++ x) then " (a level)" else " (a variable)")]
-  else []
-
-/-- checks the binders `xs`, then continues with them in scope -/
-partial def shBinds (w : String) (sc : SSet) (xs : List String) (k : SSet → List String) : List String :=
-  xs.flatMap (shNew w sc) ++ k (xs.foldr (fun x s => s.insert x) sc)
+termination_by SizeOf.sizeOf us
+decreasing_by all_goals size_decr
 
 /-- the names in an expression that shadow a name in scope -/
-partial def shExpr (w : String) (sc : SSet) (e : Exp) : List String :=
+def shExpr (w : String) (sc : SSet) (e : Exp) : List String :=
   match e with
   | .lam x b => shBinds w sc [x] fun sc' => shExpr w sc' b
   | .pi x a b => shExpr w sc a ++ shBinds w sc [x] fun sc' => shExpr w sc' b
   | .sig x a b => shExpr w sc a ++ shBinds w sc [x] fun sc' => shExpr w sc' b
   | .lpi x a => shBinds w sc [x] fun sc' => shExpr w (sc'.insert ("%" ++ x)) a
   | .llam x a => shBinds w sc [x] fun sc' => shExpr w (sc'.insert ("%" ++ x)) a
-  | .split _ _ bs _ => bs.flatMap fun (Branch.mk _ xs rs b) =>
+  | .split _ _ bs _ => bs.attach.flatMap fun ⟨Branch.mk _ xs rs b, _hm⟩ =>
       shBinds w sc (xs ++ recNames rs) fun sc' => shExpr w sc' b
-  | .sum _ _ cs => cs.flatMap fun (Label.mk _ t es) =>
-      shTel w sc t ++ es.flatMap (shExpr w (t.foldr (fun (x, _) s => s.insert x) sc))
-  | .letE g b => g.units.toList.flatMap (fun u => match u with
-      | .defn _ _ a t => shExpr w sc a ++ shExpr w sc t
-      | _ => []) ++ shExpr w sc b
+  | .sum _ _ cs => cs.attach.flatMap fun ⟨Label.mk _ t es, _hm⟩ =>
+      shTel w sc t ++ es.attach.flatMap fun ⟨a, _hm'⟩ =>
+        shExpr w (t.foldr (fun (x, _) s => s.insert x) sc) a
+  | .letE (.mk us idx) b =>
+    have := Grp.sizeOf_toList us idx
+    us.toList.attach.flatMap (fun ⟨u, _hm⟩ => match u, _hm with
+      | .defn _ _ a t, _hm => shExpr w sc a ++ shExpr w sc t
+      | _, _ => []) ++ shExpr w sc b
   | .acc m _ => shMexp w sc m
-  | .segT m fs => shMexp w sc m ++ fs.flatMap fun (_, a) => match a with
-      | .tm a => shExpr w sc a
-      | _ => []
+  | .segT m fs => shMexp w sc m ++ fs.attach.flatMap fun ⟨(_, a), _hm⟩ => match a, _hm with
+      | .tm a, _hm => shExpr w sc a
+      | _, _ => []
   | .new m => shMexp w sc m
   | .app a b => shExpr w sc a ++ shExpr w sc b
   | .pair a b => shExpr w sc a ++ shExpr w sc b
   | .fst a | .snd a | .proj a _ | .projU a _ | .refl a | .lapp a _ | .cpi _ a => shExpr w sc a
-  | .con _ as => as.flatMap (shExpr w sc)
-  | .idT a x y => [a, x, y].flatMap (shExpr w sc)
-  | .idJ a x c d y p => [a, x, c, d, y, p].flatMap (shExpr w sc)
+  | .con _ as => as.attach.flatMap fun ⟨a, _hm⟩ => shExpr w sc a
+  | .idT a x y => shExpr w sc a ++ shExpr w sc x ++ shExpr w sc y
+  | .idJ a x c d y p =>
+    shExpr w sc a ++ shExpr w sc x ++ shExpr w sc c ++ shExpr w sc d ++ shExpr w sc y
+      ++ shExpr w sc p
   | _ => []
+termination_by SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 
 /-- the names in a telescope that shadow a name in scope -/
-partial def shTel (w : String) (sc : SSet) (t : List (String × Exp)) : List String :=
+def shTel (w : String) (sc : SSet) (t : List (String × Exp)) : List String :=
   match t with
   | [] => []
   | (x, a) :: t => shNew w sc x ++ shExpr w sc a ++ shTel w (sc.insert x) t
+termination_by SizeOf.sizeOf t
+decreasing_by all_goals size_decr
 
 /-- the names in a module expression that shadow a name in scope -/
-partial def shMexp (w : String) (sc : SSet) (m : MExp) : List String :=
+def shMexp (w : String) (sc : SSet) (m : MExp) : List String :=
   match m with
   | .var _ => []
   | .sub a _ => shMexp w sc a
-  | .app a as => shMexp w sc a ++ as.flatMap fun x => match x with
-    | .tm e => shExpr w sc e
-    | _ => []
+  | .app a as => shMexp w sc a ++ as.attach.flatMap fun ⟨x, _hm⟩ => match x, _hm with
+    | .tm e, _hm => shExpr w sc e
+    | _, _ => []
+termination_by SizeOf.sizeOf m
+decreasing_by all_goals size_decr
 end
 
 /-- the names that shadow a variable or level in scope, with where they occur -/
@@ -1272,105 +1541,115 @@ def renLv (ren : Ren) : Lv → Lv
   | .max a b => .max (renLv ren a) (renLv ren b)
   | .zero => .zero
 
-mutual
-/-- gives the binders of an expression unique internal names `x\x01pre n` -/
-partial def binderE (pre : String) (e0 : Exp) : Exp := (bGo pre {} 0 e0).2
-
 /-- a fresh internal name for the binder `x` (`_` stays `_`) -/
-partial def bBind (pre : String) (ren : Ren) (n : Nat) (x : String) : String × Ren × Nat :=
+def bBind (pre : String) (ren : Ren) (n : Nat) (x : String) : String × Ren × Nat :=
   if x == "_" then (x, ren.erase x, n)
   else let x' := x ++ "\x01" ++ pre ++ toString n; (x', ren.insert x x', n + 1)
 
-/-- gives the binders of an expression internal names, numbered from `n` -/
-partial def bGo (pre : String) (ren : Ren) (n : Nat) (e : Exp) : Nat × Exp :=
-  let go := bGo pre
-  let one := fun (f : Exp → Exp) (a : Exp) => let (n1, a') := go ren n a; (n1, f a')
-  let two := fun (f : Exp → Exp → Exp) (a b : Exp) =>
-    let (n1, a') := go ren n a
-    let (n2, b') := go ren n1 b
-    (n2, f a' b')
+mutual
+/-- gives internal names to the binders of an expression, numbered from `n` -/
+def bGo (pre : String) (ren : Ren) (n : Nat) (e : Exp) : Nat × Exp :=
   match e with
   | .var x => (n, .var (ren.getD x x))
   | .U l => (n, .U (renLv ren l))
-  | .app a b => two .app a b
+  | .app a b =>
+    let (n1, a') := bGo pre ren n a
+    let (n2, b') := bGo pre ren n1 b
+    (n2, .app a' b')
   | .lam x b =>
     let (x', ren', n1) := bBind pre ren n x
-    let (n2, b') := go ren' n1 b
+    let (n2, b') := bGo pre ren' n1 b
     (n2, .lam x' b')
   | .pi x a b =>
-    let (n1, a') := go ren n a
+    let (n1, a') := bGo pre ren n a
     let (x', ren', n2) := bBind pre ren n1 x
-    let (n3, b') := go ren' n2 b
+    let (n3, b') := bGo pre ren' n2 b
     (n3, .pi x' a' b')
   | .sig x a b =>
-    let (n1, a') := go ren n a
+    let (n1, a') := bGo pre ren n a
     let (x', ren', n2) := bBind pre ren n1 x
-    let (n3, b') := go ren' n2 b
+    let (n3, b') := bGo pre ren' n2 b
     (n3, .sig x' a' b')
   | .lpi x a =>
     let (x', ren', n1) := bBind pre ren n x
-    let (n2, a') := go ren' n1 a
+    let (n2, a') := bGo pre ren' n1 a
     (n2, .lpi x' a')
   | .llam x a =>
     let (x', ren', n1) := bBind pre ren n x
-    let (n2, a') := go ren' n1 a
+    let (n2, a') := bGo pre ren' n1 a
     (n2, .llam x' a')
-  | .lapp a l => let (n1, a') := go ren n a; (n1, .lapp a' (renLv ren l))
+  | .lapp a l => let (n1, a') := bGo pre ren n a; (n1, .lapp a' (renLv ren l))
   | .cpi cs a =>
-    let (n1, a') := go ren n a
+    let (n1, a') := bGo pre ren n a
     (n1, .cpi (cs.map fun c => ⟨renLv ren c.l, c.rel, renLv ren c.m⟩) a')
-  | .letE g b =>
-    let (n1, us') := mapL (fun k u => match u with
-      | .defn i x a t =>
-        let (k1, a') := go ren k a
-        let (k2, t') := go ren k1 t
+  | .letE (.mk us idx) b =>
+    have := Grp.sizeOf_toList us idx
+    let (n1, us') := mapL (fun k (⟨u, _hm⟩ : Subtype (· ∈ us.toList)) => match u, _hm with
+      | .defn i x a t, _hm =>
+        let (k1, a') := bGo pre ren k a
+        let (k2, t') := bGo pre ren k1 t
         (k2, Decl.defn i x a' t')
-      | _ => (k, u)) n g.units.toList
-    let (n2, b') := go ren n1 b
+      | u, _ => (k, u)) n us.toList.attach
+    let (n2, b') := bGo pre ren n1 b
     (n2, Exp.mkLet us' b')
   | .sum t ix cs =>
-    let (n0, ix') := mapL (fun k (x, a) => let (k', a') := go ren k a; (k', (ren.getD x x, a'))) n ix
-    let (n1, cs') := mapL (fun k (Label.mk c tel es) =>
+    let (n0, ix') := mapL (fun k (⟨(x, a), _hm⟩ : Subtype (· ∈ ix)) =>
+      let (k', a') := bGo pre ren k a; (k', (ren.getD x x, a'))) n ix.attach
+    let (n1, cs') := mapL (fun k (⟨Label.mk c tel es, _hm⟩ : Subtype (· ∈ cs)) =>
       let (k', tel') := bTel pre ren k tel
       let ren' := tel.foldr (fun (x, _) r => r.erase x) ren
-      let (k'', es') := mapL (go ren') k' es
-      (k'', Label.mk c tel' es')) n0 cs
+      let (k'', es') := mapL (fun k (⟨a, _hm'⟩ : Subtype (· ∈ es)) => bGo pre ren' k a) k' es.attach
+      (k'', Label.mk c tel' es')) n0 cs.attach
     (n1, .sum t ix' cs')
-  | .con c as => let (n1, as') := mapL (go ren) n as; (n1, .con c as')
+  | .con c as =>
+    let (n1, as') := mapL (fun k (⟨a, _hm⟩ : Subtype (· ∈ as)) => bGo pre ren k a) n as.attach
+    (n1, .con c as')
   | .split t sk bs on =>
-    let (n1, bs') := mapL (fun k (Branch.mk c xs rs b) =>
+    let (n1, bs') := mapL (fun k (⟨Branch.mk c xs rs b, _hm⟩ : Subtype (· ∈ bs)) =>
       let (xs', ren1, k1) := xs.foldl (fun (acc, r, kk) x =>
         let (x', r', kk') := bBind pre r kk x; (acc ++ [x'], r', kk')) ([], ren, k)
       let (ys', ren2, k2) := (recNames rs).foldl (fun (acc, r, kk) x =>
         let (x', r', kk') := bBind pre r kk x; (acc ++ [x'], r', kk')) ([], ren1, k1)
-      let (k3, b') := go ren2 k2 b
-      (k3, Branch.mk c xs' ((rs.zip ys').map fun (RecR.mk j m es _, y) => RecR.mk j m es y) b')) n bs
+      let (k3, b') := bGo pre ren2 k2 b
+      (k3, Branch.mk c xs' ((rs.zip ys').map fun (RecR.mk j m es _, y) => RecR.mk j m es y) b'))
+      n bs.attach
     (n1, .split t sk bs' on)
-  | .pair a b => two .pair a b
-  | .fst a => one .fst a
-  | .snd a => one .snd a
-  | .proj a l => one (.proj · l) a
-  | .projU a l => one (.projU · l) a
-  | .mem m as l a => one (.mem m as l) a
+  | .pair a b =>
+    let (n1, a') := bGo pre ren n a
+    let (n2, b') := bGo pre ren n1 b
+    (n2, .pair a' b')
+  | .fst a => let (n1, a') := bGo pre ren n a; (n1, .fst a')
+  | .snd a => let (n1, a') := bGo pre ren n a; (n1, .snd a')
+  | .proj a l => let (n1, a') := bGo pre ren n a; (n1, .proj a' l)
+  | .projU a l => let (n1, a') := bGo pre ren n a; (n1, .projU a' l)
+  | .mem m as l a => let (n1, a') := bGo pre ren n a; (n1, .mem m as l a')
   | .idT a x y =>
-    match mapL (go ren) n [a, x, y] with
-    | (n1, [a', x', y']) => (n1, .idT a' x' y')
-    | _ => (n, e)
-  | .refl a => one .refl a
+    let (n1, a') := bGo pre ren n a
+    let (n2, x') := bGo pre ren n1 x
+    let (n3, y') := bGo pre ren n2 y
+    (n3, .idT a' x' y')
+  | .refl a => let (n1, a') := bGo pre ren n a; (n1, .refl a')
   | .idJ a x c d y p =>
-    match mapL (go ren) n [a, x, c, d, y, p] with
-    | (n1, [a', x', c', d', y', p']) => (n1, .idJ a' x' c' d' y' p')
-    | _ => (n, e)
+    let (n1, a') := bGo pre ren n a
+    let (n2, x') := bGo pre ren n1 x
+    let (n3, c') := bGo pre ren n2 c
+    let (n4, d') := bGo pre ren n3 d
+    let (n5, y') := bGo pre ren n4 y
+    let (n6, p') := bGo pre ren n5 p
+    (n6, .idJ a' x' c' d' y' p')
   | .acc m x => let (n1, m') := bGoM pre ren n m; (n1, .acc m' x)
   | .segT m fs =>
     let (n1, m') := bGoM pre ren n m
-    let (n2, fs') := mapL (fun k (x, a) => let (k', a') := bGoA pre ren k a; (k', (x, a'))) n1 fs
+    let (n2, fs') := mapL (fun k (⟨(x, a), _hm⟩ : Subtype (· ∈ fs)) =>
+      let (k', a') := bGoA pre ren k a; (k', (x, a'))) n1 fs.attach
     (n2, .segT m' fs')
   | .new m => let (n1, m') := bGoM pre ren n m; (n1, .new m')
   | _ => (n, e)
+termination_by SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 
 /-- a constructor telescope: the field names stay, and hide the outer renamings -/
-partial def bTel (pre : String) (ren : Ren) (k : Nat) (tel : List (String × Exp)) :
+def bTel (pre : String) (ren : Ren) (k : Nat) (tel : List (String × Exp)) :
     Nat × List (String × Exp) :=
   match tel with
   | [] => (k, [])
@@ -1378,26 +1657,35 @@ partial def bTel (pre : String) (ren : Ren) (k : Nat) (tel : List (String × Exp
     let (k1, a') := bGo pre ren k a
     let (k2, t') := bTel pre (ren.erase x) k1 t
     (k2, (x, a') :: t')
+termination_by SizeOf.sizeOf tel
+decreasing_by all_goals size_decr
 
 /-- gives internal names to the binders in a module expression -/
-partial def bGoM (pre : String) (ren : Ren) (n : Nat) (m : MExp) : Nat × MExp :=
+def bGoM (pre : String) (ren : Ren) (n : Nat) (m : MExp) : Nat × MExp :=
   match m with
   | .var _ => (n, m)
   | .sub a x => let (n1, a') := bGoM pre ren n a; (n1, .sub a' x)
   | .app a as =>
     let (n1, a') := bGoM pre ren n a
-    let (n2, as') := mapL (bGoA pre ren) n1 as
+    let (n2, as') := mapL (fun k (⟨b, _hm⟩ : Subtype (· ∈ as)) => bGoA pre ren k b) n1 as.attach
     (n2, .app a' as')
+termination_by SizeOf.sizeOf m
+decreasing_by all_goals size_decr
 
 /-- gives internal names to the binders in an argument -/
-partial def bGoA (pre : String) (ren : Ren) (n : Nat) (a : Arg) : Nat × Arg :=
+def bGoA (pre : String) (ren : Ren) (n : Nat) (a : Arg) : Nat × Arg :=
   match a with
   | .tm e => let (n1, e') := bGo pre ren n e; (n1, .tm e')
   | .lv l => (n, .lv (renLv ren l))
+termination_by SizeOf.sizeOf a
+decreasing_by all_goals size_decr
 end
 
+/-- gives the binders of an expression unique internal names `x\x01pre n` -/
+def binderE (pre : String) (e0 : Exp) : Exp := (bGo pre {} 0 e0).2
+
 /-- gives unique internal names to the binders in the arguments of a module expression -/
-partial def binderM (pre : String) (m : MExp) : MExp :=
+def binderM (pre : String) (m : MExp) : MExp :=
   match m with
   | .var _ => m
   | .sub a x => .sub (binderM pre a) x
@@ -1406,35 +1694,31 @@ partial def binderM (pre : String) (m : MExp) : MExp :=
     | .lv _ => a')
 
 /-- gives unique internal names to the binders of every declaration -/
-partial def binderUnits (us : List Decl) : List Decl :=
-  us.map fun u => match u with
-    | .defn i x a b => .defn i x (binderE (i ++ ":") a) (binderE (i ++ "=") b)
-    | .par i x a => .par i x (binderE (i ++ ":") a)
-    | .mod i x k us _ => Decl.mkMod i x k (binderUnits us)
-    | .inst i x m => .inst i x (binderM (i ++ "=") m)
-    | .dir d => .dir (match d with
-      | .normal e => .normal (binderE "dir" e)
-      | .type e => .type (binderE "dir" e)
-      | .conv a b => .conv (binderE "dir1" a) (binderE "dir2" b)
-      | .fails vs => .fails (binderUnits vs))
-    | _ => u
+def binderUnits (us : List Decl) : List Decl :=
+  us.attach.map fun ⟨u, _hm⟩ => match u, _hm with
+    | .defn i x a b, _ => .defn i x (binderE (i ++ ":") a) (binderE (i ++ "=") b)
+    | .par i x a, _ => .par i x (binderE (i ++ ":") a)
+    | .mod i x k us _, _hm => Decl.mkMod i x k (binderUnits us)
+    | .inst i x m, _ => .inst i x (binderM (i ++ "=") m)
+    | .dir d, _hm => .dir (match d, _hm with
+      | .normal e, _ => .normal (binderE "dir" e)
+      | .type e, _ => .type (binderE "dir" e)
+      | .conv a b, _ => .conv (binderE "dir1" a) (binderE "dir2" b)
+      | .fails vs, _hm => .fails (binderUnits vs))
+    | u, _ => u
+termination_by SizeOf.sizeOf us
+decreasing_by all_goals size_decr
 
 ------------------------------------------------------------------------
 -- Strict positivity (port of Term.hs)
 
 /-- the immediate subexpressions, including those of lets and of module expressions -/
 def tSubExps (e : Exp) : List Exp :=
-  let mexps := fun (m : MExp) =>
-    let rec go (m : MExp) : List Exp := match m with
-      | .var _ => []
-      | .sub n _ => go n
-      | .app n as => go n ++ as.filterMap fun a => match a with | .tm a => some a | _ => none
-    go m
   match e with
   | .app a b => [a, b]
   | .lam _ b => [b]
   | .pi _ a b => [a, b]
-  | .letE g b => g.units.toList.flatMap (fun u => match u with
+  | .letE (.mk us _) b => us.toList.flatMap (fun u => match u with
       | .defn _ _ a t => [a, t]
       | _ => []) ++ [b]
   | .sum _ ix cs => ix.map (·.2) ++ cs.flatMap fun (Label.mk _ tel es) => tel.map (·.2) ++ es
@@ -1446,55 +1730,125 @@ def tSubExps (e : Exp) : List Exp :=
   | .cpi _ a => [a]
   | .idT a x y => [a, x, y]
   | .idJ a x c d y p => [a, x, c, d, y, p]
-  | .acc m _ => mexps m
-  | .segT m fs => mexps m ++ fs.filterMap fun (_, a) => match a with | .tm a => some a | _ => none
-  | .new m => mexps m
-  | .mem m as _ a => mexps m ++ as.filterMap (fun x => match x with | .tm x => some x | _ => none) ++ [a]
+  | .acc m _ => tMargs m
+  | .segT m fs => tMargs m ++ fs.filterMap fun (_, a) => match a with | .tm a => some a | _ => none
+  | .new m => tMargs m
+  | .mem m as _ a => tMargs m ++ as.filterMap (fun x => match x with | .tm x => some x | _ => none) ++ [a]
   | _ => []
 
+/-- an immediate subexpression is smaller than the expression -/
+theorem tSubExps_sizeOf {x e : Exp} (h : x ∈ tSubExps e) : SizeOf.sizeOf x < SizeOf.sizeOf e := by
+  cases e with
+  | letE g b =>
+    cases g with
+    | mk us idx =>
+    have hg := Grp.sizeOf_toList us idx
+    simp only [tSubExps, List.mem_append, List.mem_flatMap, List.mem_singleton] at h
+    rcases h with ⟨u, hu, hx⟩ | rfl
+    · have := List.sizeOf_lt_of_mem hu
+      cases u <;> simp at hx
+      rcases hx with rfl | rfl <;> simp at this hg ⊢ <;> omega
+    · simp; omega
+  | sum t ix cs =>
+    simp only [tSubExps, List.mem_append, List.mem_flatMap, List.mem_map] at h
+    rcases h with ⟨⟨y, a⟩, hp, rfl⟩ | ⟨l, hl, hx⟩
+    · have := List.sizeOf_lt_of_mem hp; simp at this ⊢; omega
+    · have := List.sizeOf_lt_of_mem hl
+      cases l with
+      | mk c tel es =>
+      simp only [List.mem_append, List.mem_map] at hx
+      rcases hx with ⟨⟨y, a⟩, hp, rfl⟩ | hx
+      · have := List.sizeOf_lt_of_mem hp; simp at *; omega
+      · have := List.sizeOf_lt_of_mem hx; simp at *; omega
+  | split t k bs on =>
+    simp only [tSubExps, List.mem_map] at h
+    obtain ⟨br, hb, hx⟩ := h
+    have := List.sizeOf_lt_of_mem hb
+    cases br with
+    | mk c xs rs b => simp at hx; subst hx; simp at *; omega
+  | con c as => simp only [tSubExps] at h; have := List.sizeOf_lt_of_mem h; simp; omega
+  | acc m y => simp only [tSubExps] at h; have := tMargs_sizeOf m x h; simp; omega
+  | new m => simp only [tSubExps] at h; have := tMargs_sizeOf m x h; simp; omega
+  | segT m fs =>
+    simp only [tSubExps, List.mem_append] at h
+    rcases h with h | h
+    · have := tMargs_sizeOf m x h; simp; omega
+    · simp only [List.mem_filterMap] at h
+      obtain ⟨⟨s, a⟩, ha, hx⟩ := h
+      have := List.sizeOf_lt_of_mem ha
+      cases a <;> simp at hx
+      subst hx; simp at this ⊢; omega
+  | mem m as l a =>
+    simp only [tSubExps, List.mem_append, List.mem_singleton] at h
+    rcases h with (h | h) | rfl
+    · have := tMargs_sizeOf m x h; simp; omega
+    · have := sizeOf_tm_lt h; simp; omega
+    · simp; omega
+  | _ =>
+    simp [tSubExps] at h
+    all_goals (rcases h with rfl | rfl | rfl | rfl | rfl | rfl <;> (simp; try omega))
+
 /-- whether the name `d` occurs in an expression -/
-partial def occursE (d : String) (e : Exp) : Bool :=
+def occursE (d : String) (e : Exp) : Bool :=
   match e with
   | .var x => x == d
-  | _ => (tSubExps e).any (occursE d)
+  | e => (tSubExps e).attach.any fun ⟨x, hx⟩ =>
+    have := tSubExps_sizeOf hx
+    occursE d x
+termination_by SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 
-/-- the term arguments of a module expression -/
-partial def tMargs (m : MExp) : List Exp :=
-  match m with
-  | .var _ => []
-  | .sub n _ => tMargs n
-  | .app n as => tMargs n ++ as.filterMap fun a => match a with | .tm a => some a | _ => none
+/-- an element of a prefix of a list is smaller than the list -/
+theorem sizeOf_mem_takeWhile {p : Decl → Bool} {x : Decl} {l : List Decl}
+    (h : x ∈ l.takeWhile p) : SizeOf.sizeOf x < SizeOf.sizeOf l :=
+  List.sizeOf_lt_of_mem (List.takeWhile_subset p h)
 
 mutual
 /-- the mutual groups (maximal runs of definitions) of declarations, also the nested ones -/
-partial def tGroups (us : List Decl) : List (List Decl) :=
+def tGroups (us : List Decl) : List (List Decl) :=
   match us with
   | [] => []
   | u :: rest =>
-    match u with
+    match _hu : u with
     | .defn .. =>
-      let g := us.takeWhile Decl.isDef
-      let rest' := us.dropWhile Decl.isDef
-      g :: g.flatMap tInUnit ++ tGroups rest'
+      -- u is a definition: the group is u and the definitions after it
+      let g := u :: rest.takeWhile Decl.isDef
+      let rest' := rest.dropWhile Decl.isDef
+      have := sizeOf_dropWhile_le Decl.isDef rest
+      g :: (tInUnit u ++ (rest.takeWhile Decl.isDef).attach.flatMap fun ⟨v, hv⟩ =>
+        have := sizeOf_mem_takeWhile hv
+        tInUnit v) ++ tGroups rest'
     | _ => tInUnit u ++ tGroups rest
+termination_by SizeOf.sizeOf us
+decreasing_by all_goals size_decr
 
 /-- the mutual groups nested in a declaration -/
-partial def tInUnit (v : Decl) : List (List Decl) :=
+def tInUnit (v : Decl) : List (List Decl) :=
   match v with
   | .defn _ _ a b => tInExp a ++ tInExp b
   | .par _ _ a => tInExp a
   | .mod _ _ _ vs _ => tGroups vs
-  | .inst _ _ m => (tMargs m).flatMap tInExp
+  | .inst _ _ m => (tMargs m).attach.flatMap fun ⟨x, hx⟩ =>
+      have := tMargs_sizeOf m x hx
+      tInExp x
   | .dir (.normal e) => tInExp e
   | .dir (.type e) => tInExp e
   | .dir (.conv a b) => tInExp a ++ tInExp b
   | _ => []
+termination_by SizeOf.sizeOf v
+decreasing_by all_goals size_decr
 
 /-- the mutual groups in the lets of an expression -/
-partial def tInExp (e : Exp) : List (List Decl) :=
+def tInExp (e : Exp) : List (List Decl) :=
   match e with
-  | .letE g b => tGroups g.units.toList ++ tInExp b
-  | _ => (tSubExps e).flatMap tInExp
+  | .letE (.mk us idx) b =>
+    have := Grp.sizeOf_toList us idx
+    tGroups us.toList ++ tInExp b
+  | e => (tSubExps e).attach.flatMap fun ⟨x, hx⟩ =>
+    have := tSubExps_sizeOf hx
+    tInExp x
+termination_by SizeOf.sizeOf e
+decreasing_by all_goals size_decr
 end
 
 /-- the number of indices and the constructors of a data type definition (a sum under its lambdas) -/
@@ -1514,7 +1868,7 @@ def dataParams (k : Nat) (e0 : Exp) : List (String ⊕ String) :=
   all'.take (all'.length - k)
 
 /-- the strict positivity error of a field type of the data type `d`, if any -/
-partial def fieldError (d : String) (ps : List (String ⊕ String)) (k : Nat) (t : Exp) : Option String :=
+def fieldError (d : String) (ps : List (String ⊕ String)) (k : Nat) (t : Exp) : Option String :=
   if !occursE d t then none else
   match t with
   | .pi _ a b =>
@@ -1564,17 +1918,19 @@ def positivityReport (us : List Decl) : List String :=
 def termErrors (_whole part : List Decl) : List String := positivityReport part
 
 /-- a `fails` block with a placement or termination error is replaced by that error -/
-partial def failsTerm (whole : List Decl) (u : Decl) : Decl :=
+def failsTerm (whole : List Decl) (u : Decl) : Decl :=
   match u with
   | .dir (.fails vs) =>
     let errs := (splitReport vs).map ("#placement: a split or a data type in " ++ ·)
       ++ (recordReport vs).map ("#placement: in a record: " ++ ·)
       ++ (termErrors whole vs).map ("#termination: " ++ ·)
     match errs with
-    | [] => .dir (.fails (vs.map (failsTerm whole)))
+    | [] => .dir (.fails (vs.attach.map fun ⟨v, _hm⟩ => failsTerm whole v))
     | m :: _ => .dir (.fails [.dir (.normal (.var m))])
-  | .mod i x k vs _ => Decl.mkMod i x k (vs.map (failsTerm whole))
+  | .mod i x k vs _ => Decl.mkMod i x k (vs.attach.map fun ⟨v, _hm⟩ => failsTerm whole v)
   | _ => u
+termination_by SizeOf.sizeOf u
+decreasing_by all_goals size_decr
 
 ------------------------------------------------------------------------
 -- Entry point

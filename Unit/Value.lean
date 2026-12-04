@@ -21,6 +21,7 @@ needed, under the lock strategy.
 * `budgetDeadline` and `overBudget`: a time budget that stops a runaway
   declaration.
 * `same`: pointer equality, as a shortcut.
+* `defaultFuel`: the fuel of evaluation, reduction and conversion.
 -/
 
 public section
@@ -197,5 +198,15 @@ initialize budgetTick : IO.Ref Nat ← IO.mkRef 0
 
 /-- the same heap object (a shortcut only) -/
 @[implemented_by ptrEqImpl] def same {α : Type} (_a _b : α) : Bool := false
+
+/-- the fuel given to evaluation, weak head reduction, conversion and
+read-back at their entry points.  These can diverge, so each of their
+recursive functions takes a first argument `fuel` and recursion is
+structural on it: every recursive call consumes one unit, and when the fuel
+is exhausted the function returns an error value (`.err "out of fuel"`, an
+error, or `false` for conversion).  Fuel measures the depth of the
+recursion, not the number of steps, so this ample constant (a scalar) is
+never exhausted in practice. -/
+def defaultFuel : Nat := 4611686018427387903
 
 end Unit

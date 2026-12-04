@@ -412,15 +412,17 @@ def recMot (t c : String) (j : Int) : String := "%mot" ++ toString j ++ "\x01" +
 /-- the internal name of the field j in the type of its recursive result -/
 def recFld (t c : String) (j : Int) : String := "%fld" ++ toString j ++ "\x01" ++ t ++ "/" ++ c
 
+/-- the head of an application (through term and level applications) -/
+def headE : Exp → Exp
+  | .app a _ => headE a
+  | .lapp a _ => headE a
+  | e => e
+
 /-- the shape of a field of the data type d: `some n` when it is recursive -/
-partial def recShape (d : String) (t : Exp) : Option Nat :=
+def recShape (d : String) (t : Exp) : Option Nat :=
   match t with
   | .pi _ _ b => (recShape d b).map (· + 1)
   | _ =>
-    let rec headE : Exp → Exp
-      | .app a _ => headE a
-      | .lapp a _ => headE a
-      | e => e
     match headE t with
     | .var i => if i == d then some 0 else none
     | _ => none
@@ -430,103 +432,181 @@ partial def recShape (d : String) (t : Exp) : Option Nat :=
 
 mutual
 /-- rename free variables (binders are unique, so no capture) -/
-partial def renameVars (ren : List (String × String)) (e : Exp) : Exp :=
+def renameVars (ren : List (String × String)) (e : Exp) : Exp :=
   if ren.isEmpty then e else
-  let go := renameVars ren
   match e with
   | .var x => .var ((ren.lookup x).getD x)
-  | .app a b => .app (go a) (go b)
-  | .lam x b => .lam x (go b)
-  | .pi x a b => .pi x (go a) (go b)
-  | .letE g b => .letE (mkGrp (g.units.toList.map (renameUnit ren))) (go b)
-  | .sum i ix cs => .sum i (ix.map fun (x, a) => (x, go a))
-      (cs.map fun (.mk c tel es) => .mk c (tel.map fun (x, a) => (x, go a)) (es.map go))
-  | .con c as => .con c (as.map go)
-  | .split i k bs on => .split i k (bs.map fun (.mk c xs rs b) =>
-      .mk c xs (rs.map fun (.mk j n es y) => .mk j n (es.map go) y) (go b)) on
-  | .sig x a b => .sig x (go a) (go b)
-  | .pair a b => .pair (go a) (go b)
-  | .fst a => .fst (go a)
-  | .snd a => .snd (go a)
-  | .proj a l => .proj (go a) l
-  | .projU a l => .projU (go a) l
-  | .idT a x y => .idT (go a) (go x) (go y)
-  | .refl a => .refl (go a)
-  | .idJ a x c d y p => .idJ (go a) (go x) (go c) (go d) (go y) (go p)
-  | .lpi x a => .lpi x (go a)
-  | .llam x a => .llam x (go a)
-  | .lapp a l => .lapp (go a) l
-  | .cpi cs a => .cpi cs (go a)
+  | .app a b => .app (renameVars ren a) (renameVars ren b)
+  | .lam x b => .lam x (renameVars ren b)
+  | .pi x a b => .pi x (renameVars ren a) (renameVars ren b)
+  | .letE (.mk ⟨us⟩ _) b => .letE (mkGrp (renameUnits ren us)) (renameVars ren b)
+  | .sum i ix cs => .sum i (renameTel ren ix) (renameLabels ren cs)
+  | .con c as => .con c (renameExps ren as)
+  | .split i k bs on => .split i k (renameBranches ren bs) on
+  | .sig x a b => .sig x (renameVars ren a) (renameVars ren b)
+  | .pair a b => .pair (renameVars ren a) (renameVars ren b)
+  | .fst a => .fst (renameVars ren a)
+  | .snd a => .snd (renameVars ren a)
+  | .proj a l => .proj (renameVars ren a) l
+  | .projU a l => .projU (renameVars ren a) l
+  | .idT a x y => .idT (renameVars ren a) (renameVars ren x) (renameVars ren y)
+  | .refl a => .refl (renameVars ren a)
+  | .idJ a x c d y p => .idJ (renameVars ren a) (renameVars ren x) (renameVars ren c)
+      (renameVars ren d) (renameVars ren y) (renameVars ren p)
+  | .lpi x a => .lpi x (renameVars ren a)
+  | .llam x a => .llam x (renameVars ren a)
+  | .lapp a l => .lapp (renameVars ren a) l
+  | .cpi cs a => .cpi cs (renameVars ren a)
   | .acc m x => .acc (renameM ren m) x
-  | .segT m fs => .segT (renameM ren m) (fs.map fun (x, a) => (x, renameArg ren a))
+  | .segT m fs => .segT (renameM ren m) (renameFields ren fs)
   | .new m => .new (renameM ren m)
-  | .mem m as x a => .mem (renameM ren m) (as.map (renameArg ren)) x (go a)
+  | .mem m as x a => .mem (renameM ren m) (renameArgs ren as) x (renameVars ren a)
   | _ => e
 
+/-- `renameVars` on each expression of a list -/
+def renameExps (ren : List (String × String)) : List Exp → List Exp
+  | [] => []
+  | a :: as => renameVars ren a :: renameExps ren as
+
+/-- `renameVars` on the types of a telescope -/
+def renameTel (ren : List (String × String)) : List (String × Exp) → List (String × Exp)
+  | [] => []
+  | (x, a) :: tel => (x, renameVars ren a) :: renameTel ren tel
+
+/-- `renameVars` in the fields and target indices of the labels of a sum -/
+def renameLabels (ren : List (String × String)) : List Label → List Label
+  | [] => []
+  | .mk c tel es :: ls => .mk c (renameTel ren tel) (renameExps ren es) :: renameLabels ren ls
+
+/-- `renameVars` in the indices of recursive results -/
+def renameRecRs (ren : List (String × String)) : List RecR → List RecR
+  | [] => []
+  | .mk j n es y :: rs => .mk j n (renameExps ren es) y :: renameRecRs ren rs
+
+/-- `renameVars` in the recursive results and bodies of the branches of a split -/
+def renameBranches (ren : List (String × String)) : List Branch → List Branch
+  | [] => []
+  | .mk c xs rs b :: bs => .mk c xs (renameRecRs ren rs) (renameVars ren b) :: renameBranches ren bs
+
 /-- rename the free variables of a module argument -/
-partial def renameArg (ren : List (String × String)) : Arg → Arg
+def renameArg (ren : List (String × String)) : Arg → Arg
   | .tm x => .tm (renameVars ren x)
   | a => a
 
+/-- `renameArg` on each argument of a list -/
+def renameArgs (ren : List (String × String)) : List Arg → List Arg
+  | [] => []
+  | a :: as => renameArg ren a :: renameArgs ren as
+
+/-- `renameArg` on the fixed parameters of a segment type -/
+def renameFields (ren : List (String × String)) : List (String × Arg) → List (String × Arg)
+  | [] => []
+  | (x, a) :: fs => (x, renameArg ren a) :: renameFields ren fs
+
 /-- rename the free variables of the arguments of a module expression -/
-partial def renameM (ren : List (String × String)) : MExp → MExp
+def renameM (ren : List (String × String)) : MExp → MExp
   | .var x => .var x
   | .sub n x => .sub (renameM ren n) x
-  | .app n as => .app (renameM ren n) (as.map (renameArg ren))
+  | .app n as => .app (renameM ren n) (renameArgs ren as)
 
 /-- rename the free variables of a definition -/
-partial def renameUnit (ren : List (String × String)) : Decl → Decl
+def renameUnit (ren : List (String × String)) : Decl → Decl
   | .defn i x a b => .defn i x (renameVars ren a) (renameVars ren b)
   | u => u
+
+/-- `renameUnit` on each unit of a list -/
+def renameUnits (ren : List (String × String)) : List Decl → List Decl
+  | [] => []
+  | u :: us => renameUnit ren u :: renameUnits ren us
 end
 
 mutual
 /-- the holes of a term whose filling failed become `unfilled` -/
-partial def unfilledHoles (e : Exp) : Exp :=
-  let go := unfilledHoles
+def unfilledHoles (e : Exp) : Exp :=
   match e with
   | .hole => .unfilled
-  | .app a b => .app (go a) (go b)
-  | .lam x b => .lam x (go b)
-  | .pi x a b => .pi x (go a) (go b)
-  | .letE g b => .letE (mkGrp (g.units.toList.map fun u =>
-      match u with
-      | .defn i x a b => .defn i x (go a) (go b)
-      | _ => u)) (go b)
-  | .sum i ix cs => .sum i (ix.map fun (x, a) => (x, go a))
-      (cs.map fun (.mk c tel es) => .mk c (tel.map fun (x, a) => (x, go a)) (es.map go))
-  | .con c as => .con c (as.map go)
-  | .split i k bs on => .split i k (bs.map fun (.mk c xs rs b) =>
-      .mk c xs (rs.map fun (.mk j n es y) => .mk j n (es.map go) y) (go b)) on
-  | .sig x a b => .sig x (go a) (go b)
-  | .pair a b => .pair (go a) (go b)
-  | .fst a => .fst (go a)
-  | .snd a => .snd (go a)
-  | .proj a l => .proj (go a) l
-  | .projU a l => .projU (go a) l
-  | .idT a x y => .idT (go a) (go x) (go y)
-  | .refl a => .refl (go a)
-  | .idJ a x c d y p => .idJ (go a) (go x) (go c) (go d) (go y) (go p)
-  | .lpi x a => .lpi x (go a)
-  | .llam x a => .llam x (go a)
-  | .lapp a l => .lapp (go a) l
-  | .cpi cs a => .cpi cs (go a)
+  | .app a b => .app (unfilledHoles a) (unfilledHoles b)
+  | .lam x b => .lam x (unfilledHoles b)
+  | .pi x a b => .pi x (unfilledHoles a) (unfilledHoles b)
+  | .letE (.mk ⟨us⟩ _) b => .letE (mkGrp (unfilledUnits us)) (unfilledHoles b)
+  | .sum i ix cs => .sum i (unfilledTel ix) (unfilledLabels cs)
+  | .con c as => .con c (unfilledExps as)
+  | .split i k bs on => .split i k (unfilledBranches bs) on
+  | .sig x a b => .sig x (unfilledHoles a) (unfilledHoles b)
+  | .pair a b => .pair (unfilledHoles a) (unfilledHoles b)
+  | .fst a => .fst (unfilledHoles a)
+  | .snd a => .snd (unfilledHoles a)
+  | .proj a l => .proj (unfilledHoles a) l
+  | .projU a l => .projU (unfilledHoles a) l
+  | .idT a x y => .idT (unfilledHoles a) (unfilledHoles x) (unfilledHoles y)
+  | .refl a => .refl (unfilledHoles a)
+  | .idJ a x c d y p => .idJ (unfilledHoles a) (unfilledHoles x) (unfilledHoles c)
+      (unfilledHoles d) (unfilledHoles y) (unfilledHoles p)
+  | .lpi x a => .lpi x (unfilledHoles a)
+  | .llam x a => .llam x (unfilledHoles a)
+  | .lapp a l => .lapp (unfilledHoles a) l
+  | .cpi cs a => .cpi cs (unfilledHoles a)
   | .acc m x => .acc (unfilledM m) x
-  | .segT m fs => .segT (unfilledM m) (fs.map fun (x, a) => (x, unfilledArg a))
+  | .segT m fs => .segT (unfilledM m) (unfilledFields fs)
   | .new m => .new (unfilledM m)
-  | .mem m as x a => .mem (unfilledM m) (as.map unfilledArg) x (go a)
+  | .mem m as x a => .mem (unfilledM m) (unfilledArgs as) x (unfilledHoles a)
   | _ => e
 
+/-- `unfilledHoles` on each expression of a list -/
+def unfilledExps : List Exp → List Exp
+  | [] => []
+  | a :: as => unfilledHoles a :: unfilledExps as
+
+/-- `unfilledHoles` on the types of a telescope -/
+def unfilledTel : List (String × Exp) → List (String × Exp)
+  | [] => []
+  | (x, a) :: tel => (x, unfilledHoles a) :: unfilledTel tel
+
+/-- `unfilledHoles` in the fields and target indices of the labels of a sum -/
+def unfilledLabels : List Label → List Label
+  | [] => []
+  | .mk c tel es :: ls => .mk c (unfilledTel tel) (unfilledExps es) :: unfilledLabels ls
+
+/-- `unfilledHoles` in the indices of recursive results -/
+def unfilledRecRs : List RecR → List RecR
+  | [] => []
+  | .mk j n es y :: rs => .mk j n (unfilledExps es) y :: unfilledRecRs rs
+
+/-- `unfilledHoles` in the recursive results and bodies of the branches of a split -/
+def unfilledBranches : List Branch → List Branch
+  | [] => []
+  | .mk c xs rs b :: bs => .mk c xs (unfilledRecRs rs) (unfilledHoles b) :: unfilledBranches bs
+
 /-- `unfilledHoles` on a module argument -/
-partial def unfilledArg : Arg → Arg
+def unfilledArg : Arg → Arg
   | .tm x => .tm (unfilledHoles x)
   | a => a
 
+/-- `unfilledArg` on each argument of a list -/
+def unfilledArgs : List Arg → List Arg
+  | [] => []
+  | a :: as => unfilledArg a :: unfilledArgs as
+
+/-- `unfilledArg` on the fixed parameters of a segment type -/
+def unfilledFields : List (String × Arg) → List (String × Arg)
+  | [] => []
+  | (x, a) :: fs => (x, unfilledArg a) :: unfilledFields fs
+
 /-- `unfilledHoles` on the arguments of a module expression -/
-partial def unfilledM : MExp → MExp
+def unfilledM : MExp → MExp
   | .var x => .var x
   | .sub n x => .sub (unfilledM n) x
-  | .app n as => .app (unfilledM n) (as.map unfilledArg)
+  | .app n as => .app (unfilledM n) (unfilledArgs as)
+
+/-- `unfilledHoles` on the type and body of a definition (other units unchanged) -/
+def unfilledUnit : Decl → Decl
+  | .defn i x a b => .defn i x (unfilledHoles a) (unfilledHoles b)
+  | u => u
+
+/-- `unfilledUnit` on each unit of a list -/
+def unfilledUnits : List Decl → List Decl
+  | [] => []
+  | u :: us => unfilledUnit u :: unfilledUnits us
 end
 
 end Unit

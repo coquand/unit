@@ -811,6 +811,23 @@ for a Haskell `error` thunk and is reported as an internal error only when
 it is inspected; the module entries of a group are `Thunk`s in its
 environment frame, computed once.
 
+With a view to verifying it, the port has no `partial def`s and no
+`while` loops, so every function is total and its definition is visible to
+the kernel. There are two kinds of termination argument:
+
+- **Structural or well-founded recursion.** This covers the lexer and the
+  parser. The parser recurses on fuel equal to the depth of the syntax tree,
+  which always suffices. It also covers the resolver, the pretty printer and
+  the traversals of syntax. Their measures are structural or `sizeOf`.
+- **Fuel.** Evaluation, conversion, read-back, checking and filling may
+  genuinely diverge. Each of these functions takes an explicit
+  `fuel : Nat`, which counts recursion depth. Running out gives an error
+  value: `Val.err`, a failed check, or "not convertible". The entry points
+  supply `defaultFuel` (2^62 − 1), which a real run never exhausts.
+
+The time budget (`overBudget`) remains a separate runtime guard. In the logic
+it is the constant `false`.
+
     lake build
     ./run-tests-lean.sh | diff tests.expected -    # the regression tests, as for Haskell
     ./failing/run.sh | diff failing/expected -     # the modes of failure

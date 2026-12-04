@@ -58,7 +58,7 @@ instance : Inhabited Cx := ⟨{}⟩
 
 /-- the definitions of a program numbered in order, through the bodies of
 modules and records -/
-partial def ranksOf (us0 : List Decl) : Std.HashMap String Nat :=
+def ranksOf (us0 : List Decl) : Std.HashMap String Nat :=
   let rec go (acc : Array String) : List Decl → Array String
     | [] => acc
     | u :: us =>
@@ -75,11 +75,13 @@ def programCx (us : List Decl) : Cx := { rank := ranksOf us }
 /-- the conversion context of a checking context -/
 def Cx.cc (cx : Cx) : CC := ⟨cx.k, cx.th, cx.locks, cx.rank, true⟩
 
-/-- weak head normal form under the context's locks -/
-def Cx.force (cx : Cx) (v : Val) : Val := whnf cx.locks v
+/-- weak head normal form under the context's locks (an entry point: with
+`defaultFuel`) -/
+def Cx.force (cx : Cx) (v : Val) : Val := whnf defaultFuel cx.locks v
 
-/-- evaluate an expression in the context's environment -/
-def Cx.ev (cx : Cx) (e : Exp) : Val := eval cx.env e
+/-- evaluate an expression in the context's environment (an entry point:
+with `defaultFuel`) -/
+def Cx.ev (cx : Cx) (e : Exp) : Val := eval defaultFuel cx.env e
 
 /-- the name of the fresh variable for the generic k -/
 def freshVarName (k : Int) : String := "%v" ++ toString k
@@ -87,7 +89,7 @@ def freshVarName (k : Int) : String := "%v" ++ toString k
 /-- a fresh variable of record type is itself, with its record and the
 parameters its type gives -/
 def etaV (t v : Val) : Val :=
-  match whnfC false (fun _ => true) t, v with
+  match whnfC defaultFuel false (fun _ => true) t, v with
   | .segT md fs, .gen k => .vvar (freshVarName k) md fs
   | _, _ => v
 
@@ -109,7 +111,7 @@ def Cx.addCs (cx : Cx) (cs : List Cstr) : Cx :=
   { cx with th := cs.foldr Theory.addCstr cx.th }
 
 /-- print a value, read back in the context -/
-def Cx.showV (cx : Cx) (v : Val) : String := prettyAt 16 (rb false cx.locks cx.k v)
+def Cx.showV (cx : Cx) (v : Val) : String := prettyAt 16 (rb defaultFuel false cx.locks cx.k v)
 
 /-- fail with a message -/
 def failWith {α : Type} (msg : String) : Res α := throw msg

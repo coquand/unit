@@ -48,20 +48,21 @@ structure QScope where
 instance : Inhabited QScope :=
   ⟨⟨[], [], false, ⟨0, Theory.empty, {}, {}, false⟩, 0, .nil, [], {}, Thunk.pure []⟩⟩
 
-/-- the instances in scope, by their ids -/
-partial def instancesInScope (r : Env) : List (String × Mod) :=
+/-- the instances in scope, by their ids (recursion on the environment;
+the fuel is for the module entries) -/
+def instancesInScope (fuel : Nat) (r : Env) : List (String × Mod) :=
   match r with
   | .nil => []
-  | .var r' .. => instancesInScope r'
-  | .decl r' .. => instancesInScope r'
-  | .lvl r' .. => instancesInScope r'
+  | .var r' .. => instancesInScope fuel r'
+  | .decl r' .. => instancesInScope fuel r'
+  | .lvl r' .. => instancesInScope fuel r'
   | .defs r' g _ _ =>
     (g.units.toList.filterMap fun u => match u with
       | .inst i .. | .mod i .. =>
-        match modEntry r u with
+        match modEntry fuel r u with
         | .ok m => if m.inst.isSome then some (i, m) else none
         | .error _ => none
-      | _ => none) ++ instancesInScope r'
+      | _ => none) ++ instancesInScope fuel r'
 
 /-- the quoting scope of a context: its variables, levels, declared variables and instances -/
 def scopeOf (cx : Cx) : QScope :=
@@ -95,7 +96,7 @@ def scopeOf (cx : Cx) : QScope :=
     | .defs r' .. => go r' sc
   let env := cx.env
   go env ⟨[], [], true, { cx.cc with opn := false }, cx.k, env, [], cx.tys,
-    Thunk.mk fun _ => instancesInScope env⟩
+    Thunk.mk fun _ => instancesInScope defaultFuel env⟩
 
 /-- the segments a declaration belongs to, outermost first, read off its id:
 A.B.f  ->  [A, A.B] -/
@@ -105,20 +106,21 @@ def segChain (i : String) : List String :=
     let xs := splitOnDot i
     (List.range (xs.length - 1)).map fun n => ".".intercalate (xs.take (n + 1))
 
-/-- a segment by its id, if it is in scope -/
-partial def lookupModM (r0 : Env) (x : String) : Option Mod :=
+/-- a segment by its id, if it is in scope (recursion on the environment;
+the fuel is for the module entries) -/
+def lookupModM (fuel : Nat) (r0 : Env) (x : String) : Option Mod :=
   match r0 with
   | .nil => none
-  | .var r .. => lookupModM r x
-  | .decl r .. => lookupModM r x
-  | .lvl r .. => lookupModM r x
+  | .var r .. => lookupModM fuel r x
+  | .decl r .. => lookupModM fuel r x
+  | .lvl r .. => lookupModM fuel r x
   | .defs r g _ _ =>
     match g.find? x with
     | some u@(.mod ..) | some u@(.inst ..) =>
-      match modEntry r0 u with
+      match modEntry fuel r0 u with
       | .ok m => some m
-      | .error _ => lookupModM r x
-    | _ => lookupModM r x
+      | .error _ => lookupModM fuel r x
+    | _ => lookupModM fuel r x
 
 /-- the id and name of a segment or instance declaration -/
 def modUnitName : Decl → Option (String × String)
@@ -150,211 +152,214 @@ def qLvlWith (sc : QScope) (l : Lvl) : Lv :=
   | a :: as => as.foldl (fun acc b => .max b acc) a
 
 /-- quote a value to a term of the scope, or `none` when some part cannot be named -/
-partial def quoteWith (sc : QScope) (v0 : Val) : Option Exp :=
-  let q := quoteWith sc
-  let k := sc.k
-  let qLvl := fun l => some (qLvlWith sc l)
-  let qArg := fun (v : Val) => match v with
-    | .lvl l => some (Arg.lv (qLvlWith sc l))
-    | _ => (q v).map .tm
-  let binder := fun (mk : String → Option Exp → Option Exp) (x : String) (b : Exp) (r : Env) =>
-    let y := "h%" ++ toString k
-    let sc' := { sc with gens := (k, y) :: sc.gens, k := k + 1 }
-    mk y (quoteWith sc' (capp x b r (.gen k)))
-  let paramVal := fun (r : Env) (p : String) => ((allBound r).lookup p).getD (.const p [])
-  -- the segments of the chain, written from the innermost one in scope;
-  -- each is applied to the values of its parameters in r
-  let segPathIn := fun (applyLast : Bool) (chain : List String) (r : Env) => Id.run do
-    let aliasFor := fun (m : Mod) =>
-      let isMatch := fun (a : Mod) =>
-        a.id == m.id && convs sc.cc a.dyn m.dyn &&
+def quoteWith (fuel : Nat) (sc : QScope) (v0 : Val) : Option Exp :=
+  match fuel with
+  | 0 => none
+  | fuel + 1 =>
+    let q := quoteWith fuel sc
+    let k := sc.k
+    let qLvl := fun l => some (qLvlWith sc l)
+    let qArg := fun (v : Val) => match v with
+      | .lvl l => some (Arg.lv (qLvlWith sc l))
+      | _ => (q v).map .tm
+    let binder := fun (mk : String → Option Exp → Option Exp) (x : String) (b : Exp) (r : Env) =>
+      let y := "h%" ++ toString k
+      let sc' := { sc with gens := (k, y) :: sc.gens, k := k + 1 }
+      mk y (quoteWith fuel sc' (capp fuel x b r (.gen k)))
+    let paramVal := fun (r : Env) (p : String) => ((allBound r).lookup p).getD (.const p [])
+    -- the segments of the chain, written from the innermost one in scope;
+    -- each is applied to the values of its parameters in r
+    let segPathIn := fun (applyLast : Bool) (chain : List String) (r : Env) => Id.run do
+      let aliasFor := fun (m : Mod) =>
+        let isMatch := fun (a : Mod) =>
+          a.id == m.id && convs fuel sc.cc a.dyn m.dyn &&
+            match a.inst with
+            | some ra => (paramNames m.units).all fun p =>
+                match (allBound r).lookup p with
+                | some v => conv fuel sc.cc (paramVal ra p) v
+                | none => true
+            | none => false
+        let inside := fun (me : MExp) (a : Mod) =>
           match a.inst with
-          | some ra => (paramNames m.units).all fun p =>
-              match (allBound r).lookup p with
-              | some v => conv sc.cc (paramVal ra p) v
-              | none => true
-          | none => false
-      let inside := fun (me : MExp) (a : Mod) =>
-        match a.inst with
-        | some ra => a.units.filterMap fun u => match modUnitName u with
-          | some (_, x) => match lookupModM ra x with
-            | some c => if c.inst.isSome then some (MExp.sub me x, c) else none
+          | some ra => a.units.filterMap fun u => match modUnitName u with
+            | some (_, x) => match lookupModM fuel ra x with
+              | some c => if c.inst.isSome then some (MExp.sub me x, c) else none
+              | none => none
             | none => none
+          | none => []
+        let rec search (fuel : Nat) (queue : List (MExp × Mod)) (seen : Std.HashSet String) : Option MExp :=
+          match fuel, queue with
+          | 0, _ => none
+          | _, [] => none
+          | fuel + 1, (me, a) :: rest =>
+            if isMatch a then some me
+            else if seen.contains a.id then search fuel rest seen
+            else search fuel (rest ++ inside me a) (seen.insert a.id)
+        search 100000 (sc.insts.get.map fun (i, a) => (MExp.var i, a)) {}
+      let applied := fun (me : MExp) (m : Mod) =>
+        if hasParams m.units then
+          match aliasFor m with
+          | some a => some a
+          | none => ((paramNames m.units).mapM (fun p => qArg (paramVal r p))).map (MExp.app me)
+        else some me
+      let lastOf := fun (sid : String) => ((splitOnDot sid).getLast?).getD sid
+      let indexed := (chain.zipIdx).reverse
+      let found := indexed.findSome? fun (sid, kk) =>
+        match lookupModM fuel sc.env sid, lookupModM fuel r sid with
+        | some m, some m' => if m.id == m'.id && convs fuel sc.cc m.dyn m'.dyn then some (kk, m) else none
+        | _, _ => none
+      match found with
+      | none => return none
+      | some (kk, m0) =>
+        let mut acc : Option (MExp × Mod) := some (.var m0.id, m0)
+        for sid in chain.drop (kk + 1) do
+          acc := match acc with
+            | none => none
+            | some (me, m) => match applied me m, lookupModM fuel r sid with
+              | some me', some sub => some (.sub me' (lastOf sid), sub)
+              | _, _ => none
+        return match acc with
           | none => none
-        | none => []
-      let rec search (fuel : Nat) (queue : List (MExp × Mod)) (seen : Std.HashSet String) : Option MExp :=
-        match fuel, queue with
-        | 0, _ => none
-        | _, [] => none
-        | fuel + 1, (me, a) :: rest =>
-          if isMatch a then some me
-          else if seen.contains a.id then search fuel rest seen
-          else search fuel (rest ++ inside me a) (seen.insert a.id)
-      search 100000 (sc.insts.get.map fun (i, a) => (MExp.var i, a)) {}
-    let applied := fun (me : MExp) (m : Mod) =>
-      if hasParams m.units then
-        match aliasFor m with
-        | some a => some a
-        | none => ((paramNames m.units).mapM (fun p => qArg (paramVal r p))).map (MExp.app me)
-      else some me
-    let lastOf := fun (sid : String) => ((splitOnDot sid).getLast?).getD sid
-    let indexed := (chain.zipIdx).reverse
-    let found := indexed.findSome? fun (sid, kk) =>
-      match lookupModM sc.env sid, lookupModM r sid with
-      | some m, some m' => if m.id == m'.id && convs sc.cc m.dyn m'.dyn then some (kk, m) else none
-      | _, _ => none
-    match found with
-    | none => return none
-    | some (kk, m0) =>
-      let mut acc : Option (MExp × Mod) := some (.var m0.id, m0)
-      for sid in chain.drop (kk + 1) do
-        acc := match acc with
-          | none => none
-          | some (me, m) => match applied me m, lookupModM r sid with
-            | some me', some sub => some (.sub me' (lastOf sid), sub)
-            | _, _ => none
-      return match acc with
-        | none => none
-        | some (me, m) => if applyLast then applied me m else some me
-  let memberOf := fun (i x : String) (r : Env) =>
-    (segPathIn true (segChain i) r).map fun me => Exp.acc me x
-  let segPath := fun (sid : String) (r : Env) => segPathIn false (segChain sid ++ [sid]) r
-  let unf := whnf {}
-  let byPath := fun (t : String) (r : Env) => Id.run do
-    match t.splitOn "\x00" with
-    | [fid, ps] =>
-      let items := decodePath ps
-      -- the definition applied along the path is this value only when the
-      -- recursive results bound on the path are the canonical ones
-      let rec walk (v : Val) : List (List String) → Bool
-        | [] => true
-        | it :: rest =>
-          match it with
-          | ["v", x] => walk (unf (vapp v (lookupDyn r x))) rest
-          | ["l", x] => walk (unf (vlapp v (lookupLvl r x))) rest
-          | "c" :: c :: ys =>
-            match v with
-            | .split st _ kk _ bs rho _ =>
-              match findBranch c bs with
-              | some (_, rs, _) =>
-                let vs := ys.map (lookupDyn r)
-                let is := (List.range kk.toNat).map fun i => lookupDyn r (recIdx st (i + 1))
-                let v' := is.foldl vapp (splitBase v)
-                match bindAll rho ys vs with
-                | some rb =>
-                  let r0 := recIdxBind st is rb
-                  rs.all (fun rr => conv sc.cc (lookupDyn r rr.y) (recVal st c (splitBase v) r0 ys vs rr))
-                    && walk (unf (vapp v' (.con c vs))) rest
+          | some (me, m) => if applyLast then applied me m else some me
+    let memberOf := fun (i x : String) (r : Env) =>
+      (segPathIn true (segChain i) r).map fun me => Exp.acc me x
+    let segPath := fun (sid : String) (r : Env) => segPathIn false (segChain sid ++ [sid]) r
+    let unf := whnf fuel {}
+    let byPath := fun (t : String) (r : Env) => Id.run do
+      match t.splitOn "\x00" with
+      | [fid, ps] =>
+        let items := decodePath ps
+        -- the definition applied along the path is this value only when the
+        -- recursive results bound on the path are the canonical ones
+        let rec walk (v : Val) : List (List String) → Bool
+          | [] => true
+          | it :: rest =>
+            match it with
+            | ["v", x] => walk (unf (vapp fuel v (lookupDyn r x))) rest
+            | ["l", x] => walk (unf (vlapp fuel v (lookupLvl r x))) rest
+            | "c" :: c :: ys =>
+              match v with
+              | .split st _ kk _ bs rho _ =>
+                match findBranch c bs with
+                | some (_, rs, _) =>
+                  let vs := ys.map (lookupDyn r)
+                  let is := (List.range kk.toNat).map fun i => lookupDyn r (recIdx st (i + 1))
+                  let v' := is.foldl (vapp fuel) (splitBase v)
+                  match bindAll rho ys vs with
+                  | some rb =>
+                    let r0 := recIdxBind st is rb
+                    rs.all (fun rr => conv fuel sc.cc (lookupDyn r rr.y) (recVal fuel st c (splitBase v) r0 ys vs rr))
+                      && walk (unf (vapp fuel v' (.con c vs))) rest
+                  | none => false
                 | none => false
-              | none => false
+              | _ => false
             | _ => false
-          | _ => false
-      let rec branchIdx (v : Val) : List (List String) → List (List Val)
-        | [] => []
-        | it :: rest =>
-          match it with
-          | ["v", x] => [] :: branchIdx (unf (vapp v (lookupDyn r x))) rest
-          | ["l", x] => [] :: branchIdx (unf (vlapp v (lookupLvl r x))) rest
-          | "c" :: c :: ys =>
-            match v with
-            | .split st _ kk _ _ _ _ =>
-              if kk > 0 then
-                let is := (List.range kk.toNat).map fun i => lookupDyn r (recIdx st (i + 1))
-                let v' := is.foldl vapp (splitBase v)
-                is :: branchIdx (unf (vapp v' (.con c (ys.map (lookupDyn r))))) rest
-              else [] :: branchIdx (unf (vapp v (.con c (ys.map (lookupDyn r))))) rest
+        let rec branchIdx (v : Val) : List (List String) → List (List Val)
+          | [] => []
+          | it :: rest =>
+            match it with
+            | ["v", x] => [] :: branchIdx (unf (vapp fuel v (lookupDyn r x))) rest
+            | ["l", x] => [] :: branchIdx (unf (vlapp fuel v (lookupLvl r x))) rest
+            | "c" :: c :: ys =>
+              match v with
+              | .split st _ kk _ _ _ _ =>
+                if kk > 0 then
+                  let is := (List.range kk.toNat).map fun i => lookupDyn r (recIdx st (i + 1))
+                  let v' := is.foldl (vapp fuel) (splitBase v)
+                  is :: branchIdx (unf (vapp fuel v' (.con c (ys.map (lookupDyn r))))) rest
+                else [] :: branchIdx (unf (vapp fuel v (.con c (ys.map (lookupDyn r))))) rest
+              | _ => []
             | _ => []
-          | _ => []
-      let fv := lookupVal r fid
-      if !walk (unf fv) items then return none
-      let some h := quoteWith { sc with unfold := false } fv | return none
-      let idxs := branchIdx (unf fv) items
-      let item := fun (e : Exp) (p : List String × List Val) =>
-        match p.1 with
-        | ["v", x] => (q (lookupDyn r x)).map (.app e)
-        | ["l", x] => some (.lapp e (qLvlWith sc (lookupLvl r x)))
-        | "c" :: c :: ys => do
-          let is' ← p.2.mapM q
-          let as ← ys.mapM (fun y => q (lookupDyn r y))
-          some (.app (is'.foldl .app e) (.con c as))
-        | _ => none
-      let pairs := items.zip (idxs ++ List.replicate items.length [])
-      return pairs.foldl (fun acc p => acc.bind fun e => item e p) (some h)
-    | _ => return none
-  match v0 with
-  | .gen i => (sc.gens.lookup i).map .var
-  | .vvar x .. =>
-    if x.startsWith "%v" then
-      match (x.drop 2).toString.toInt? with
-      | some i => (sc.gens.lookup i).map .var
-      | none => none
-    else some (.var x)
-  | .const i [] => if sc.decls.contains i then some (.var i) else none
-  | .U l => (qLvl l).map .U
-  | .lvl _ => none
-  | .ref u r =>
-    let selfCase : Option (Option Exp) :=
-      match (allBound r).lookup "%self" with
-      | some t =>
-        match (segChain (defId u)).reverse with
-        | rid :: _ =>
-          match lookupModM r rid with
-          | some md => some do
-            let me ← segPath rid md.env
-            let as ← (paramNames md.headUnits).mapM (fun p => qArg (paramVal r p))
-            let t' ← q t
-            pure (.mem me as u.name t')
-          | none => none
-        | [] => none
-      | none => none
-    match selfCase with
-    | some res => res
-    | none =>
-      let i := defId u
-      let byName := match lookupVal sc.env i with
-        | .ref u' r' => defId u' == i && convs sc.cc (dynVals r) (dynVals r')
-        | _ => false
-      if byName then some (.var i)
-      else match memberOf i u.name r with
-        | some h => some h
-        | none => if sc.unfold then quoteWith sc (unfoldRef u r) else none
-  | .app f a =>
-    let (hd, as) := appSpine v0 []
-    match hd with
-    | .ref .. =>
-      match quoteWith { sc with unfold := false } hd with
-      | some h => (as.mapM q).map fun as' => as'.foldl .app h
-      | none => if sc.unfold then quoteWith sc (whnf {} v0) else none
-    | _ => do pure (.app (← q f) (← q a))
-  | .pi a x b r => binder (fun y bo => do pure (.pi y (← q a) (← bo))) x b r
-  | .sig a x b r => binder (fun y bo => do pure (.sig y (← q a) (← bo))) x b r
-  | .lam x b r => binder (fun y bo => bo.map (.lam y)) x b r
-  | .idT a x y => do pure (.idT (← q a) (← q x) (← q y))
-  | .refl a => (q a).map .refl
-  | .con c as => (as.mapM q).map (.con c)
-  | .pair a b => do pure (.pair (← q a) (← q b))
-  | .fst a => (q a).map .fst
-  | .snd a => (q a).map .snd
-  | .proj a l => (q a).map (.proj · l)
-  | .inst m r =>
-    match sc.etas.find? (fun (w, _) => eqVal w v0) with
-    | some (_, x) => some (.var x)
-    | none => do
+        let fv := lookupVal fuel r fid
+        if !walk (unf fv) items then return none
+        let some h := quoteWith fuel { sc with unfold := false } fv | return none
+        let idxs := branchIdx (unf fv) items
+        let item := fun (e : Exp) (p : List String × List Val) =>
+          match p.1 with
+          | ["v", x] => (q (lookupDyn r x)).map (.app e)
+          | ["l", x] => some (.lapp e (qLvlWith sc (lookupLvl r x)))
+          | "c" :: c :: ys => do
+            let is' ← p.2.mapM q
+            let as ← ys.mapM (fun y => q (lookupDyn r y))
+            some (.app (is'.foldl .app e) (.con c as))
+          | _ => none
+        let pairs := items.zip (idxs ++ List.replicate items.length [])
+        return pairs.foldl (fun acc p => acc.bind fun e => item e p) (some h)
+      | _ => return none
+    match v0 with
+    | .gen i => (sc.gens.lookup i).map .var
+    | .vvar x .. =>
+      if x.startsWith "%v" then
+        match (x.drop 2).toString.toInt? with
+        | some i => (sc.gens.lookup i).map .var
+        | none => none
+      else some (.var x)
+    | .const i [] => if sc.decls.contains i then some (.var i) else none
+    | .U l => (qLvl l).map .U
+    | .lvl _ => none
+    | .ref u r =>
+      let selfCase : Option (Option Exp) :=
+        match (allBound r).lookup "%self" with
+        | some t =>
+          match (segChain (defId u)).reverse with
+          | rid :: _ =>
+            match lookupModM fuel r rid with
+            | some md => some do
+              let me ← segPath rid md.env
+              let as ← (paramNames md.headUnits).mapM (fun p => qArg (paramVal r p))
+              let t' ← q t
+              pure (.mem me as u.name t')
+            | none => none
+          | [] => none
+        | none => none
+      match selfCase with
+      | some res => res
+      | none =>
+        let i := defId u
+        let byName := match lookupVal fuel sc.env i with
+          | .ref u' r' => defId u' == i && convs fuel sc.cc (dynVals r) (dynVals r')
+          | _ => false
+        if byName then some (.var i)
+        else match memberOf i u.name r with
+          | some h => some h
+          | none => if sc.unfold then quoteWith fuel sc (unfoldRef fuel u r) else none
+    | .app f a =>
+      let (hd, as) := appSpine v0 []
+      match hd with
+      | .ref .. =>
+        match quoteWith fuel { sc with unfold := false } hd with
+        | some h => (as.mapM q).map fun as' => as'.foldl .app h
+        | none => if sc.unfold then quoteWith fuel sc (whnf fuel {} v0) else none
+      | _ => do pure (.app (← q f) (← q a))
+    | .pi a x b r => binder (fun y bo => do pure (.pi y (← q a) (← bo))) x b r
+    | .sig a x b r => binder (fun y bo => do pure (.sig y (← q a) (← bo))) x b r
+    | .lam x b r => binder (fun y bo => bo.map (.lam y)) x b r
+    | .idT a x y => do pure (.idT (← q a) (← q x) (← q y))
+    | .refl a => (q a).map .refl
+    | .con c as => (as.mapM q).map (.con c)
+    | .pair a b => do pure (.pair (← q a) (← q b))
+    | .fst a => (q a).map .fst
+    | .snd a => (q a).map .snd
+    | .proj a l => (q a).map (.proj · l)
+    | .inst m r =>
+      match sc.etas.find? (fun (w, _) => eqVal fuel w v0) with
+      | some (_, x) => some (.var x)
+      | none => do
+        let me ← segPath m.id m.env
+        let as ← (paramNames m.units).mapM (fun x => qArg (lookupDyn r x))
+        pure (.new (.app me as))
+    | .segT m fs => do
       let me ← segPath m.id m.env
-      let as ← (paramNames m.units).mapM (fun x => qArg (lookupDyn r x))
-      pure (.new (.app me as))
-  | .segT m fs => do
-    let me ← segPath m.id m.env
-    let fs' ← fs.mapM (fun (x, a) => (qArg a).map (x, ·))
-    pure (.segT me fs')
-  | .lapp a l => do pure (.lapp (← q a) (← qLvl l))
-  | .sum t _ _ _ r => byPath t r
-  | .split t _ _ is _ r _ => do
-    let h ← byPath t r
-    let is' ← is.mapM q
-    pure (is'.foldl .app h)
-  | .err m => sig m none
-  | _ => none
+      let fs' ← fs.mapM (fun (x, a) => (qArg a).map (x, ·))
+      pure (.segT me fs')
+    | .lapp a l => do pure (.lapp (← q a) (← qLvl l))
+    | .sum t _ _ _ r => byPath t r
+    | .split t _ _ is _ r _ => do
+      let h ← byPath t r
+      let is' ← is.mapM q
+      pure (is'.foldl .app h)
+    | .err m => sig m none
+    | _ => none
 where
   appSpine (v : Val) (as : List Val) : Val × List Val :=
     match v with
@@ -362,10 +367,10 @@ where
     | _ => (v, as)
 
 /-- quote a value to a term of the current scope of a context -/
-def quote (cx : Cx) (v : Val) : Option Exp := quoteWith (scopeOf cx) v
+def quote (cx : Cx) (v : Val) : Option Exp := quoteWith defaultFuel (scopeOf cx) v
 
 /-- the first subvalue that cannot be named (for the error message) -/
-partial def quoteBlame (cx : Cx) (v0 : Val) : String :=
+def quoteBlame (cx : Cx) (v0 : Val) : String :=
   let sc := scopeOf cx
   let kids := fun (v : Val) => match v with
     | .app f a => [f, a]
@@ -379,13 +384,16 @@ partial def quoteBlame (cx : Cx) (v0 : Val) : String :=
     | .proj a _ => [a]
     | .con _ as => as
     | _ => []
-  let rec go (v : Val) : String :=
-    match quoteWith sc v with
-    | some _ => ""
-    | none =>
-      match (kids v).map go |>.find? (· != "") with
-      | some b => b
-      | none => cx.showV v
-  go v0
+  let rec go (fuel : Nat) (v : Val) : String :=
+    match fuel with
+    | 0 => ""
+    | fuel + 1 =>
+      match quoteWith fuel sc v with
+      | some _ => ""
+      | none =>
+        match (kids v).map (go fuel) |>.find? (· != "") with
+        | some b => b
+        | none => cx.showV v
+  go defaultFuel v0
 
 end Unit

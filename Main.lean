@@ -51,7 +51,7 @@ structure Opt where
   budgetMs : Nat := 10000
 
 /-- parse the command line options after the file name; unknown arguments are ignored. -/
-partial def parseOpts (o : Opt) : List String → Opt
+def parseOpts (o : Opt) : List String → Opt
   | [] => o
   | "--only" :: m :: rest => parseOpts { o with only := m :: o.only } rest
   | "--only-top" :: m :: rest => parseOpts { o with onlyTop := m :: o.onlyTop } rest
@@ -64,15 +64,22 @@ partial def parseOpts (o : Opt) : List String → Opt
       parseOpts { o with off := (a.drop 1).toString :: o.off } rest
     else parseOpts o rest
 
+/-- the implementation of `enableInits`: allow the initializers of imported modules to run. -/
+unsafe def enableInitsImpl : IO Unit := enableInitializersExecution
+
+/-- allow the initializers of imported modules (the grammar's parser tables) to run; an
+opaque runtime action, so that the code using it needs no `unsafe`. -/
+@[implemented_by enableInitsImpl] opaque enableInits : IO Unit
+
 /-- load the environment holding the grammar (the module `Unit.Grammar`), searching the
 library next to the executable. -/
-unsafe def loadGrammarEnv : IO Environment := do
+def loadGrammarEnv : IO Environment := do
   let app ← IO.appPath
   initSearchPath (← findSysroot)
   match app.parent.bind (·.parent) with
   | some d => searchPathRef.modify ((d / "lib" / "lean") :: ·)
   | none => pure ()
-  enableInitializersExecution
+  enableInits
   importModules #[{ module := `Unit.Grammar }] {} (loadExts := true)
 
 /-- the directory of a file, `.` if it has none. -/
@@ -84,41 +91,54 @@ def dirOf (p : System.FilePath) : System.FilePath :=
 /-- the base name of a file, without directory and extension. -/
 def baseName (p : System.FilePath) : String := (p.fileStem.getD p.toString)
 
-/-- expand imports, depth first, each file once -/
-partial def expand (env : Environment) (seen : IO.Ref (List String)) (dir : System.FilePath)
-    (us : List RUnit) : ExceptT String IO (List RUnit) := do
-  let out ← us.mapM fun u => do
-    match u with
-    | .importU x =>
-      let s ← seen.get
-      if s.contains x then return []
-      seen.modify (x :: ·)
-      let path := dir / (x ++ ".seg")
-      let src ← match ← (IO.FS.readFile path).toBaseIO with
-        | .ok s => pure s
-        | .error e => throw ("import " ++ x ++ ": cannot read " ++ path.toString ++ " (" ++ toString e ++ ")")
-      match parseUnits env src with
-      | .error msg => throw ("in " ++ x ++ ".seg: " ++ msg)
-      | .ok us' =>
-        let us'' ← expand env seen dir us'
-        return [RUnit.module false x [] us'']
-    | .module k x tel vs =>
-      let vs' ← expand env seen dir vs
-      return [RUnit.module k x tel vs']
-    | _ => return [u]
-  return out.flatten
+/-- expand imports, depth first, each file once; `fuel` bounds the nesting of modules
+and imports (`defaultFuel` at the top: ample) -/
+def expand (fuel : Nat) (env : Environment) (seen : IO.Ref (List String)) (dir : System.FilePath)
+    (us : List RUnit) : ExceptT String IO (List RUnit) :=
+  match fuel with
+  | 0 => throw "imports and modules nested too deeply"
+  | fuel + 1 => do
+    let out ← us.mapM fun u => do
+      match u with
+      | .importU x =>
+        let s ← seen.get
+        if s.contains x then return []
+        seen.modify (x :: ·)
+        let path := dir / (x ++ ".seg")
+        let src ← match ← (IO.FS.readFile path).toBaseIO with
+          | .ok s => pure s
+          | .error e => throw ("import " ++ x ++ ": cannot read " ++ path.toString ++ " (" ++ toString e ++ ")")
+        match parseUnits env src with
+        | .error msg => throw ("in " ++ x ++ ".seg: " ++ msg)
+        | .ok us' =>
+          let us'' ← expand fuel env seen dir us'
+          return [RUnit.module false x [] us'']
+      | .module k x tel vs =>
+        let vs' ← expand fuel env seen dir vs
+        return [RUnit.module k x tel vs']
+      | _ => return [u]
+    return out.flatten
+
+mutual
+/-- apply `fix` to the ids of the lock commands of a unit, inside modules too. -/
+def adjustUnit (fix : List String → List String) (u : Decl) : Decl :=
+  match u with
+  | .lock s => .lock (fix s)
+  | .mod i x k mus _ => Decl.mkMod i x k (adjustUnits fix mus)
+  | _ => u
+
+/-- `adjustUnit` on each unit of a list. -/
+def adjustUnits (fix : List String → List String) : List Decl → List Decl
+  | [] => []
+  | u :: us => adjustUnit fix u :: adjustUnits fix us
+end
 
 /-- apply the lock options to the lock commands of a program, and lock the options' ids
 from the start. -/
-partial def adjust (o : Opt) (us : List Decl) : List Decl :=
+def adjust (o : Opt) (us : List Decl) : List Decl :=
   let fix := fun (s : List String) =>
     (o.on ++ (if o.none_ then [] else s).filter (fun x => !o.off.contains x)).eraseDups
-  let rec go (u : Decl) : Decl :=
-    match u with
-    | .lock s => .lock (fix s)
-    | .mod i x k mus _ => Decl.mkMod i x k (mus.map go)
-    | _ => u
-  .lock (fix []) :: us.map go
+  .lock (fix []) :: adjustUnits fix us
 
 /-- read, parse, expand the imports of and resolve a file, then apply the lock options. -/
 def loadProgram (env : Environment) (f : System.FilePath) (o : Opt) : IO (Except String (List Decl)) := do
@@ -129,7 +149,7 @@ def loadProgram (env : Environment) (f : System.FilePath) (o : Opt) : IO (Except
   match parseUnits env src with
   | .error msg => return .error ("PARSE ERROR\n" ++ msg)
   | .ok us0 =>
-    match ← (expand env seen (dirOf f) us0).run with
+    match ← (expand defaultFuel env seen (dirOf f) us0).run with
     | .error msg => return .error ("PARSE ERROR\n" ++ msg)
     | .ok rus =>
       match resolveProgram rus with
@@ -197,7 +217,7 @@ def runEvents (o : Opt) (evs : List Event) : IO (Nat × Nat) := do
 /-- PRIMREC.md 5.4: the read-back of a nested split under canonical and
 under abstract recursive results -/
 def quoteTest (cx : Cx) (i : String) : List String :=
-  match whnf {} (lookupVal cx.env i) with
+  match whnf defaultFuel {} (lookupVal defaultFuel cx.env i) with
   | f@(.split t _ ki _ bs rho _) =>
     bs.flatMap fun (Branch.mk c xs rs b) =>
       if rs.isEmpty then [] else
@@ -209,15 +229,15 @@ def quoteTest (cx : Cx) (i : String) : List String :=
       let gens := (List.range n).map fun (j : Nat) => Val.gen (k + (j : Int))
       let rgens := (List.range rs.length).map fun (j : Nat) => Val.gen (k + n + (j : Int))
       let rho' := recIdxBind t is ((bindAll rho xs gens).getD rho)
-      let canonical := eval (recBind t c (is.foldl vapp f) rho' xs gens rs) b
-      let abstract_ := eval ((bindAll rho' (recNames rs) rgens).getD rho') b
+      let canonical := eval defaultFuel (recBind defaultFuel t c (is.foldl (vapp defaultFuel) f) rho' xs gens rs) b
+      let abstract_ := eval defaultFuel ((bindAll rho' (recNames rs) rgens).getD rho') b
       let sc0 := scopeOf cx
       let sc := { sc0 with
         gens := ((List.range kiN).map fun (j : Nat) => (k0 + (j : Int), "i" ++ toString (j + 1)))
           ++ ((xs ++ recNames rs).zipIdx.map fun (x, (j : Nat)) => (k + (j : Int), x)) ++ sc0.gens
         k := k + n + rs.length }
-      let shw := fun (v : Val) => match whnf {} v with
-        | w@(.split ..) => match quoteWith sc w with
+      let shw := fun (v : Val) => match whnf defaultFuel {} v with
+        | w@(.split ..) => match quoteWith defaultFuel sc w with
           | some q => pretty q
           | none => "REFUSED (not written back)"
         | _ => "the branch body is not a split"
@@ -234,7 +254,7 @@ def quoteTestFile (env : Environment) (f : String) (x : String) : IO UInt32 := d
     match resolveProgram us0 with
     | .error msg => IO.println ("SCOPE ERROR\n" ++ msg); return 1
     | .ok us =>
-      let (_, _, us') := checkUnitsF (programCx us) us
+      let (_, _, us') := checkUnitsF defaultFuel (programCx us) us
       let (cx, _) := checkUnits (programCx us') us'
       match us'.findSome? (fun u => match u with
           | .defn i y _ _ => if y == x then some i else none
@@ -268,7 +288,7 @@ def runFile (env : Environment) (f : String) (o : Opt) : IO UInt32 := do
     return 0
 
 /-- the entry point:  `seg file.seg [options]`  or  `seg file.seg --quote-test f`. -/
-unsafe def main (args : List String) : IO UInt32 := do
+def main (args : List String) : IO UInt32 := do
   let env ← loadGrammarEnv
   match args with
   | [f, "--quote-test", x] => quoteTestFile env f x

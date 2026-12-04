@@ -143,7 +143,7 @@ instance : Inhabited R := ⟨.hole⟩
 instance : Inhabited RUnit := ⟨.transAll⟩
 
 /-- a short rendering of a raw expression, for error messages -/
-partial def R.show : R → String
+def R.show : R → String
   | .var x => x
   | .U l => "(U " ++ l.show ++ ")"
   | .app a b => "(" ++ a.show ++ " " ++ b.show ++ ")"

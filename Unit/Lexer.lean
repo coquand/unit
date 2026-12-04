@@ -71,8 +71,42 @@ structure LTok where
   col : Nat
   deriving Inhabited
 
+/-- the end of the line from position i: the first newline at or after i, or the end -/
+def lineEnd (cs : Array Char) (i : Nat) : Nat :=
+  if h : i < cs.size then
+    if cs[i] != '\n' then lineEnd cs (i + 1) else i
+  else i
+termination_by cs.size - i
+
+/-- the end of an identifier from position j: a span of identifier characters,
+continued over a `-` followed by one -/
+def identEnd (cs : Array Char) (j : Nat) : Nat :=
+  if h : j < cs.size then
+    if isIdentC cs[j] then identEnd cs (j + 1)
+    else if h' : j + 1 < cs.size then
+      if cs[j] == '-' && isIdentC cs[j + 1] then identEnd cs (j + 1) else j
+    else j
+  else j
+termination_by cs.size - j
+
+/-- skip the rest of a `{- -}` comment from position i, at nesting `depth` below the
+outermost one, tracking the line and column: the position, line and column after its
+closing `-}`, or `none` when it is unterminated -/
+def skipBlock (cs : Array Char) (i depth line col : Nat) : Option (Nat × Nat × Nat) :=
+  if h : i < cs.size then
+    let next := if i + 1 < cs.size then cs[i + 1]! else '\x00'
+    if cs[i] == '-' && next == '}' then
+      if depth == 0 then some (i + 2, line, col + 2)
+      else skipBlock cs (i + 2) (depth - 1) line (col + 2)
+    else if cs[i] == '{' && next == '-' then
+      skipBlock cs (i + 2) (depth + 1) line (col + 2)
+    else if cs[i] == '\n' then skipBlock cs (i + 1) depth (line + 1) 1
+    else skipBlock cs (i + 1) depth line (col + 1)
+  else none
+termination_by cs.size - i
+
 /-- the lexer: tokens with their positions (line, column from 1) -/
-partial def lexer (src : String) : Except String (Array LTok) := Id.run do
+def lexer (src : String) : Except String (Array LTok) := Id.run do
   let cs := src.toList.toArray
   let n := cs.size
   let mut i := 0
@@ -80,45 +114,28 @@ partial def lexer (src : String) : Except String (Array LTok) := Id.run do
   let mut col := 1
   let mut out : Array LTok := #[]
   let at_ := fun (j : Nat) => if j < n then cs[j]! else '\x00'
-  while i < n do
+  -- every step consumes at least one character, so n steps suffice
+  for _ in [0:n] do
+    if n ≤ i then break
     let c := cs[i]!
     if c == '\n' then
       i := i + 1; line := line + 1; col := 1
     else if c.isWhitespace then
       i := i + 1; col := col + 1
     else if c == '-' && at_ (i + 1) == '-' then
-      while i < n && cs[i]! != '\n' do
-        i := i + 1
+      i := lineEnd cs i
     else if c == '{' && at_ (i + 1) == '-' then
-      i := i + 2; col := col + 2
-      let mut depth := 0
-      let mut closed := false
-      while i < n && !closed do
-        if cs[i]! == '-' && at_ (i + 1) == '}' then
-          if depth == 0 then closed := true else depth := depth - 1
-          i := i + 2; col := col + 2
-        else if cs[i]! == '{' && at_ (i + 1) == '-' then
-          depth := depth + 1; i := i + 2; col := col + 2
-        else
-          if cs[i]! == '\n' then line := line + 1; col := 1 else col := col + 1
-          i := i + 1
-      if !closed then return .error "unterminated {- comment"
+      match skipBlock cs (i + 2) 0 line (col + 2) with
+      | some (i', line', col') => i := i'; line := line'; col := col'
+      | none => return .error "unterminated {- comment"
     else
-      let identAt := fun (start : Nat) => Id.run do
-        -- ident1: a span of identifier characters, continued over '-' followed by one
-        let mut j := start
-        let mut go := true
-        while go do
-          while j < n && isIdentC cs[j]! do j := j + 1
-          if j + 1 < n && cs[j]! == '-' && isIdentC cs[j + 1]! then j := j + 1 else go := false
-        return j
       if c == '.' && (isAlphaU (at_ (i + 1)) || at_ (i + 1) == '_') then
-        let j := identAt (i + 1)
+        let j := identEnd cs (i + 1)
         let w := String.ofList (cs.extract (i + 1) j).toList
         out := out.push ⟨.proj w, line, col⟩
         col := col + (j - i); i := j
       else if isAlphaU c || c == '_' then
-        let j := identAt i
+        let j := identEnd cs i
         let w := String.ofList (cs.extract i j).toList
         out := out.push ⟨.id w, line, col⟩
         col := col + (j - i); i := j
@@ -158,25 +175,31 @@ def emit (toks : Array LTok) : Emitted := Id.run do
   let mut tokAt : Array (Nat × Nat) := #[]
   for h : k in [0:toks.size] do
     let t := toks[k]
-    while line < t.line do
-      s := s ++ "\n"; line := line + 1
+    for _ in [line:t.line] do
+      s := s ++ "\n"
+    line := max line t.line
     for piece in emitTok t.tok do
       s := s ++ " "
       tokAt := tokAt.push (s.utf8ByteSize, k)
       s := s ++ piece
   return ⟨s ++ "\n", tokAt, toks⟩
 
+/-- binary search between lo and hi (lo < hi): the last index from lo whose byte
+position is at most pos, assuming the byte positions increase and that of lo is at
+most pos (or lo = 0) -/
+def lastAtMost (a : Array (Nat × Nat)) (pos lo hi : Nat) : Nat :=
+  if lo + 1 < hi then
+    let mid := (lo + hi) / 2
+    if a[mid]!.1 ≤ pos then lastAtMost a pos mid hi else lastAtMost a pos lo mid
+  else lo
+termination_by hi - lo
+
 /-- the source token at or before an emitted byte position -/
 def Emitted.tokenIndex (em : Emitted) (pos : Nat) : Nat := Id.run do
   -- binary search for the last entry with byte ≤ pos
   let a := em.tokAt
   if a.isEmpty then return 0
-  let mut lo := 0
-  let mut hi := a.size
-  while lo + 1 < hi do
-    let mid := (lo + hi) / 2
-    if a[mid]!.1 ≤ pos then lo := mid else hi := mid
-  return a[lo]!.2
+  return a[lastAtMost a pos 0 a.size]!.2
 
 /-- tokens remaining from the token at an emitted position: the
 occurrence number of SegParse -/

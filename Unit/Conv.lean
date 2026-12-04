@@ -75,65 +75,68 @@ initialize convCount : IO.Ref (Nat × Nat × Nat) ← IO.mkRef (0, 0, 0)
 
 mutual
 /-- weak head normal form, unfolding the definitions that `u` selects -/
-partial def whnfC (c : Bool) (u : String → Bool) (v : Val) : Val :=
-  match v with
-  | .ref r e =>
-    if u (defId r) && !overBudget v then
-      let w := unfoldRef r e
-      whnfC c u (if c && !isDataDef r then countUnfold (defId r) w else w)
-    else v
-  | .app f a =>
-    match whnfC c u f with
-    | f'@(.split _ _ k is _ _ on) =>
-      if (is.length : Int) < k then whnfC c u (vapp f' a)
-      else match on with
-        | .record _ => whnfC c u (vapp f' a)
-        | _ =>
-          match whnfC c u a with
-          | a'@(.con ..) => if overBudget f' then .app f' a' else whnfC c u (vapp f' a')
-          | a' => if (recordFields a').isSome && !overBudget f' then whnfC c u (vapp f' a')
-            else .app f' a'
-    | .lam x b r => whnfC c u (capp x b r a)
-    | f' => .app f' a
-  | .fst p =>
-    match whnfC c u p with
-    | .pair a _ => whnfC c u a
-    | p' => vfst p'
-  | .snd p =>
-    match whnfC c u p with
-    | .pair _ b => whnfC c u b
-    | p' => vsnd p'
-  | .proj p l =>
-    match whnfC c u p with
-    | i@(.inst ..) => whnfC c u (vproj i l)
-    | w@(.vvar ..) =>
-      match vproj w l with
-      | .proj .. => .proj w l
-      | a => whnfC c u a
-    | p' => vproj p' l
-  | .lapp t l =>
-    match whnfC c u t with
-    | .llam x b r => whnfC c u (lcapp x b r l)
-    | t' => .lapp t' l
-  | .idJ a x m d y p =>
-    match whnfC c u p with
-    | .refl _ => whnfC c u d
-    | p' => .idJ a x m d y p'
-  | .err msg => sig msg v
-  | _ => v
-end
+def whnfC (fuel : Nat) (c : Bool) (u : String → Bool) (v : Val) : Val :=
+  match fuel with
+  | 0 => .err "out of fuel"
+  | fuel + 1 =>
+    match v with
+    | .ref r e =>
+      if u (defId r) && !overBudget v then
+        let w := unfoldRef fuel r e
+        whnfC fuel c u (if c && !isDataDef r then countUnfold (defId r) w else w)
+      else v
+    | .app f a =>
+      match whnfC fuel c u f with
+      | f'@(.split _ _ k is _ _ on) =>
+        if (is.length : Int) < k then whnfC fuel c u (vapp fuel f' a)
+        else match on with
+          | .record _ => whnfC fuel c u (vapp fuel f' a)
+          | _ =>
+            match whnfC fuel c u a with
+            | a'@(.con ..) => if overBudget f' then .app f' a' else whnfC fuel c u (vapp fuel f' a')
+            | a' => if (recordFields a').isSome && !overBudget f' then whnfC fuel c u (vapp fuel f' a')
+              else .app f' a'
+      | .lam x b r => whnfC fuel c u (capp fuel x b r a)
+      | f' => .app f' a
+    | .fst p =>
+      match whnfC fuel c u p with
+      | .pair a _ => whnfC fuel c u a
+      | p' => vfst p'
+    | .snd p =>
+      match whnfC fuel c u p with
+      | .pair _ b => whnfC fuel c u b
+      | p' => vsnd p'
+    | .proj p l =>
+      match whnfC fuel c u p with
+      | i@(.inst ..) => whnfC fuel c u (vproj fuel i l)
+      | w@(.vvar ..) =>
+        match vproj fuel w l with
+        | .proj .. => .proj w l
+        | a => whnfC fuel c u a
+      | p' => vproj fuel p' l
+    | .lapp t l =>
+      match whnfC fuel c u t with
+      | .llam x b r => whnfC fuel c u (lcapp fuel x b r l)
+      | t' => .lapp t' l
+    | .idJ a x m d y p =>
+      match whnfC fuel c u p with
+      | .refl _ => whnfC fuel c u d
+      | p' => .idJ a x m d y p'
+    | .err msg => sig msg v
+    | _ => v
+  end
 
 /-- weak head normal form unfolding the definitions that `u` selects, counting unfoldings -/
-def whnfP (u : String → Bool) (v : Val) : Val := whnfC true u v
+def whnfP (fuel : Nat) (u : String → Bool) (v : Val) : Val := whnfC fuel true u v
 
 /-- weak head normal form without unfolding any definition -/
-def whnfFolded (v : Val) : Val := whnfP (fun _ => false) v
+def whnfFolded (fuel : Nat) (v : Val) : Val := whnfP fuel (fun _ => false) v
 
 /-- weak head normal form unfolding every definition except the locked ones -/
-def whnf (s : Locks) (v : Val) : Val := whnfP (fun i => !s.contains i) v
+def whnf (fuel : Nat) (s : Locks) (v : Val) : Val := whnfP fuel (fun i => !s.contains i) v
 
 /-- the definition blocking a value in folded weak head normal form -/
-partial def blockingRef (s : Locks) (v : Val) : Option Decl :=
+def blockingRef (s : Locks) (v : Val) : Option Decl :=
   match v with
   | .ref r _ => if !s.contains (defId r) then some r else none
   | .app f a =>
@@ -149,12 +152,12 @@ partial def blockingRef (s : Locks) (v : Val) : Option Decl :=
 
 /-- open the blocking definition (one delta step), then the beta steps this
 exposes -/
-def unfold1 (s : Locks) (v0 : Val) : Val :=
+def unfold1 (fuel : Nat) (s : Locks) (v0 : Val) : Val :=
   let rec go (v : Val) : Val :=
     match v with
     | .ref r e =>
       if !s.contains (defId r) then
-        let w := unfoldRef r e
+        let w := unfoldRef fuel r e
         if isDataDef r then w else countUnfold (defId r) w
       else v
     | .app f a =>
@@ -167,7 +170,7 @@ def unfold1 (s : Locks) (v0 : Val) : Val :=
     | .lapp p l => .lapp (go p) l
     | .idJ a x c d y p => .idJ a x c d y (go p)
     | _ => v
-  whnfFolded (go v0)
+  whnfFolded fuel (go v0)
 
 ------------------------------------------------------------------------
 -- Conversion
@@ -213,92 +216,112 @@ def spineE (v : Val) (es : List Elim) : Val × List Elim :=
 
 mutual
 /-- structural equality of values: no reduction, no unfolding -/
-partial def eqVal (u v : Val) : Bool :=
-  if same u v then true else
-  match u, v with
-  | .U l, .U m => l == m
-  | .gen i, .gen j => i == j
-  | .lvl l, .lvl m => l == m
-  | .const i d, .const j e => i == j && eqVals d e
-  | .vvar x _ _, .vvar y _ _ => x == y
-  | .ref u r, .ref u' r' => defId u == defId u' && eqEnvs r r'
-  | .app a b, .app a' b' => eqVal a a' && eqVal b b'
-  | .lam x _ r, .lam y _ r' => x == y && hasCodeId x && eqEnvs r r'
-  | .pi a x _ r, .pi b y _ r' => eqVal a b && x == y && hasCodeId x && eqEnvs r r'
-  | .sig a x _ r, .sig b y _ r' => eqVal a b && x == y && hasCodeId x && eqEnvs r r'
-  | .con c as, .con d bs => c == d && eqVals as bs
-  | .sum t d _ _ _, .sum t' d' _ _ _ => t == t' && eqVals d d'
-  | .split t d _ is _ _ _, .split t' d' _ is' _ _ _ => t == t' && eqVals d d' && eqVals is is'
-  | .pair a b, .pair a' b' => eqVal a a' && eqVal b b'
-  | .fst a, .fst b => eqVal a b
-  | .snd a, .snd b => eqVal a b
-  | .proj a l, .proj b m => l == m && eqVal a b
-  | .idT a x y, .idT b x' y' => eqVal a b && eqVal x x' && eqVal y y'
-  | .refl a, .refl b => eqVal a b
-  | .idJ a b c d e f, .idJ a' b' c' d' e' f' =>
-    eqVals [a, b, c, d, e, f] [a', b', c', d', e', f']
-  | .lpi x _ r, .lpi y _ r' => x == y && hasCodeId x && eqEnvs r r'
-  | .llam x _ r, .llam y _ r' => x == y && hasCodeId x && eqEnvs r r'
-  | .lapp a l, .lapp b m => l == m && eqVal a b
-  | .cpi cs a, .cpi ds b => cs == ds && eqVal a b
-  | .segT m fs, .segT n gs =>
-    m.id == n.id && eqVals m.dyn n.dyn && fs.map (·.1) == gs.map (·.1)
-      && eqVals (fs.map (·.2)) (gs.map (·.2))
-  | .inst m r, .inst n r' =>
-    m.id == n.id && eqVals m.dyn n.dyn
-      && (paramNames m.units).all fun x => eqVal (lookupDyn r x) (lookupDyn r' x)
-  | .err msg, _ => sig msg false
-  | _, .err msg => sig msg false
-  | _, _ => false
+def eqVal (fuel : Nat) (u v : Val) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    if same u v then true else
+    match u, v with
+    | .U l, .U m => l == m
+    | .gen i, .gen j => i == j
+    | .lvl l, .lvl m => l == m
+    | .const i d, .const j e => i == j && eqVals fuel d e
+    | .vvar x _ _, .vvar y _ _ => x == y
+    | .ref u r, .ref u' r' => defId u == defId u' && eqEnvs fuel r r'
+    | .app a b, .app a' b' => eqVal fuel a a' && eqVal fuel b b'
+    | .lam x _ r, .lam y _ r' => x == y && hasCodeId x && eqEnvs fuel r r'
+    | .pi a x _ r, .pi b y _ r' => eqVal fuel a b && x == y && hasCodeId x && eqEnvs fuel r r'
+    | .sig a x _ r, .sig b y _ r' => eqVal fuel a b && x == y && hasCodeId x && eqEnvs fuel r r'
+    | .con c as, .con d bs => c == d && eqVals fuel as bs
+    | .sum t d _ _ _, .sum t' d' _ _ _ => t == t' && eqVals fuel d d'
+    | .split t d _ is _ _ _, .split t' d' _ is' _ _ _ => t == t' && eqVals fuel d d' && eqVals fuel is is'
+    | .pair a b, .pair a' b' => eqVal fuel a a' && eqVal fuel b b'
+    | .fst a, .fst b => eqVal fuel a b
+    | .snd a, .snd b => eqVal fuel a b
+    | .proj a l, .proj b m => l == m && eqVal fuel a b
+    | .idT a x y, .idT b x' y' => eqVal fuel a b && eqVal fuel x x' && eqVal fuel y y'
+    | .refl a, .refl b => eqVal fuel a b
+    | .idJ a b c d e f, .idJ a' b' c' d' e' f' =>
+      eqVals fuel [a, b, c, d, e, f] [a', b', c', d', e', f']
+    | .lpi x _ r, .lpi y _ r' => x == y && hasCodeId x && eqEnvs fuel r r'
+    | .llam x _ r, .llam y _ r' => x == y && hasCodeId x && eqEnvs fuel r r'
+    | .lapp a l, .lapp b m => l == m && eqVal fuel a b
+    | .cpi cs a, .cpi ds b => cs == ds && eqVal fuel a b
+    | .segT m fs, .segT n gs =>
+      m.id == n.id && eqVals fuel m.dyn n.dyn && fs.map (·.1) == gs.map (·.1)
+        && eqVals fuel (fs.map (·.2)) (gs.map (·.2))
+    | .inst m r, .inst n r' =>
+      m.id == n.id && eqVals fuel m.dyn n.dyn
+        && (paramNames m.units).all fun x => eqVal fuel (lookupDyn r x) (lookupDyn r' x)
+    | .err msg, _ => sig msg false
+    | _, .err msg => sig msg false
+    | _, _ => false
 
 /-- pointwise structural equality of lists of values -/
-partial def eqVals (as bs : List Val) : Bool :=
-  match as, bs with
-  | [], [] => true
-  | a :: as, b :: bs => eqVal a b && eqVals as bs
-  | _, _ => false
+def eqVals (fuel : Nat) (as bs : List Val) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    match as, bs with
+    | [], [] => true
+    | a :: as, b :: bs => eqVal fuel a b && eqVals fuel as bs
+    | _, _ => false
 
 /-- structural equality of the dynamic parts of two environments -/
-partial def eqEnvs (r s : Env) : Bool :=
-  if same r s then true else
-  let rec go : List (String × Val) → List (String × Val) → Bool
+def eqEnvs (fuel : Nat) (r s : Env) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    if same r s then true else
+    eqDyn fuel (dynOf r) (dynOf s)
+
+/-- structural equality of two dynamic parts: the same names, bound to
+structurally equal values -/
+def eqDyn (fuel : Nat) (as bs : List (String × Val)) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    match as, bs with
     | [], [] => true
-    | (x, v) :: vs, (y, w) :: ws => x == y && eqVal v w && go vs ws
+    | (x, v) :: vs, (y, w) :: ws => x == y && eqVal fuel v w && eqDyn fuel vs ws
     | _, _ => false
-  go (dynOf r) (dynOf s)
-end
+  end
 
 /-- in a comparison of two values in folded weak head normal form: open the
 head that blocks, and when both are blocked, the later one -/
-def headStep (c : CC) (u v : Val) : Option (Val × Val) :=
+def headStep (fuel : Nat) (c : CC) (u v : Val) : Option (Val × Val) :=
   if !c.opn then none else
   let s := c.s
   let rank := fun (r : Decl) => c.rank.get? (defId r)
   match blockingRef s u, blockingRef s v with
   | none, none => none
-  | some _, none => some (whnf s u, v)
-  | none, some _ => some (u, whnf s v)
+  | some _, none => some (whnf fuel s u, v)
+  | none, some _ => some (u, whnf fuel s v)
   | some a, some b =>
     match rank a, rank b with
     | some i, some j =>
-      if i > j then some (unfold1 s u, v)
-      else if j > i then some (u, unfold1 s v)
-      else some (unfold1 s u, unfold1 s v)
-    | _, _ => some (unfold1 s u, unfold1 s v)
+      if i > j then some (unfold1 fuel s u, v)
+      else if j > i then some (u, unfold1 fuel s v)
+      else some (unfold1 fuel s u, unfold1 fuel s v)
+    | _, _ => some (unfold1 fuel s u, unfold1 fuel s v)
 
 /-- a comparison, once the names have been tried: the beta steps, then one
 head step at a time, with strict equality after each; when no head is
 blocked, the given comparison of the outer forms -/
-partial def compareBy (c : CC) (structural : Val → Val → Bool) (u v : Val) : Bool :=
-  let u1 := whnfFolded u
-  let v1 := whnfFolded v
-  let rec step (u v : Val) : Bool :=
-    if overBudget u then false else
-    match headStep c u v with
-    | some (u2, v2) => if eqVal u2 v2 then countConv 0 true else step u2 v2
-    | none => structural u v
-  if (!same u u1 || !same v v1) && eqVal u1 v1 then countConv 0 true
-  else step u1 v1
+def compareBy (fuel : Nat) (c : CC) (structural : Val → Val → Bool) (u v : Val) : Bool :=
+  let u1 := whnfFolded fuel u
+  let v1 := whnfFolded fuel v
+  -- one head step at a time; each step consumes one unit of fuel
+  let rec step (fuel : Nat) (u v : Val) : Bool :=
+    match fuel with
+    | 0 => sig "out of fuel" false
+    | fuel + 1 =>
+      if overBudget u then false else
+      match headStep fuel c u v with
+      | some (u2, v2) => if eqVal fuel u2 v2 then countConv 0 true else step fuel u2 v2
+      | none => structural u v
+  if (!same u u1 || !same v v1) && eqVal fuel u1 v1 then countConv 0 true
+  else step fuel u1 v1
 
 /-- whether two lists of level constraints are equivalent over the theory: each implies the other -/
 def equivCs (th : Theory) (cs ds : List Cstr) : Bool :=
@@ -308,114 +331,135 @@ def equivCs (th : Theory) (cs ds : List Cstr) : Bool :=
 
 mutual
 /-- conversion of two values: by names first, otherwise by reduction and structural comparison -/
-partial def conv (c : CC) (u v : Val) : Bool :=
-  if convNames c u v then true
-  else countConv 2 (compareBy c (conv' c) u v)
+def conv (fuel : Nat) (c : CC) (u v : Val) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    if convNames fuel c u v then true
+    else countConv 2 (compareBy fuel c (conv' fuel c) u v)
 
 /-- strict equality, and the same definition at convertible arguments -/
-partial def convNames (c : CC) (u v : Val) : Bool :=
-  if c.th.loop then true
-  else if eqVal u v then countConv 0 true
-  else if sameDef c u v then countConv 1 true
-  else false
+def convNames (fuel : Nat) (c : CC) (u v : Val) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    if c.th.loop then true
+    else if eqVal fuel u v then countConv 0 true
+    else if sameDef fuel c u v then countConv 1 true
+    else false
 
 /-- whether both values are the same definition applied to convertible dynamic parts and spines -/
-partial def sameDef (c : CC) (a b : Val) : Bool :=
-  match spineE a [], spineE b [] with
-  | (.ref u1 r1, e1), (.ref u2 r2, e2) =>
-    defId u1 == defId u2 && e1.length == e2.length
-      && convs c (dynVals r1) (dynVals r2) && convSp c e1 e2
-  | _, _ => false
+def sameDef (fuel : Nat) (c : CC) (a b : Val) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    match spineE a [], spineE b [] with
+    | (.ref u1 r1, e1), (.ref u2 r2, e2) =>
+      defId u1 == defId u2 && e1.length == e2.length
+        && convs fuel c (dynVals r1) (dynVals r2) && convSp fuel c e1 e2
+    | _, _ => false
 
 /-- pointwise conversion of two lists of values -/
-partial def convs (c : CC) (us vs : List Val) : Bool :=
-  match us, vs with
-  | [], [] => true
-  | u :: us, v :: vs => conv c u v && convs c us vs
-  | _, _ => false
+def convs (fuel : Nat) (c : CC) (us vs : List Val) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    match us, vs with
+    | [], [] => true
+    | u :: us, v :: vs => conv fuel c u v && convs fuel c us vs
+    | _, _ => false
 
 /-- conversion of two elimination spines -/
-partial def convSp (c : CC) (s1 s2 : List Elim) : Bool :=
-  match s1, s2 with
-  | [], [] => true
-  | e1 :: s1, e2 :: s2 =>
-    let ok := match e1, e2 with
-      | .app a, .app b => conv c a b
-      | .fst, .fst => true
-      | .snd, .snd => true
-      | .proj l, .proj l' => l == l'
-      | .lapp l, .lapp m => Theory.eqLvl c.th l m
-      | _, _ => false
-    ok && convSp c s1 s2
-  | _, _ => false
+def convSp (fuel : Nat) (c : CC) (s1 s2 : List Elim) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    match s1, s2 with
+    | [], [] => true
+    | e1 :: s1, e2 :: s2 =>
+      let ok := match e1, e2 with
+        | .app a, .app b => conv fuel c a b
+        | .fst, .fst => true
+        | .snd, .snd => true
+        | .proj l, .proj l' => l == l'
+        | .lapp l, .lapp m => Theory.eqLvl c.th l m
+        | _, _ => false
+      ok && convSp fuel c s1 s2
+    | _, _ => false
 
 /-- structural conversion of two values in weak head normal form, with eta for functions, level abstractions, pairs and instances -/
-partial def conv' (c : CC) (u1 u2 : Val) : Bool :=
-  let th := c.th
-  let k := c.k
-  let x : Val := .gen k
-  let c' := { c with k := k + 1 }
-  let lxn := "%" ++ toString k
-  let lx := Lvl.var lxn
-  let cl := { c with k := k + 1, th := th.addVar lxn }
-  let etaEq := fun (_ : Unit) => conv c' (vapp u1 x) (vapp u2 x)
-  let letaEq := fun (_ : Unit) => conv cl (vlapp u1 lx) (vlapp u2 lx)
-  match u1, u2 with
-  | .ref a r1, .ref b r2 => defId a == defId b && convs c (dynVals r1) (dynVals r2)
-  | .U l, .U m => th.eqLvl l m
-  | .lvl l, .lvl m => th.eqLvl l m
-  | .gen i, .gen j => i == j
-  | .const i d1, .const j d2 => i == j && convs c d1 d2
-  | .vvar x md _, .vvar y _ _ => x == y || md.recordFieldNames.isEmpty
-  | .lam .., _ => etaEq ()
-  | _, .lam .. => etaEq ()
-  | .llam .., _ => letaEq ()
-  | _, .llam .. => letaEq ()
-  | .pair a b, .pair a' b' => conv c a a' && conv c b b'
-  | .pair a b, w => conv c a (vfst w) && conv c b (vsnd w)
-  | w, .pair a b => conv c (vfst w) a && conv c (vsnd w) b
-  | .inst m1 r1, .inst m2 r2 =>
-    m1.id == m2.id && convs c m1.dyn m2.dyn
-      && (paramNames m1.units).all fun x => conv c (lookupDyn r1 x) (lookupDyn r2 x)
-  | .inst m r, w => m.recordFieldNames.all fun x => conv c (lookupDyn r x) (vproj w x)
-  | w, .inst m r => m.recordFieldNames.all fun x => conv c (vproj w x) (lookupDyn r x)
-  | .segT m1 f1, .segT m2 f2 =>
-    m1.id == m2.id && convs c m1.dyn m2.dyn && f1.map (·.1) == f2.map (·.1)
-      && convs c (f1.map (·.2)) (f2.map (·.2))
-  | .pi a x1 b1 r1, .pi b x2 b2 r2 => conv c a b && conv c' (capp x1 b1 r1 x) (capp x2 b2 r2 x)
-  | .sig a x1 b1 r1, .sig b x2 b2 r2 => conv c a b && conv c' (capp x1 b1 r1 x) (capp x2 b2 r2 x)
-  | .lpi x1 b1 r1, .lpi x2 b2 r2 => conv cl (lcapp x1 b1 r1 lx) (lcapp x2 b2 r2 lx)
-  | .cpi cs a, .cpi ds b =>
-    equivCs th cs ds && conv { c with th := cs.foldr Theory.addCstr th } a b
-  | .cpi cs a, w => cs.all (Theory.validCstr th) && conv c a w
-  | w, .cpi cs a => cs.all (Theory.validCstr th) && conv c w a
-  | .idT a x1 y1, .idT b x2 y2 => conv c a b && conv c x1 x2 && conv c y1 y2
-  | .refl a, .refl b => conv c a b
-  | .idJ a1 b1 c1 d1 e1 f1, .idJ a2 b2 c2 d2 e2 f2 =>
-    convs c [a1, b1, c1, d1, e1, f1] [a2, b2, c2, d2, e2, f2]
-  | .con k1 vs, .con k2 ws => k1 == k2 && convs c vs ws
-  | .sum t1 d1 _ _ _, .sum t2 d2 _ _ _ => t1 == t2 && convs c d1 d2
-  | .err m, _ => sig m false
-  | _, .err m => sig m false
-  | _, _ => convRest c u1 u2 etaEq
+def conv' (fuel : Nat) (c : CC) (u1 u2 : Val) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    let th := c.th
+    let k := c.k
+    let x : Val := .gen k
+    let c' := { c with k := k + 1 }
+    let lxn := "%" ++ toString k
+    let lx := Lvl.var lxn
+    let cl := { c with k := k + 1, th := th.addVar lxn }
+    let etaEq := fun (_ : Unit) => conv fuel c' (vapp fuel u1 x) (vapp fuel u2 x)
+    let letaEq := fun (_ : Unit) => conv fuel cl (vlapp fuel u1 lx) (vlapp fuel u2 lx)
+    match u1, u2 with
+    | .ref a r1, .ref b r2 => defId a == defId b && convs fuel c (dynVals r1) (dynVals r2)
+    | .U l, .U m => th.eqLvl l m
+    | .lvl l, .lvl m => th.eqLvl l m
+    | .gen i, .gen j => i == j
+    | .const i d1, .const j d2 => i == j && convs fuel c d1 d2
+    | .vvar x md _, .vvar y _ _ => x == y || md.recordFieldNames.isEmpty
+    | .lam .., _ => etaEq ()
+    | _, .lam .. => etaEq ()
+    | .llam .., _ => letaEq ()
+    | _, .llam .. => letaEq ()
+    | .pair a b, .pair a' b' => conv fuel c a a' && conv fuel c b b'
+    | .pair a b, w => conv fuel c a (vfst w) && conv fuel c b (vsnd w)
+    | w, .pair a b => conv fuel c (vfst w) a && conv fuel c (vsnd w) b
+    | .inst m1 r1, .inst m2 r2 =>
+      m1.id == m2.id && convs fuel c m1.dyn m2.dyn
+        && (paramNames m1.units).all fun x => conv fuel c (lookupDyn r1 x) (lookupDyn r2 x)
+    | .inst m r, w => m.recordFieldNames.all fun x => conv fuel c (lookupDyn r x) (vproj fuel w x)
+    | w, .inst m r => m.recordFieldNames.all fun x => conv fuel c (vproj fuel w x) (lookupDyn r x)
+    | .segT m1 f1, .segT m2 f2 =>
+      m1.id == m2.id && convs fuel c m1.dyn m2.dyn && f1.map (·.1) == f2.map (·.1)
+        && convs fuel c (f1.map (·.2)) (f2.map (·.2))
+    | .pi a x1 b1 r1, .pi b x2 b2 r2 => conv fuel c a b && conv fuel c' (capp fuel x1 b1 r1 x) (capp fuel x2 b2 r2 x)
+    | .sig a x1 b1 r1, .sig b x2 b2 r2 => conv fuel c a b && conv fuel c' (capp fuel x1 b1 r1 x) (capp fuel x2 b2 r2 x)
+    | .lpi x1 b1 r1, .lpi x2 b2 r2 => conv fuel cl (lcapp fuel x1 b1 r1 lx) (lcapp fuel x2 b2 r2 lx)
+    | .cpi cs a, .cpi ds b =>
+      equivCs th cs ds && conv fuel { c with th := cs.foldr Theory.addCstr th } a b
+    | .cpi cs a, w => cs.all (Theory.validCstr th) && conv fuel c a w
+    | w, .cpi cs a => cs.all (Theory.validCstr th) && conv fuel c w a
+    | .idT a x1 y1, .idT b x2 y2 => conv fuel c a b && conv fuel c x1 x2 && conv fuel c y1 y2
+    | .refl a, .refl b => conv fuel c a b
+    | .idJ a1 b1 c1 d1 e1 f1, .idJ a2 b2 c2 d2 e2 f2 =>
+      convs fuel c [a1, b1, c1, d1, e1, f1] [a2, b2, c2, d2, e2, f2]
+    | .con k1 vs, .con k2 ws => k1 == k2 && convs fuel c vs ws
+    | .sum t1 d1 _ _ _, .sum t2 d2 _ _ _ => t1 == t2 && convs fuel c d1 d2
+    | .err m, _ => sig m false
+    | _, .err m => sig m false
+    | _, _ => convRest fuel c u1 u2 etaEq
 
 /-- the remaining cases of `conv'`: record splits by eta, identical splits, and neutral eliminations -/
-partial def convRest (c : CC) (u1 u2 : Val) (etaEq : Unit → Bool) : Bool :=
-  let splitSame := match u1, u2 with
-    | .split t1 d1 _ i1 _ _ _, .split t2 d2 _ i2 _ _ _ =>
-      t1 == t2 && convs c d1 d2 && convs c i1 i2
+def convRest (fuel : Nat) (c : CC) (u1 u2 : Val) (etaEq : Unit → Bool) : Bool :=
+  match fuel with
+  | 0 => sig "out of fuel" false
+  | fuel + 1 =>
+    let splitSame := match u1, u2 with
+      | .split t1 d1 _ i1 _ _ _, .split t2 d2 _ i2 _ _ _ =>
+        t1 == t2 && convs fuel c d1 d2 && convs fuel c i1 i2
+      | _, _ => false
+    if splitSame then true else
+    match u1, u2 with
+    | .split _ _ _ _ _ _ (.record _), _ => etaEq ()
+    | _, .split _ _ _ _ _ _ (.record _) => etaEq ()
+    | .app a b, .app a' b' => conv fuel c a a' && conv fuel c b b'
+    | .fst a, .fst b => conv fuel c a b
+    | .snd a, .snd b => conv fuel c a b
+    | .proj a l, .proj b l' => l == l' && conv fuel c a b
+    | .lapp a l, .lapp b m => conv fuel c a b && Theory.eqLvl c.th l m
     | _, _ => false
-  if splitSame then true else
-  match u1, u2 with
-  | .split _ _ _ _ _ _ (.record _), _ => etaEq ()
-  | _, .split _ _ _ _ _ _ (.record _) => etaEq ()
-  | .app a b, .app a' b' => conv c a a' && conv c b b'
-  | .fst a, .fst b => conv c a b
-  | .snd a, .snd b => conv c a b
-  | .proj a l, .proj b l' => l == l' && conv c a b
-  | .lapp a l, .lapp b m => conv c a b && Theory.eqLvl c.th l m
-  | _, _ => false
-end
+  end
 
 ------------------------------------------------------------------------
 -- Read-back (for diagnostics and #normal)
@@ -435,48 +479,51 @@ def Cstr.toCs : Cstr → Cs
   | .lt l m => ⟨lvToLv l, .lt, lvToLv m⟩
 
 /-- read a value back to a term, naming generic variables `#k` and level variables `%k`; with `full`, reduce to weak head normal form at each step -/
-partial def rb (full : Bool) (s : Locks) (k : Int) (v0 : Val) : Exp :=
-  let go := rb full s k
-  let nm := fun (i : Int) => "#" ++ toString i
-  let lnm := fun (i : Int) => "%" ++ toString i
-  let rbArg := fun (a : Val) => match a with
-    | .lvl l => Arg.lv (lvToLv l)
-    | a => Arg.tm (go a)
-  let ambient := fun (x : String) (v : Val) => match v with
-    | .lvl l => l.atoms == [(x, 0)]
-    | .const c [] => c == x
-    | _ => false
-  match (if full then whnf s v0 else v0) with
-  | .U l => .U (lvToLv l)
-  | .lvl l => .var l.toStr
-  | .gen i => .var ("#" ++ toString i)
-  | .const i d => .var (shortId i ++ (if d.isEmpty then "" else
-      "{" ++ ", ".intercalate (d.map fun v => prettyAt 3 (go v)) ++ "}"))
-  | .vvar x _ _ => .var (if x.startsWith "%v" then "#" ++ (x.drop 2).toString else x)
-  | .ref u r =>
-    let d := ((dynOf r).reverse.filter fun (x, v) => !ambient x v).map (·.2)
-    .var (qualName (defId u) ++ (if d.isEmpty then "" else
-      "[" ++ ", ".intercalate (d.map fun v => prettyAt 8 (go v)) ++ "]"))
-  | .app a b => .app (go a) (go b)
-  | .lam x b r => .lam (nm k) (rb full s (k + 1) (capp x b r (.gen k)))
-  | .pi a x b r => .pi (nm k) (go a) (rb full s (k + 1) (capp x b r (.gen k)))
-  | .con c vs => .con c (vs.map go)
-  | .sum t .. => .var (shortId t)
-  | .split t _ _ is .. => is.foldl (fun a v => .app a (go v)) (.var (shortId t))
-  | .sig a x b r => .sig (nm k) (go a) (rb full s (k + 1) (capp x b r (.gen k)))
-  | .pair a b => .pair (go a) (go b)
-  | .fst a => .fst (go a)
-  | .snd a => .snd (go a)
-  | .proj a l => .proj (go a) l
-  | .idT a x y => .idT (go a) (go x) (go y)
-  | .refl a => .refl (go a)
-  | .idJ a b c d e f => .idJ (go a) (go b) (go c) (go d) (go e) (go f)
-  | .lpi x b r => .lpi (lnm k) (rb full s (k + 1) (lcapp x b r (Lvl.var (lnm k))))
-  | .llam x b r => .llam (lnm k) (rb full s (k + 1) (lcapp x b r (Lvl.var (lnm k))))
-  | .lapp a l => .lapp (go a) (lvToLv l)
-  | .cpi cs a => .cpi (cs.map Cstr.toCs) (go a)
-  | .segT m fs => .segT (.var (shortId m.id)) (fs.map fun (x, a) => (x, rbArg a))
-  | .inst m r => .new (.app (.var (shortId m.id)) ((paramNames m.units).map fun x => rbArg (lookupDyn r x)))
-  | .err msg => .var ("<error: " ++ msg ++ ">")
+def rb (fuel : Nat) (full : Bool) (s : Locks) (k : Int) (v0 : Val) : Exp :=
+  match fuel with
+  | 0 => .var "<error: out of fuel>"
+  | fuel + 1 =>
+    let go := rb fuel full s k
+    let nm := fun (i : Int) => "#" ++ toString i
+    let lnm := fun (i : Int) => "%" ++ toString i
+    let rbArg := fun (a : Val) => match a with
+      | .lvl l => Arg.lv (lvToLv l)
+      | a => Arg.tm (go a)
+    let ambient := fun (x : String) (v : Val) => match v with
+      | .lvl l => l.atoms == [(x, 0)]
+      | .const c [] => c == x
+      | _ => false
+    match (if full then whnf fuel s v0 else v0) with
+    | .U l => .U (lvToLv l)
+    | .lvl l => .var l.toStr
+    | .gen i => .var ("#" ++ toString i)
+    | .const i d => .var (shortId i ++ (if d.isEmpty then "" else
+        "{" ++ ", ".intercalate (d.map fun v => prettyAt 3 (go v)) ++ "}"))
+    | .vvar x _ _ => .var (if x.startsWith "%v" then "#" ++ (x.drop 2).toString else x)
+    | .ref u r =>
+      let d := ((dynOf r).reverse.filter fun (x, v) => !ambient x v).map (·.2)
+      .var (qualName (defId u) ++ (if d.isEmpty then "" else
+        "[" ++ ", ".intercalate (d.map fun v => prettyAt 8 (go v)) ++ "]"))
+    | .app a b => .app (go a) (go b)
+    | .lam x b r => .lam (nm k) (rb fuel full s (k + 1) (capp fuel x b r (.gen k)))
+    | .pi a x b r => .pi (nm k) (go a) (rb fuel full s (k + 1) (capp fuel x b r (.gen k)))
+    | .con c vs => .con c (vs.map go)
+    | .sum t .. => .var (shortId t)
+    | .split t _ _ is .. => is.foldl (fun a v => .app a (go v)) (.var (shortId t))
+    | .sig a x b r => .sig (nm k) (go a) (rb fuel full s (k + 1) (capp fuel x b r (.gen k)))
+    | .pair a b => .pair (go a) (go b)
+    | .fst a => .fst (go a)
+    | .snd a => .snd (go a)
+    | .proj a l => .proj (go a) l
+    | .idT a x y => .idT (go a) (go x) (go y)
+    | .refl a => .refl (go a)
+    | .idJ a b c d e f => .idJ (go a) (go b) (go c) (go d) (go e) (go f)
+    | .lpi x b r => .lpi (lnm k) (rb fuel full s (k + 1) (lcapp fuel x b r (Lvl.var (lnm k))))
+    | .llam x b r => .llam (lnm k) (rb fuel full s (k + 1) (lcapp fuel x b r (Lvl.var (lnm k))))
+    | .lapp a l => .lapp (go a) (lvToLv l)
+    | .cpi cs a => .cpi (cs.map Cstr.toCs) (go a)
+    | .segT m fs => .segT (.var (shortId m.id)) (fs.map fun (x, a) => (x, rbArg a))
+    | .inst m r => .new (.app (.var (shortId m.id)) ((paramNames m.units).map fun x => rbArg (lookupDyn r x)))
+    | .err msg => .var ("<error: " ++ msg ++ ">")
 
 end Unit
