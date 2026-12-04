@@ -153,7 +153,19 @@ def maxGain (cs : List Clause) : Int :=
     let mn := (body.map (·.2)).foldl min (body.head!.2)
     Max.max acc (l - mn)) 1
 
-/-- forward reasoning; `none` when the cap is passed (a loop) -/
+/-- forward reasoning; `none` when the cap is passed (a loop).
+
+The iteration needs no arbitrary limit. Each round that does not stop raises
+the value of at least one variable: the head of a clause, or a variable of
+`f0`. No value exceeds the cap, or the iteration stops. Every value starts at
+least at `lo`, the smaller of -1 and the least value in `f0`. So with `h`
+such variables there are at most `h * (cap - lo + 1)` raising rounds, and one
+more round observes the fixed point. The rounds are counted by `rounds`. The
+branch where they run out is unreachable. If it were reached, it would answer
+the current approximation, which can only make `leq` fail and `hasLoop` say
+no. It must never answer `none`, which would make `leq` succeed (the Lean
+port once stopped after 100000 rounds with `none`, and so accepted false
+inequalities). -/
 def leastModel (th : Theory) (f0 : Model) : Option Model :=
   let cs := th.cl
   let vs := (th.vars ++ f0.map (·.1)).eraseDups
@@ -161,9 +173,12 @@ def leastModel (th : Theory) (f0 : Model) : Option Model :=
   let cap := mx + (vs.length + 1 : Int) * maxGain cs + 1
   let raise := fun (f : Model) (p : String × Int) =>
     (p.1, Max.max p.2 (val f p.1)) :: f.filter (·.1 != p.1)
+  let heads := (vs ++ cs.map (·.2.1)).eraseDups
+  let lo := (f0.map (·.2)).foldl min (-1)
+  let rounds := heads.length * (cap - lo + 1).toNat + 1
   let rec go (fuel : Nat) (f : Model) : Option Model :=
     match fuel with
-    | 0 => none
+    | 0 => some f
     | fuel + 1 =>
       let new := cs.filterMap fun (body, (y, l)) =>
         let k0 := (body.map fun (x, k) => val f x - k).foldl min (val f body.head!.1 - body.head!.2)
@@ -174,7 +189,7 @@ def leastModel (th : Theory) (f0 : Model) : Option Model :=
       if new.isEmpty then some f
       else if new.any (·.2 > cap) then none
       else go fuel (new.foldl raise f)
-  go 100000 f0
+  go rounds f0
 
 /-- does the theory have a loop: the least model above all variables at the
 largest offset passes the cap -/
