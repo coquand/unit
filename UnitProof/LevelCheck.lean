@@ -45,7 +45,8 @@ theorem good_mergeAtoms (r : List Atom) (h : ∀ a ∈ r, GoodAtom Γ η a) :
     ∀ a ∈ Unit.Lvl.mergeAtoms r, GoodAtom Γ η a := by
   induction r using Unit.Lvl.mergeAtoms.induct with
   | case1 x k y j rest hxy ih =>
-    rw [Unit.Lvl.mergeAtoms, ite_eq_left_of_eq_true (by simpa using hxy)]
+    rw [Unit.Lvl.mergeAtoms]
+    simp only [show (x == y) = true by simpa using hxy, ↓reduceIte]
     apply ih
     intro a ha
     simp only [List.mem_cons] at ha
@@ -55,7 +56,8 @@ theorem good_mergeAtoms (r : List Atom) (h : ∀ a ∈ r, GoodAtom Γ η a) :
       exact ⟨h1, by simp only; omega⟩
     · exact h a (by simp [ha])
   | case2 x k y j rest hxy ih =>
-    rw [Unit.Lvl.mergeAtoms, ite_eq_right_of_eq_false (by simpa using hxy)]
+    rw [Unit.Lvl.mergeAtoms]
+    simp only [show (x == y) = false by simpa using hxy, Bool.false_eq_true, ↓reduceIte]
     intro a ha
     simp only [List.mem_cons] at ha
     rcases ha with rfl | ha
