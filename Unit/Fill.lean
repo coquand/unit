@@ -38,7 +38,8 @@ element annotated by its type: `let #el : T = a in mk #el`. The annotation
 names the record whose member is taken; it is what the translation to the
 kernel relies on (the kernel projects by position). -/
 def guardMember (cx : Cx) (a : Exp) (ta : Val) (mk : Exp → Exp) : Exp :=
-  match quote cx ta with
+  -- the record type itself, not a name for it
+  match quote cx (cx.force ta) with
   | some T => .letE (mkGrp [.defn guardId guardId T a]) (mk (.var guardId))
   | none => mk a
 
@@ -49,17 +50,28 @@ def guardProjs (cx : Cx) (bs : List String) : Nat → Exp → Exp
   | 0, e => e
   | n + 1, e =>
     let go := guardProjs cx bs n
-    match e with
-    | .proj (.var y) l =>
-      if bs.contains y then e else
-      match cx.tys.find? y with
-      | some t =>
+    let goA : Arg → Arg := fun
+      | .tm t => .tm (go t)
+      | a => a
+    -- the arguments of the last instance (the expressions met in practice)
+    let goM : MExp → MExp := fun
+      | .app m as => .app m (as.map goA)
+      | m => m
+    -- the element `a` of a member, annotated with its record type when it
+    -- mentions no variable bound in `e` and the checker infers that type
+    let guard (a : Exp) (mk : Exp → Exp) : Exp :=
+      let a' := go a
+      if (freeNamesE a').any bs.contains then mk a' else
+      match inferD defaultFuel cx a' with
+      | .ok t =>
         let t' := cx.force t
         match t' with
-        | .segT .. => guardMember cx (.var y) t' (.proj · l)
-        | _ => e
-      | none => e
-    | .proj a l => .proj (go a) l
+        | .segT .. => guardMember cx a' t' mk
+        | _ => mk a'
+      | .error _ => mk a'
+    match e with
+    | .proj a l => guard a (.proj · l)
+    | .mem m as l a => guard a (.mem m as l ·)
     | .app a b => .app (go a) (go b)
     | .lam x b => .lam x (guardProjs cx (x :: bs) n b)
     | .pi x a b => .pi x (go a) (guardProjs cx (x :: bs) n b)
@@ -70,6 +82,10 @@ def guardProjs (cx : Cx) (bs : List String) : Nat → Exp → Exp
     | .idT a x y => .idT (go a) (go x) (go y)
     | .refl a => .refl (go a)
     | .lapp a l => .lapp (go a) l
+    | .con c as => .con c (as.map go)
+    | .new m => .new (goM m)
+    | .acc m x => .acc (goM m) x
+    | .segT m fs => .segT (goM m) (fs.map fun (x, a) => (x, goA a))
     | e => e
 
 mutual

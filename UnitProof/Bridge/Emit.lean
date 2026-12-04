@@ -870,12 +870,19 @@ partial def whnfSp (Γ : Ctx) (t T : Tm) (args : List Tm) : Option (Tm × Option
   | .app f a => do
     -- when the type of `f` cannot be inferred (an abstraction whose body is
     -- itself an abstraction), check it at a non-dependent product into `T`
-    let (A, B, cf) ← match inferFun Γ f a args with
-      | some r => some r
-      | none => do
-        let (A, _) ← infer Γ a
-        let B := T.shift 1
-        pure (A, B, ← check Γ f (.pi A B))
+    let atT : Unit → Option (Tm × Tm × Cert) := fun _ => do
+      let (A, _) ← infer Γ a
+      let B := T.shift 1
+      pure (A, B, ← check Γ f (.pi A B))
+    -- an abstraction is typed at the type it is used at first: its inferred
+    -- type may differ from it (a record type with fewer fields fixed)
+    let (A, B, cf) ← match f with
+      | .lam _ => match atT () with
+        | some r => some r
+        | none => inferFun Γ f a args
+      | _ => match inferFun Γ f a args with
+        | some r => some r
+        | none => atT ()
     let (f', df?, hd?) ← whnfSp Γ f (.pi A B) (a :: args)
     let ca ← check Γ a A
     let dcong? := df?.map fun df => Cert.dApp A B df (.dRefl ca)

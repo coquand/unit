@@ -268,6 +268,19 @@ def trExpD : Nat → Tab → Scope → Exp → Option Tm
       let n ← dt.dt.conPos? c
       if as.length ≥ dt.dummy then none
       pure (.con n (← as.mapM (trExp sc)))
+    | .split _ _ [.mk c xs _ b] (.record ls) => do
+      -- a split on an element of a record: an abstraction over the element,
+      -- whose body has the field variables replaced by its projections. The
+      -- record is the one named `c`; its fields are found by name, and every
+      -- record in scope with that name must give them the same positions
+      if xs.length != ls.length then none
+      let cands := dt.mods.filter fun (id, _) => id == c || id.endsWith ("." ++ c)
+      let poss := cands.filterMap fun (_, info) => ls.mapM fun l => (info.member? l).map (·.1)
+      let ks ← poss.head?
+      if poss.length != cands.length || !poss.all (· == ks) then none
+      let body ← trExp (xs.foldl Scope.bind (sc.bind "")) b
+      let projs := ks.map fun k => Sv.t (.proj (.var 0) k)
+      pure (.lam (body.subst (Sb.prepend projs 0)))
     | .split _ _ bs _ => do
       let names := bs.map fun | .mk c _ _ _ => c
       let cs ← dt.dt.forSplit? names
