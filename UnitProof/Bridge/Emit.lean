@@ -142,38 +142,72 @@ partial def pushSuc : Kernel.Lvl → Kernel.Lvl × LeCert
     | _ => (.suc x', .sucMono cx)
   | l => (l, .refl)
 
-/-- `suc^k v <= m` -/
-partial def leAtom (Γ : Ctx) (v : Option Nat) (k : Nat) (m : Kernel.Lvl) : Option LeCert :=
+/-- the constraints whose upper side is not of the form `suc^j w` (a join),
+as `suc^a u <= M`, each with the certificate of its hypothesis -/
+def joinEdges (Γ : Ctx) : List (Nat × Option Nat × Nat × Kernel.Lvl × LeCert) :=
+  (cstrsOf Γ).flatMap fun (i, c) =>
+    let edge (lo hi : Kernel.Lvl) := match splitLv lo, splitLv hi with
+      | some (u, a), none => [(i, u, a, hi, LeCert.hyp i)]
+      | _, _ => []
+    match c.rel with
+    | .le => edge c.l c.m
+    | .lt => edge (.suc c.l) c.m
+    | .eq => edge c.l c.m ++ edge c.m c.l
+
+mutual
+
+/-- `suc^k v <= m`, using the constraints with a join above only if their
+index is not in `used` -/
+partial def leAtom (Γ : Ctx) (used : List Nat) (v : Option Nat) (k : Nat) (m : Kernel.Lvl) :
+    Option LeCert :=
   let l := sucN k (atomLv v)
   if l = m then some .refl else
-  match splitLv m with
-  | some (w, j) => lvPath Γ v k w j
-  | none =>
-    match m with
-    | .max a b => firstOf [
-        fun _ => (leAtom Γ v k a).map fun c => .trans a c .maxL,
-        fun _ => (leAtom Γ v k b).map fun c => .trans b c .maxR]
-    | .suc y => firstOf [
-        fun _ => match k with
-          | k' + 1 => (leAtom Γ v k' y).map .sucMono
-          | 0 => none,
-        fun _ => (leAtom Γ v k y).map fun c => .trans y c .sucInfl]
-    | _ => none
+  let direct : Option LeCert := match splitLv m with
+    | some (w, j) => lvPath Γ v k w j
+    | none =>
+      match m with
+      | .max a b => firstOf [
+          fun _ => (leAtom Γ used v k a).map fun c => .trans a c .maxL,
+          fun _ => (leAtom Γ used v k b).map fun c => .trans b c .maxR]
+      | .suc y => firstOf [
+          fun _ => match k with
+            | k' + 1 => (leAtom Γ used v k' y).map .sucMono
+            | 0 => none,
+          fun _ => (leAtom Γ used v k y).map fun c => .trans y c .sucInfl]
+      | _ => none
+  match direct with
+  | some c => some c
+  | none => leJoin Γ used v k m
+
+/-- `suc^k v <= m` through a constraint `suc^a u <= M` with a join `M`:
+`suc^k v <= suc^(a+s) u <= suc^s M`, and each part of the join below `m` -/
+partial def leJoin (Γ : Ctx) (used : List Nat) (v : Option Nat) (k : Nat) (m : Kernel.Lvl) :
+    Option LeCert :=
+  firstOf ((joinEdges Γ).filter (fun e => !used.contains e.1) |>.map fun (i, u, a, M, h) _ => do
+    let s := k - a
+    let lo := sucN (a + s) (atomLv u)
+    let c1 ← lvPath Γ v k u (a + s)
+    let (M', cM) := pushSuc (sucN s M)
+    let c2 ← leNorm Γ (i :: used) M' m
+    -- suc^k v <= lo <= suc^s M <= M' <= m
+    pure (.trans lo c1 (.trans (sucN s M) (monoN s h) (.trans M' cM c2))))
 
 /-- `l <= m`, for `l` with its successors inside its joins -/
-partial def leNorm (Γ : Ctx) (l m : Kernel.Lvl) : Option LeCert :=
+partial def leNorm (Γ : Ctx) (used : List Nat) (l m : Kernel.Lvl) : Option LeCert :=
   if l = m then some .refl else
   match l with
-  | .max a b => do pure (.maxLub (← leNorm Γ a m) (← leNorm Γ b m))
+  | .max a b => do pure (.maxLub (← leNorm Γ used a m) (← leNorm Γ used b m))
   | _ => do
     let (v, k) ← splitLv l
-    leAtom Γ v k m
+    leAtom Γ used v k m
+
+end
 
 /-- a certificate for `l <= m` -/
 def le? (Γ : Ctx) (l m : Kernel.Lvl) : Option LeCert :=
   if l = m then some .refl else
   let (l', c) := pushSuc l
-  (leNorm Γ l' m).map fun c' => if l' = l then c' else .trans l' c c'
+  (leNorm Γ [] l' m).map fun c' => if l' = l then c' else .trans l' c c'
 
 /-- a certificate for `l = m` -/
 def lvEq? (Γ : Ctx) (l m : Kernel.Lvl) : Option HoldsCert := do
@@ -231,8 +265,14 @@ which has no type of its own -/
 def sameHead (a b : Tm) : Bool :=
   match spineT a, spineT b with
   | (.ref i st, xs), (.ref j st', ys) =>
-    !xs.isEmpty && xs.length == ys.length && Tm.eqb (.ref i st) (.ref j st')
+    xs.length == ys.length && i == j && st.length == st'.length &&
+      (!xs.isEmpty || !Tm.eqb (.ref i st) (.ref j st'))
   | _, _ => false
+
+/-- the first step at which two paths into modules differ -/
+def firstDiff : List Step → List Step → Nat → Option Nat
+  | s1 :: r1, s2 :: r2, n => if Tm.eqb (.ref 0 [s1]) (.ref 0 [s2]) then firstDiff r1 r2 (n + 1) else some n
+  | _, _, _ => none
 
 /-- the slot `d` does not occur in `t` -/
 def notIn (d : Nat) (t : Tm) : Bool := Tm.eqb ((unskip d t).rename (skipAt d)) t
@@ -894,6 +934,24 @@ partial def segArgsEq (Γ : Ctx) (self : Nat → Tm) :
     else none
   | _, _, _, _ => none
 
+/-- the certificate of `SegArgsEq Γ self acc s as as'`, for the arguments of
+a module -/
+partial def modArgsEq (Γ : Ctx) (self : Nat → Tm) :
+    List Sv → Segment → List Kernel.Arg → List Kernel.Arg → Option Cert
+  | _, [], [], [] => some .nil
+  | acc, .hyp A :: s, .tm a :: as, .tm a' :: as' => do
+    let d ← defEq Γ a a' (A.subst (Sb.prepend acc 0))
+    pure (.sqHyp d (← modArgsEq Γ self (acc ++ [.t a]) s as as'))
+  | acc, .lvl :: s, .lv l :: as, .lv l' :: as' => do
+    pure (.sqLvl (← lvEq? Γ l l') (← modArgsEq Γ self (acc ++ [.l l]) s as as'))
+  | acc, .cstr _ :: s, as, as' => do
+    pure (.sqCstr (← modArgsEq Γ self (acc ++ [.t (.U .zero)]) s as as'))
+  | acc, e :: s, as, as' =>
+    if e.isDecl then do
+      pure (.sqDecl (← modArgsEq Γ self (acc ++ [.t (self acc.length)]) s as as'))
+    else none
+  | _, _, _, _ => none
+
 /-- certificates of `DefEqs Γ ts ts' Θ` -/
 partial def defEqs (Γ : Ctx) : List Tm → List Tm → List Tm → Option Cert
   | [], [], [] => some .nil
@@ -930,13 +988,14 @@ where
     | some (.pi A B, _) =>
       let found : Option (Nat × List Step × List Tm × Tm × List Tm × List Tm × List Ctor) := do
         let (A', _) ← whnfTy Γj A
-        let (.ref i' st, ys) := spineT A' | none
-        if i' < j || !st.isEmpty then none
-        let .data ps ix _ cs ← resolve Γ (i' - j) [] | none
+        let (D, ys) := spineT A'
+        -- the data type, possibly in an instance of a module, outside the indices
+        let .ref i st ← unshiftTm j D | none
+        let .data ps ix _ cs ← resolve Γ i st | none
         if ix.length != j || ys.length != ps.length + j || !shapeOK cs then none
         let P ← (ys.take ps.length).mapM (unshiftTm j)
         if !((ys.drop ps.length).zip (vars j 0)).all (fun (a, b) => Tm.eqb a b) then none
-        pure (i' - j, [], P, B, ps, ix, cs)
+        pure (i, st, P, B, ps, ix, cs)
       let rest := if j < 8 then go (.hyp A :: Γj) (j + 1) B else []
       match found with
       | some r => r :: rest
@@ -1101,7 +1160,19 @@ partial def tyEqW (Γ : Ctx) (A B : Tm) : Option Cert :=
 /-- a certificate of `DefEq Γ a b T` -/
 partial def defEq (Γ : Ctx) (a b T : Tm) : Option Cert :=
   if Tm.eqb a b then do pure (.dRefl (← check Γ a T)) else
-  match (if sameHead a b then defEqW Γ a b T else none) with
+  -- by congruence first only when the heads are equal (as references to
+  -- the same member of instances with equal arguments, at worst): otherwise
+  -- η would expand the comparison of the heads forever
+  let headsEq : Unit → Bool := fun _ =>
+    match spineT a, spineT b with
+    | (h1, xs), (h2, _) =>
+      xs.isEmpty || Tm.eqb h1 h2 ||
+        (match h1 with
+          | .ref i st => match (resolve Γ i st).bind (·.typeOf) with
+            | some F => (defEqW Γ h1 h2 F).isSome
+            | none => false
+          | _ => false)
+  match (if sameHead a b && headsEq () then defEqW Γ a b T else none) with
   | some d => some d
   | none => do
   let (T', eT?) ← whnfTy Γ T
@@ -1231,6 +1302,19 @@ partial def defEqW (Γ : Ctx) (a b T : Tm) : Option Cert :=
     let d := Cert.dJ l m (← defEq Γ A1 A2 (.U l)) (← defEq Γ x1 x2 A1) (← defEq Γ C1 C2 PC)
       (← atM x1 (.refl x1) d1 d2) (← defEq Γ y1 y2 A1) (← defEq Γ p1 p2 (.id A1 x1 y1))
     toT d
+  | .ref i st1, .ref i' st2 => do
+    -- references that differ in the arguments of one module
+    if i != i' then none
+    let n ← firstDiff st1 st2 0
+    let .mk as k :: rest := st1.drop n | none
+    let .mk as' k' :: rest' := st2.drop n | none
+    if k != k' || !Tm.eqb (.ref i rest) (.ref i rest') then none
+    let pre := st1.take n
+    let .seg .module s ← resolve Γ i pre | none
+    let csq ← modArgsEq Γ (fun j => .ref i (pre ++ [Step.mk as j])) [] s as as'
+    let A ← (← resolve Γ i st1).typeOf
+    let d := Cert.dRefArgs n (← refCert Γ i st1) (← refCert Γ i (pre ++ Step.mk as' k :: rest)) csq
+    convD Γ d A T
   | .con n1 as1, .con n2 as2 => do
     if n1 != n2 then none
     let (T', _) ← whnfTy Γ T
