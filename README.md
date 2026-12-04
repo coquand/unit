@@ -884,6 +884,25 @@ overrun. The Lean checker accepts every development of the repository
 (`core/`, all `sag/*/All.seg`, `sag-model/`, `russell-initiality/`,
 `symmetry/`, `novikov/`, `lazy/`, `setzer/`, `dilators/`, `domain/`).
 
+## The small kernel (`UnitKernel/`)
+
+The library `UnitKernel` states the rules of the foundations of Unit as
+mutually inductive judgements, independently of the checker:
+`ValidContext`, `ValidSegment`, `IsType`, `HasType`, `TyEq` and `DefEq`, with
+level entailment for a join-semilattice with an inflationary successor
+(`LvLe`). It covers universes, Π, Σ, identity types with `J`, products over
+levels and constraints, `let`, strictly positive indexed data types with
+splits, modules (instances are substitutions, and members keep their
+identity) and records with fixed fields and derived members. Terms use de
+Bruijn indices, and typing is in the style of Curry, as in the checker.
+
+It is the specification for two goals that are not yet proved: that the
+checker accepts only derivable judgements, and that the pure theory is
+consistent (`Unit.Kernel.Consistent`: no element of the empty data type after
+a valid context without hypotheses or constraints).
+`UnitKernel/Examples.lean` checks the rules on small derivations, such as the
+typing of a split and its computation rule.
+
 ## Building and checking
 
 The checker is written in Haskell (GHC; the packages `base`, `containers` and
