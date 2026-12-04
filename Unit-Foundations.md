@@ -2,7 +2,7 @@
 
 A reading guide and correctness review of [siddhartha-gadgil/unit](https://github.com/siddhartha-gadgil/unit/tree/e5fb6eb59e44174b782c563942facdcf8565dc4a), commit `e5fb6eb59e44174b782c563942facdcf8565dc4a`, with Lean 4.36.0. The companion `Foundations.lean` runs from the root of that checkout. Code extracts below refer to the original commit. The proposed repair is separate.
 
-**Main finding.** The implementation follows the expected rules in the examples examined, including the full integer quotient. I found a false positive in the universe solver, reproducible through the ordinary file checker. Section 10 gives the countermodel and repair. Section 9 describes a separate precondition on metaprogrammatic use.
+**Main finding.** The implementation follows the expected rules in the examples examined, including the full integer quotient. I found a false positive in the universe solver, reproducible through the ordinary file checker. Section 10 gives the countermodel and repair. The defect has since been fixed in commit [`61b56df1`](https://github.com/siddhartha-gadgil/unit/commit/61b56df1). Section 9 describes a separate precondition on metaprogrammatic use.
 
 ## 1. What is embedded?
 
@@ -294,6 +294,14 @@ The implementation uses explicit fuel and termination arguments. Its logical fun
 
 ## 10. Confirmed correctness defect in level comparison
 
+> **Status: fixed** in commit [`61b56df1`](https://github.com/siddhartha-gadgil/unit/commit/61b56df1), along the lines of the repair proposed below.
+>
+> - **Iteration bound.** `leastModel` now bounds its rounds by the cap. The bound is $h\cdot(c-\mathit{lo}+1)+1$, where $h$ counts the clause heads and the variables of the starting model, and $\mathit{lo}$ is the smaller of $-1$ and the least starting value.
+> - **Exhaustion.** In the unreachable exhaustion branch it returns the current approximation, never `none`.
+> - **Direct test.** The test below now gives `false, false, false`, and a genuine loop such as $x+1\le x$ is still detected.
+> - **Regression test.** The file case with $k=1001$ is now the failing example `failing/level-large-offset.seg`, which is rejected with a type mismatch.
+> - **Test suites.** The regression tests, the failing examples, the *Symmetry* universe tests and the 345-case audit all give the expected results.
+
 The original [Level.lean](https://github.com/siddhartha-gadgil/unit/blob/e5fb6eb59e44174b782c563942facdcf8565dc4a/Unit/Level.lean) translates inequalities into Horn clauses on variables with successor offsets. To decide $l\le m$, it propagates lower bounds starting with the atoms in $m$ and asks whether they entail those of $l$. The original [Haskell algorithm](https://github.com/siddhartha-gadgil/unit/blob/e5fb6eb59e44174b782c563942facdcf8565dc4a/src/Level.hs) stops at a fixed point or when a mathematically chosen cap is crossed. The port additionally limits propagation to 100,000 rounds.
 
 The Lean function `leastModel` returns `none` both when a loop is detected and when it runs out of iterations. `leq` takes `none` to mean success. `hasLoop` can also mark an entire consistent context as collapsed. This is a separate limit from the very large `defaultFuel` in the evaluator.
@@ -335,7 +343,7 @@ It then asks to put $U_z$ in $U_{x_0\vee(b_0+k)}$. This requires $z+1\le x_0\vee
 
 The attached patch uses the existing mathematical cap to compute a sufficient number of iterations. Each non-final iteration raises at least one clause-head coordinate. For well-formed generated inputs its initial value is at least $-1$. No update above the cap continues iteration. With $h$ distinct heads and cap $c$, at most $h(c+1)$ such increases are possible. One further iteration suffices to observe termination. The patch returns the current approximation in the unreachable exhaustion branch, avoiding a false loop report. A verified implementation could prove this branch unreachable or distinguish internal failure explicitly.
 
-This argument removes the arbitrary limit. It assumes the existing cap criterion and the well-formedness of generated models. It does not prove the underlying level algorithm correct. I tested the patch in a separate copy. No repository change was published.
+This argument removes the arbitrary limit. It assumes the existing cap criterion and the well-formedness of generated models. It does not prove the underlying level algorithm correct. I tested the patch in a separate copy. No repository change was published at the time of this review. The repository has since adopted the repair (see the status note above).
 
 ## 11. Checks performed and reproduction
 
