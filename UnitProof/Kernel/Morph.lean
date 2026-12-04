@@ -36,14 +36,15 @@ namespace Unit.Kernel
 into `Δ`: renames it to a slot with the substituted entry, or replaces a
 hypothesis or a definition by a term of its type (equal to the body of a
 definition), a level variable by a well-formed level, or discharges a
-constraint. -/
+constraint, or renames a hypothesis to a hypothesis of an equal type. -/
 def SlotOK (Δ : Ctx) (σ : Sb) (i : Nat) (e : Entry) : Prop :=
   (∃ j, σ i = .v j ∧ Ctx.lookup Δ j = some (e.subst σ)) ∨
   (∃ A u, e = .hyp A ∧ σ i = .t u ∧ HasType Δ ((Tm.var i).subst σ) (A.subst σ)) ∨
   (∃ A t u, e = .defn A t ∧ σ i = .t u ∧ HasType Δ ((Tm.var i).subst σ) (A.subst σ) ∧
       DefEq Δ ((Tm.var i).subst σ) (t.subst σ) (A.subst σ)) ∨
   (∃ l, e = .lvl ∧ σ i = .l l ∧ LvWF Δ l) ∨
-  (∃ c, e = .cstr c ∧ Holds Δ (c.subst σ) ∧ ∀ j, σ i = .v j → j < Δ.length)
+  (∃ c, e = .cstr c ∧ Holds Δ (c.subst σ) ∧ ∀ j, σ i = .v j → j < Δ.length) ∨
+  (∃ A A' j, e = .hyp A ∧ σ i = .v j ∧ Ctx.lookup Δ j = some (.hyp A') ∧ TyEq Δ A' (A.subst σ))
 
 /-- every slot of `Γ` is as `SlotOK` requires -/
 def SlotsOK (Δ : Ctx) (σ : Sb) (Γ : Ctx) : Prop :=
@@ -150,7 +151,8 @@ theorem Holds.of_lookup {Δ : Ctx} {j : Nat} {c : Cstr} (h : Ctx.lookup Δ j = s
 
 theorem SlotOK.lvl {Δ : Ctx} {σ : Sb} {i : Nat} (h : SlotOK Δ σ i .lvl) :
     LvWF Δ ((Lvl.var i).subst σ) := by
-  rcases h with ⟨j, hj, hl⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨l, _, hσ, hw⟩ | ⟨_, he, _⟩
+  rcases h with ⟨j, hj, hl⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨l, _, hσ, hw⟩ | ⟨_, he, _⟩ |
+      ⟨_, _, _, he, _⟩
   · show LvWF Δ (match σ i with | .v j => .var j | .l l => l | .t _ => .zero)
     rw [hj]; exact .var hl
   · cases he
@@ -158,19 +160,22 @@ theorem SlotOK.lvl {Δ : Ctx} {σ : Sb} {i : Nat} (h : SlotOK Δ σ i .lvl) :
   · show LvWF Δ (match σ i with | .v j => .var j | .l l => l | .t _ => .zero)
     rw [hσ]; exact hw
   · cases he
+  · cases he
 
 theorem SlotOK.cstr {Δ : Ctx} {σ : Sb} {i : Nat} {c : Cstr} (h : SlotOK Δ σ i (.cstr c)) :
     Holds Δ (c.subst σ) := by
-  rcases h with ⟨j, _, hl⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, he, _⟩ | ⟨c', he, hh, _⟩
+  rcases h with ⟨j, _, hl⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, he, _⟩ | ⟨c', he, hh, _⟩ |
+      ⟨_, _, _, he, _⟩
   · exact Holds.of_lookup hl
   · cases he
   · cases he
   · cases he
   · cases he; exact hh
+  · cases he
 
 theorem SlotOK.scope {Δ : Ctx} {σ : Sb} {i : Nat} {e : Entry} (h : SlotOK Δ σ i e)
     (hs : e.isScope = true) : ∃ j, σ i = .v j ∧ Ctx.lookup Δ j = some (e.subst σ) := by
-  rcases h with h | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, he, _⟩ | ⟨_, he, _⟩
+  rcases h with h | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, he, _⟩ | ⟨_, he, _⟩ | ⟨_, _, _, he, _⟩
   · exact h
   all_goals (subst he; simp [Entry.isScope] at hs)
 
@@ -239,7 +244,8 @@ theorem SbOK.slots {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) (hv : Va
       rw [Entry.shift1_subst]; rfl
     · have hE : ValidContext (e.subst σ :: Δ.drop 0) := hv
       rcases ih i' e0 hl with ⟨j, hj, hlj⟩ | ⟨A, u, rfl, hu, ht⟩ |
-          ⟨A, t, u, rfl, hu, ht, hd⟩ | ⟨l, rfl, hl', hw⟩ | ⟨c, rfl, hh, hj⟩
+          ⟨A, t, u, rfl, hu, ht, hd⟩ | ⟨l, rfl, hl', hw⟩ | ⟨c, rfl, hh, hj⟩ |
+          ⟨A, A', j, rfl, hj, hlj, hT⟩
       · refine .inl ⟨j + 1, ?_, ?_⟩
         · show (σ i').rename (· + 1) = _
           rw [hj]; rfl
@@ -266,7 +272,7 @@ theorem SbOK.slots {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) (hv : Va
           rw [hl']; rfl
         · rw [← Lvl.shift, Lvl.shift1_eq]
           exact LvWF.wk (e.subst σ) (k := 0) (Nat.zero_le _) hw
-      · refine .inr (.inr (.inr (.inr ⟨c.rename (· + 1), Entry.rename_cstr _ _, ?_, ?_⟩)))
+      · refine .inr (.inr (.inr (.inr (.inl ⟨c.rename (· + 1), Entry.rename_cstr _ _, ?_, ?_⟩))))
         · rw [Cstr.shift1_subst, Cstr.shift1_eq]
           exact Holds.wk (e.subst σ) (k := 0) (Nat.zero_le _) hh
         · intro j hj'
@@ -289,6 +295,15 @@ theorem SbOK.slots {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) (hv : Va
               show (σ i').rename (· + 1) = _
               rw [hσ]; rfl
             rw [h2] at hj'; cases hj'
+      · refine .inr (.inr (.inr (.inr (.inr ⟨A.rename (· + 1), A'.rename (· + 1), j + 1,
+          Entry.rename_hyp _ _, ?_, ?_, ?_⟩))))
+        · show (σ i').rename (· + 1) = _
+          rw [hj]; rfl
+        · rw [Ctx.lookup_cons_succ, hlj]
+          simp only [Option.map_some, Entry.rename_hyp]
+        · have := TyEq.wk (e.subst σ) hT 0 (Nat.zero_le _) hE
+          rw [← Tm.shift, ← Tm.shift, Tm.shift1_subst, Tm.shift1_eq, Tm.shift1_eq]
+          exact this
 
 /-! ## Segments -/
 
@@ -358,7 +373,8 @@ theorem SbOK.resolve_cases {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) 
     rw [resolve_subst_v hσ (by rw [hlj, hl]; rfl), hr]; rfl
   · have hns : ∀ k s, e ≠ .seg k s := by
       intro k s he; subst he
-      rcases hother with ⟨_, _, h, _⟩ | ⟨_, _, _, h, _⟩ | ⟨_, h, _⟩ | ⟨_, h, _⟩ <;> cases h
+      rcases hother with ⟨_, _, h, _⟩ | ⟨_, _, _, h, _⟩ | ⟨_, h, _⟩ | ⟨_, h, _⟩ |
+        ⟨_, _, _, h, _⟩ <;> cases h
     obtain ⟨rfl, rfl⟩ := resolve_nonseg hl hns hr
     exact .inr ⟨rfl, .inr hother⟩
 

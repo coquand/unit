@@ -13,3 +13,4 @@ public import UnitProof.Kernel.Weaken
 public import UnitProof.Kernel.Morph
 public import UnitProof.Kernel.Substitution
 public import UnitProof.Kernel.Inst
+public import UnitProof.Kernel.CtxConv

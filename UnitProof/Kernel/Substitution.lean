@@ -107,7 +107,7 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
     · rw [Tm.ref_subst_v hσ]
       exact .ref (hj j hσ) hrj (by rw [Entry.typeOf_subst, he]; rfl)
     · rcases hslot with ⟨j, hσ, hlj⟩ | ⟨A0, u, rfl, _, ht⟩ | ⟨A0, t0, u, rfl, _, ht, _⟩ |
-          ⟨l, rfl, _, _⟩ | ⟨c, rfl, _, _⟩
+          ⟨l, rfl, _, _⟩ | ⟨c, rfl, _, _⟩ | ⟨A0, A', j, rfl, hσ, hlj, hT⟩
       · rw [Tm.ref_subst_v hσ]
         exact .ref (hj j hσ) (by rw [Step.substList, resolve_nil, hlj])
           (by rw [Entry.typeOf_subst, he]; rfl)
@@ -117,6 +117,10 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
         subst he; exact ht
       · cases he
       · cases he
+      · simp only [Entry.typeOf, Option.some.injEq] at he
+        subst he
+        rw [Tm.ref_subst_v hσ]
+        exact .conv (.ref (hj j hσ) (by rw [Step.substList, resolve_nil, hlj]) rfl) hT
   | .univ hv hl => fun _ _ hs => .univ (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl)
   | .pi h1 h2 => fun _ _ hs => by
     have ih2 := HasType.subst h2 _ _ hs.liftHyp
@@ -434,11 +438,12 @@ theorem DefEq.subst {Γ : Ctx} {a b A : Tm} : DefEq Γ a b A → ∀ (Δ : Ctx) 
     · rw [Tm.ref_subst_v hσ]
       exact .delta (hj j hσ) hrj
     · rcases hslot with ⟨j, hσ, hlj⟩ | ⟨_, _, he, _⟩ | ⟨A0, t0, u, he, _, _, hd⟩ |
-          ⟨_, he, _⟩ | ⟨_, he, _⟩
+          ⟨_, he, _⟩ | ⟨_, he, _⟩ | ⟨_, _, _, he, _⟩
       · rw [Tm.ref_subst_v hσ]
         exact .delta (hj j hσ) (by rw [Step.substList, resolve_nil, hlj]; rfl)
       · cases he
       · cases he; exact hd
+      · cases he
       · cases he
       · cases he
   | .zeta h1 h2 => fun _ _ hs => by
@@ -725,13 +730,15 @@ theorem RefOK.subst {Γ : Ctx} {i : Nat} {st : List Step} : RefOK Γ i st →
     obtain ⟨e, hl⟩ : ∃ e, Ctx.lookup Γ i = some e := by
       simp [Ctx.lookup, List.getElem?_eq_getElem hi]
     rcases hs.slots hvΔ i e hl with ⟨j', hj', hlj⟩ | ⟨_, u, _, hu, _⟩ | ⟨_, _, u, _, hu, _⟩ |
-        ⟨l, _, hu, _⟩ | ⟨c, _, _, hj⟩
+        ⟨l, _, hu, _⟩ | ⟨c, _, _, hj⟩ | ⟨_, _, j', _, hj', hlj, _⟩
     · rw [hσ] at hj'; cases hj'
       exact Ctx.lookup_lt hlj
     · rw [hσ] at hu; cases hu
     · rw [hσ] at hu; cases hu
     · rw [hσ] at hu; cases hu
     · exact hj j hσ
+    · rw [hσ] at hj'; cases hj'
+      exact Ctx.lookup_lt hlj
   | .step (i := i) (st := st) h hr hsa hj => fun Δ σ hs => by
     obtain ⟨hv, ih⟩ := RefOK.subst h _ _ hs
     refine ⟨hv, fun j hσ => ?_⟩

@@ -142,7 +142,7 @@ theorem SbOK.instLvl {Γ : Ctx} {l : Lvl} (hv : ValidContext Γ) (hl : LvWF Γ l
 theorem SbOK.unbind {Γ : Ctx} {c : Cstr} (hv : ValidContext Γ) (hc : Holds Γ c) :
     SbOK Γ (Sb.prepend [.t (.U .zero)] 0) (.cstr c :: Γ) := by
   refine .base hv (SlotsOK.of_prepend_one ?_)
-  refine .inr (.inr (.inr (.inr ⟨c.rename (· + 1), Entry.rename_cstr _ _, ?_, ?_⟩)))
+  refine .inr (.inr (.inr (.inr (.inl ⟨c.rename (· + 1), Entry.rename_cstr _ _, ?_, ?_⟩))))
   · rw [Cstr.shift_inst]; exact hc
   · intro j hj; cases hj
 
