@@ -6,3 +6,4 @@ public import UnitProof.Kernel.Subst
 public import UnitProof.Kernel.SubstMore
 public import UnitProof.Kernel.Resolve
 public import UnitProof.Kernel.Helpers
+public import UnitProof.Kernel.Validity
