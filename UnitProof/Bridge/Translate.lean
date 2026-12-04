@@ -28,14 +28,20 @@ are of the types of the parameters, and its constraints hold). Locks
 and directives take no slot and are skipped (locks only make the checker
 unfold less).
 
-**Constructors are positional.** The kernel names a constructor by its
-position in its data type and types it in the style of Curry, so the
-translation of `c` is the position of `c` in the data types in scope (which
-must agree), and a split lists its branches in the order of the data type
-whose constructors are exactly the names of its branches. A source term that
-uses a constructor at a data type that does not declare it may translate to
-a valid kernel term (the constructor at the same position of that data
-type): for constructors, the translation is faithful only up to positions.
+**Constructors by name.** The kernel names a constructor by its position in
+its data type and types it in the style of Curry. So that a constructor can
+be typed only at a data type that declares it, every constructor name of the
+program has one position, the same in every data type, and each data type has
+a constructor at every position: its own where it declares that name, and
+elsewhere a dummy one, with more fields (all of the empty type the program
+starts with) than any real constructor has, which no constructor term of the
+translation fits. A split has a branch at every position, an absurd one at
+the dummy positions, so it can be typed only at a data type whose
+constructors are exactly the names of its branches.
+
+A field `a.l` of a record element names only its label: it becomes the
+position of `l` in the records in scope (which must agree). A derived member
+names its record, and is exact.
 
 ## Main definitions
 
@@ -88,7 +94,9 @@ constructors `names`: those of the data types in scope whose constructors are
 exactly these, provided they all agree -/
 def DataTab.forSplit? (dt : DataTab) (names : List String) :
     Option (List (String × List Nat × Nat)) :=
-  match dt.filter fun cs => cs.length == names.length && cs.all (fun c => names.contains c.1) with
+  match dt.filter fun cs =>
+      let real := cs.filter (·.1 != "")
+      real.length == names.length && real.all (fun c => names.contains c.1) with
   | [] => none
   | cs :: rest => if rest.all (· == cs) then some cs else none
 
@@ -136,6 +144,12 @@ structure Tab where
   insts : List ((String × String) × InstInfo) := []
   /-- the names of the members of each record, in order -/
   recs : List (List String) := []
+  /-- the names of all the constructors of the program: the position of a
+  constructor in every data type -/
+  ctors : List String := []
+  /-- the number of fields of a dummy constructor: more than the fields and
+  than the variables bound by a branch of any real constructor -/
+  dummy : Nat := 1
 
 /-- the position of the field `l`, the same in every record in scope that
 has a member named `l` -/
@@ -232,14 +246,16 @@ def trExpD : Nat → Tab → Scope → Exp → Option Tm
       | _ => none
     | .con c as => do
       let n ← dt.dt.conPos? c
+      if as.length ≥ dt.dummy then none
       pure (.con n (← as.mapM (trExp sc)))
     | .split _ _ bs _ => do
-      if bs.isEmpty then pure (.split []) else
       let names := bs.map fun | .mk c _ _ _ => c
       let cs ← dt.dt.forSplit? names
       -- one branch per constructor, in order; it binds the fields, then the
       -- recursive results of all the recursive fields
       let brs ← cs.mapM fun (c, recs, nf) => do
+        -- a dummy constructor: its first field is empty
+        if c == "" then pure (Br.mk nf (.app (.split []) (.var 0))) else
         let .mk _ xs rs b ← bs.find? (fun | .mk c' _ _ _ => c' == c)
         if xs.length != nf then none
         let rname (j : Nat) : String :=
@@ -349,6 +365,9 @@ def trFields (dt : Tab) (np : Nat) : Nat → Scope → List (String × Exp) →
 def recPositions (fs : List Field) : List Nat :=
   (fs.zipIdx.filter fun (f, _) => match f with | .recur .. => true | _ => false).map (·.2)
 
+/-- the id of the empty data type the translation puts first -/
+def emptyId : String := "#Empty"
+
 /-- The translation of a data type `i`/`x` whose type is `a` and whose
 definition is `b`: abstractions over the parameters and the indices around a
 sum. The kernel entry and the constructors for the table. -/
@@ -370,8 +389,17 @@ def trData (dt : Tab) (sc : Scope) (i x : String) (a b : Exp) :
   let cs ← labels.mapM fun (.mk c tel es) => do
     let (fs, scF) ← trFields dt np 0 scC tel
     pure (c, Ctor.mk fs (← es.mapM (trExp dt scF)))
-  pure (.data ps ix l (cs.map (·.2)),
-    cs.map fun (c, k) => (c, recPositions k.fields, k.fields.length))
+  -- one constructor at each position of the program; a dummy one, with
+  -- `dt.dummy` fields of the empty type, where this data type has none
+  let e ← scC.find? emptyId
+  let dummy : Ctor := Ctor.mk ((List.range dt.dummy).map fun j => .arg (.var (e + j)))
+    (ix.map fun _ => .app (.split []) (.var 0))
+  if !(cs.all fun (c, _) => dt.ctors.contains c) then none
+  let all := dt.ctors.map fun g => match cs.find? (·.1 == g) with
+    | some (_, k) => (g, k)
+    | none => ("", dummy)
+  pure (.data ps ix l (all.map (·.2)),
+    all.map fun (c, k) => (c, recPositions k.fields, k.fields.length))
 
 /-- the translation of an argument of an instance -/
 def trArg (dt : Tab) (sc : Scope) : Arg → Option Kernel.Arg
@@ -434,7 +462,32 @@ where
       let (s, r) ← trCstrs dt sc.anon cs us
       pure (.cstr k :: s, r)
 
-/-- the translation of a whole program -/
-def trProgram (us : List Decl) : Option Segment := (trUnits {} [] us).map (·.1)
+/-- The names of the constructors of the data types of a list of units (in
+modules too), with the numbers of their fields; `n` bounds the nesting of
+modules. -/
+def ctorsOf : Nat → List Decl → List (String × Nat)
+  | 0, _ => []
+  | _, [] => []
+  | n + 1, .defn _ _ _ b :: us =>
+    let here := match (stripLams b).2 with
+      | .sum _ _ labels => labels.map fun (.mk c tel _) => (c, tel.length)
+      | _ => []
+    here ++ ctorsOf (n + 1) us
+  | n + 1, .mod _ _ _ body _ :: us => ctorsOf n body ++ ctorsOf (n + 1) us
+  | n + 1, _ :: us => ctorsOf (n + 1) us
+
+/-- The translation of a whole program. It starts with an empty data type.
+Every data type has a constructor at each position given to a constructor
+name of the program: its own where it has a constructor of that name, a
+dummy one (with more empty fields than any real constructor has) elsewhere.
+So a constructor, and a split by the names of its branches, can be typed in
+the kernel only at a data type that declares those names. -/
+def trProgram (us : List Decl) : Option Segment := do
+  let cs := ctorsOf trDepth us
+  let names := cs.foldl (fun acc (c, _) => if acc.contains c then acc else acc ++ [c]) []
+  let m := cs.foldl (fun acc (_, k) => max acc k) 0
+  let tb : Tab := { ctors := names, dummy := 2 * m + 1 }
+  let (s, _) ← trUnits tb [(emptyId, emptyId)] us
+  pure (.data [] [] .zero [] :: s)
 
 end Unit.Bridge

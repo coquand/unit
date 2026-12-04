@@ -445,6 +445,11 @@ partial def check (Γ : Ctx) (t T : Tm) : Option Cert :=
     | .lpi A => pure (back (.llam (← check (.lvl :: Γ) u A)) T' e?)
     | _ => none
   | .con n as => checkCon Γ n as T
+  | .app (.split bs) a => do
+    -- a split applied to its element, at a motive that does not depend on it
+    let (Sa, ca) ← infer Γ a
+    let cs ← check Γ (.split bs) (.pi Sa (T.shift 1))
+    pure (.app Sa (T.shift 1) cs ca)
   | .new (.ref i st) as => do
     let (T', e?) ← whnfTy Γ T
     let .recT R fs := T' | none
