@@ -1,0 +1,97 @@
+-- The Stages induction (Stages.Induction) with the two changes the values of
+-- doc/serre-cups.tex need:
+--   (1) the value is an integer, value : Lmap 1 -> Z, and a stage records that the value of
+--       its bottom is a natural number v prime to p (value (bot m G) = pos v, v /= 0 mod p);
+--   (2) valuePower is asked only for POINTED u (it is proved through BottomDegree,
+--       psiStar_k u = u^k, which holds for pointed u), and Stages applies it only to
+--       bot m G with G pointed (ExtendBottom.Bot.bot-pt).
+--
+--   times-pos   times k (pos v) = pos (k v)        (induction on k, add-pos)
+--   Stage m     (G : Lmap (m+1)) * pointed G * (v : Nat) * value (bot m G) = pos v * v /= 0 mod p
+--   Next        Lemma.  For d = m+2 < p, Stage m gives Stage (m+1).
+--               Proof.  As Stages.Induction.Next: the extension G1 has bot G1 = (bot G)^k
+--               (ExtendBottom.extend-bottom), so value (bot G1) = times k (pos v) = pos (k v)
+--               (valuePower, bot-pt, times-pos), and reduce (k v) = reduce k * reduce v /= 0
+--               (reduce-mul, StagesArith.scale-nonzero).
+--   Tower       THEOREM.  Given Stage zero, Stage m for every m with m+1 < p.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open NatArith[l] ; open NatOrder[l] ; open NatMul[l] ; open Integers[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module Lg = Logic[l] ;
+module I = Integers[l] ;
+
+add-pos (a : Nat) : (b : Nat) -> Id I.Int (I.add (pos a) (pos b)) (pos (plus a b)) = split {
+  zero -> apH (\ z -> pos z) (symH (plus-zero a)) ;
+  suc b | h -> transH (apH I.sucZ h) (apH (\ z -> pos z) (symH (plus-suc a b))) } ;
+
+times-pos : (k v : Nat) -> Id I.Int (Psi[l].times k (pos v)) (pos (mul k v)) = split {
+  zero -> \ v -> refl (pos zero) ;
+  suc k | h -> \ v -> transH (apH (\ z -> I.add z (pos v)) (h v)) (add-pos (mul k v) v) } ;
+
+module Induction (n : Nat) (prime : Primes[l].IsPrime (suc n)) (Y : U l) (y0 : Y)
+  (value : Extension[l].Maps[Y, y0].Lmap (suc zero) -> I.Int)
+  (valuePower : (k : Nat) (u : Extension[l].Maps[Y, y0].Lmap (suc zero)) ->
+     Extension[l].Maps[Y, y0].pointed (suc zero) (u Extension[l].Maps[Y, y0].C.o) ->
+     Id I.Int (value (Extension[l].Maps[Y, y0].lpow (suc zero) k u)) (Psi[l].times k (value u))) {
+  module Mp = Extension[l].Maps[Y, y0] ;
+  module C = Mp.C ;
+  module Bo = ExtendBottom[l].Bot[Y, y0] ;
+  module SA = StagesArith[l].Stages[n, prime] ;
+  module M = Residues[l].Mod[n] ;
+
+  -- the value of the bottom is a natural number prime to p
+  Detected (m : Nat) (G : Mp.Lmap (suc m)) : U l =
+    (v : Nat) * Id I.Int (value (Bo.bot m G)) (pos v) * Lg.Not (Id M.Res (M.reduce v) M.zeroR) ;
+
+  Stage (m : Nat) : U l = (G : Mp.Lmap (suc m)) * Mp.pointed (suc m) (G C.o) * Detected m G ;
+
+  module Next (m : Nat) (below : Lt (suc (suc m)) (suc n)) (st : Stage m) {
+    G : Mp.Lmap (suc m) = st.1 ;
+    pt : Mp.pointed (suc m) (G C.o) = st.2.1 ;
+    v : Nat = st.2.2.1 ;
+    value-v : Id I.Int (value (Bo.bot m G)) (pos v) = st.2.2.2.1 ;
+    nonzero-v : Lg.Not (Id M.Res (M.reduce v) M.zeroR) = st.2.2.2.2 ;
+
+    -- the arithmetic: k + q = q^(m+2), k /= 0 mod p
+    s : SA.Step m = SA.step m below ;
+    q : Nat = s.1 ;
+    k : Nat = s.2.1 ;
+    gap : Id Nat (plus k q) (pow1 q (suc m)) = s.2.2.1 ;
+    nonzero-k : Lg.Not (Id M.Res (M.reduce k) M.zeroR) = s.2.2.2 ;
+
+    -- the extension, and its restriction to CP^1
+    module EB = ExtendBottom[l].ExtBottom[q, Y, y0] ;
+    E : (G1 : Mp.Lmap (suc (suc m))) * ((b : C.KZ2) -> Id (Bo.Lb (suc m) b) (Mp.include (suc m) G1 b) (EB.Ex.diff (suc m) G b))
+          * Mp.pointed (suc (suc m)) (G1 C.o)
+          * ((b : C.KZ2) -> Id (Bo.Lb (suc zero) b) (Bo.bot (suc m) G1 b) (Mp.lpow (suc zero) k (Bo.bot m G) b)) =
+      EB.extend-bottom m k (symH gap) G pt ;
+    G1 : Mp.Lmap (suc (suc m)) = E.1 ;
+    pt1 : Mp.pointed (suc (suc m)) (G1 C.o) = E.2.2.1 ;
+    restrict : Id (Mp.Lmap (suc zero)) (Bo.bot (suc m) G1) (Mp.lpow (suc zero) k (Bo.bot m G)) =
+      FL.funext C.KZ2 (\ b -> Bo.Lb (suc zero) b) (Bo.bot (suc m) G1) (Mp.lpow (suc zero) k (Bo.bot m G)) E.2.2.2 ;
+
+    -- the new bottom value is k v
+    new-value : Id I.Int (value (Bo.bot (suc m) G1)) (pos (mul k v)) =
+      calc I.Int {
+        value (Bo.bot (suc m) G1)
+          =< apH value restrict >
+        value (Mp.lpow (suc zero) k (Bo.bot m G))
+          =< valuePower k (Bo.bot m G) (Bo.bot-pt m G pt) >
+        Psi[l].times k (value (Bo.bot m G))
+          =< apH (Psi[l].times k) value-v >
+        Psi[l].times k (pos v)
+          =< times-pos k v >
+        pos (mul k v) } ;
+    nonzero1 : Lg.Not (Id M.Res (M.reduce (mul k v)) M.zeroR) =
+      \ z -> SA.scale-nonzero (M.reduce k) (M.reduce v) nonzero-k nonzero-v (transH (symH (M.reduce-mul k v)) z) ;
+
+    next : Stage (suc m) = (G1, pt1, mul k v, new-value, nonzero1) ;
+  } ;
+
+  -- THEOREM: from the first stage, every stage below p
+  module Tower (first : Stage zero) {
+    stage : (m : Nat) -> Lt (suc m) (suc n) -> Stage m = split {
+      zero -> \ below -> first ;
+      suc m | r -> \ below -> Next[m, below, r (Stages[l].lt-down (suc m) (suc n) below)].next } ;
+  } ;
+} ;

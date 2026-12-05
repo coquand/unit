@@ -85,17 +85,57 @@ HomotopyClasses' module Post).
   Additivity's with Omega^2 (F, refl): bridged by `loop2-refl`).  Hypotheses: Theory
   parameters, the S^3 axiom, and S3Elim (segment parameter, used once).
 
+## Values, first stage, assembly (2026-12-05 evening, three parallel workers, merged)
+
+Check: `./segc sag/serre-cups all`: 136 modules, 0 failed, 4.8 s cold; every new module <= 0.31 s.
+**`SerreS3Final.SerreS3Final[S3, base, surf, ump3, s3elim].serre-S3 N : (k : Nat) * N < k+1 *
+Nontrivial-at k`** (alpha in Loops[S3].Om k base = Omega^(k+1), not (alpha = refl)): Serre for
+S^3, hypotheses the Theory parameters, the S^3 axiom and S3Elim only.
+
+- **Stages needs no V2 and no class-level V3.** Stages.Induction's parameters are `value` and
+  `valuePower` on Lmap 1 only.  `StagesPointed.Induction` (new; sag/serre not edited): value in Z,
+  valuePower asked only for POINTED u (Stages applies it to bot m G, bot-pt), and a stage records
+  value (bot G) = pos v with v /= 0 mod p (so all values are natural; NV only meets pos m).
+- **(VP)** by V3 at level 1 instead of V2: `LCNatural.LCNat[A, A', X, f, x0].lc-nat n g :
+  LC_n (act (pre_n f) g) = pre_n f (LC_n g)` (all n; bottom lemmas for paths x = y so that the
+  coherences are J); `ValuePower.PostPre.post-pre1`; `V3.cls-psi G : cls 0 (psiStar 1 G) =
+  cls 0 G . psi_k` (every G); `value-power Y y0 u k G pt` from BottomDegree (psiStar_k u = u^k,
+  pointed u) and DegPsi.deg-comp.
+- **(BC)** `FirstStage[S3, base, surf, ump3]`: `g0`, `g0-pt`, `g0-value : value 0 g0 = pos 1`, with
+  circle data (refl, surf) (no inversion needed).  `FirstStageLemmas` (Delta D f, yon = J on p,
+  coh1 = coherence of a path c_1 x = (h, k, H) in J 1, PW = LC_1/post_1 pointwise, GenQ/claimQ,
+  Funext2), `FirstStageGen.Gen[Y, y0, u, h2]` (`tr`: null-at b p = (ap^2 pre_p H0)^-1 by J on
+  general p; THEOREM `main`: Winv (w o) (ap2 w gam0) = Winv (u refl) (ap^2 u (D h2)), w = cls 0 g0),
+  `FirstStage` (D h2 = surf, IotaHat.gam0 = TwistedDivide.gam0, sigma3-ev, e2-c3, band2-gam0).
+- **NV** `NV.NV[n, prime, w, m, dw, nm, z].nv` (UNIQ2 + nonvanishing; pointing by conn-elim
+  into not not (x = o), D2).  **Prime class** `PrimeClass.PrimeClass[..10 params].prime-class`
+  (note section 7; the four Stages inputs as parameters, u = LoopCupS3[zero, ..].LC.u, which does
+  not depend on p); `SerreS3.SerreS3` (primeAbove N, k+1 = 2p); `SerreS3Final` instantiates
+  the four inputs with FirstStage and ValuePower (FirstStage.u and LoopCup's u are the same term).
+
+## S3Elim from the S^3 axiom (2026-12-05 night)
+
+Check: `./segc sag/serre-cups all`: 137 modules, 0 failed, 5.2 s cold; `Sojakova` 84 declarations,
+<= 0.02 s each.  **`SerreS3Final.SerreS3Final[S3, base, surf, ump3].serre-S3 N`**: Serre for S^3,
+hypotheses the Theory parameters and the S^3 axiom only (s3elim is no longer a parameter; it is
+`Sojakova.Elim[S3, base, surf, ump3].s3elim`).  doc/serre-cups.tex: Definition h:selim (the statement)
+and Proposition p:selim (its proof, replacing Remark r:sojakova).
+
+- `Sojakova.Decode[A, a0, K, f]`: P z = (a0 = z) -> K, E = Sigma P, e0 = (a0, f), T p = (r |-> f (r . p))
+  pointed by refl (r . refl = r by definition of trans, then eta); `dec` (pair path, J on p),
+  `D : Fib T ->pt Omega E`, `dec-fst`, `compat : D ; loop fst = fpr` (homotopy refl at the base point).
+- `Sojakova.Funext2Inj[B, Y, phi].inj`: a 2-loop beta of B -> Y at phi with ap^2 ev_b beta = refl for
+  all b is refl (happly and ap happly are equivalences; `val` computes the value at b).
+- `Sojakova.Elim.Run[K, f, hyp]`: `hT` (ap^2 T surf = refl from hyp, apt-comp), `x2`, `x1` (omega-fib
+  twice, LoopIso.loop-pe-equiv), `w = loop^2 D x1`, `proj : loop^3 fst w = surf`; `s` (pointed-up at E,
+  locked after `s-eq`), `sfst : s ; fst = id` (pointed-up at S3, `ev-id` by loop-ptid), `eps`, `Sg`
+  (constant on the singleton), `snd-tr` (J on the pointing of s), `const : f q = f refl`.
+- Only the families z |-> ((base = z) -> K) are eliminated into; no general dependent eliminator.
+
 ## Open / next
 
-- **BC (first stage, value g0 = +-1): the note's route (compat (e) at n = 1) does not work.**
-  (e) is about the fibre over o, which sees only w o and a 1-path, not ap^2 w gam0 (on the
-  S^3 side at most the value mod 2, via Hopf).  Proposed route: J on p : o = b in cls-eq,
-  then compute ap^2 w gam0 from g0 = Extend[0, \b. refl, H_surf] through the circle data
-  (refl, surf), sigma3, e2 (`Winv-tr` handles the conjugations); est. 300-500 lines.
-  doc/serre-cups.tex Remark r:values must be corrected.
-- V2 (needs compat (d), products) and hence `valuePower`; class half of V3 (needs compat (c)
-  in A); compat (c) in X (~300 lines, nothing uses it yet).  Stages is not yet fed.
-- Duplicates: IotaHat.e2/c3/gam0 and LoopCup.sigma3/sigma3-ev repeat SourceS3's notions but
-  are not convertible with them (SourceS3.e2 = Lev.eA two, IotaHat.e2 = KK.e two); unify.
-- Section 6 of the note (assembly: prime class, serre-S3) and the bridge class h = psi_m (NV).
-- S3Elim from ump3 (Remark r:sojakova).
+- Hopf (S^3 as the fibre of S^2 -> K(Z,2)), to state the result for S^2.
+- Duplicates: IotaHat.e2/c3/gam0 vs SourceS3's (not convertible); FirstStage.u repeats LoopCup.u
+  (same term); PrimeClass.Attach repeats Extension.Null's s/fst-s/de.  `--opened` audits of the
+  new files (WRITING.md step 6) not done.
+- compat (c) in X, V2 (products), compat (e): not needed for the theorem.
