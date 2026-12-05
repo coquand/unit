@@ -122,11 +122,137 @@ Cohomology = the mapping type into K(𝔽_p, m) (Map n K on CPⁿ), never ∥−
   giving Map_*(K(ℤ,2), K_{d+2}) ≃ Map(K(ℤ,2), K_d).  If this is "divide by x", then
   gen^p ↦ … ↦ const 1 : 𝔽_p, not null, so gen^p ≠ 0.
 
-NEXT: check the formal part of the Thom equivalence (to Π b, Map_*(Σ(o = b), Y)),
-then the torsor step; then the degree lemma; then cup products.
+CHECKED (Thom.seg, 2026-12-05):
+- Thom.thom : Map_*(K(ℤ,2), Y) ≃ Π b, SMap (o = b), SMap A = Σ y, (A → y0 = y);
+  thom-o: at (o, refl) the value is (s o, q⁻¹), by definition;
+- Thom.smap-o : SMap (o = o) ≃ Ω²(Y, y0)  (the CP1 chain with x := y0);
+- Thom.Divide: for any fibrewise φ b : K → SMap (o = b), if smap-o ∘ φ o : K → Ω²(Y, y0)
+  is an equivalence then (K(ℤ,2) → K) ≃ Π b, SMap (o = b) ≃ Map_*(K(ℤ,2), Y)
+  (connectedness of K(ℤ,2), as in CPMaps.Lemma2.every).
+
+The torsor step is therefore reduced to CONSTRUCTING φ, and φ cannot avoid the cup
+product: an element of Π b, SMap (o = b) with constant first component y0 is a map
+Σ b (o = b) → ΩY from a contractible type, hence constant; so φ_b k must move its
+first component with b, i.e. k must give a pointed map K(ℤ,2) → K_{d+2}, and
+φ_b k = thom (x ⌣ k) b.  So the remaining input is
+    μ : K(G,d) → Map_*(K(ℤ,2), K(G,d+2))   (k ↦ x ⌣ k)
+with μ followed by thom at o and smap-o equal to (an equivalence) K_d ≃ Ω²K_{d+2}:
+the suspension compatibility of x ⌣ −.  CupSquare.kappa is the case G = ℤ, d = 2
+on the diagonal; its construction (delooping, Cor. 11) is the model for μ.
+
+DONE (2026-12-05): the torsor step, for every abelian G and d = n+1 ≥ 1.
+- CupX.Cup[G, n]: CupSquare generalised from (ℤ, d = 2) to (G, d): iota : K_d ≃ Ω²K_{d+2},
+  c1 (circle property), c2 : K(ℤ,2) →* Map_*(K_d, K_{d+2}) by delooping (Cor. 11;
+  Map_*(K_d, K_{d+2}) is 2-truncated by Lemma4.cor5-map), cup-norm.
+- ThomCup.Divide[G, n]: μ k = x ↦ c2 x k ("x · k"), φ b k = thom (μ k) b;
+  norm : smap-o (φ o k) = iota k (sides (a)-(d): thom-ap, Thom.sing-conj, ev-ap, ap-conj,
+  LoopHomotopy, Eckmann-Hilton), hence
+    divide : (K(ℤ,2) → K(G,d)) ≃ Map_*(K(ℤ,2), K(G,d+2)),   β ↦ thom⁻¹ (b ↦ φ b (β b)).
+- Thom also states smap-o-def (by definition) and thom-ap (the path is q⁻¹ · ap s p).
+
+DONE (2026-12-05, later): d = 0 and the pointwise form.
+- CupX.Cup[G, d] and ThomCup.Divide[G, d] for every d >= 0: the only use of d >= 1 was
+  the truncation of Map_*(X, Y) by cor5-map with c = d, which needs isConn (suc d) (K d);
+  at d = 0 that is (-1)-connectedness of G, given by its point (Cup.cX).  So
+    Divide[G, zero].divide : (K(Z,2) -> G) ~ Map_*(K(Z,2), K(G,2)).
+- ThomCup.Divide.xdot beta = (x |-> c2 x (beta x), pointed as mu (beta o)), and
+  divide-xdot : divide beta = xdot beta.  Proof: thom (xdot beta) b = phi b (beta b), the
+  points agree by definition and the paths by J on p : o = b (both q^-1 at (o, refl));
+  then divide beta = thom^-1 (thom (xdot beta)) = xdot beta.
+
+## 8. The degree lemma (plan, 2026-12-05)
+
+Upstream (JoinDegree, Extension) states it as a Brouwer degree, fiberPower n q of degree
+q^(n+1) on S^(2n+1), and uses it only through  g . fiberPower = loopPower d . g  for g into
+a loop space, merely.  Here it is stated directly on mapping types, untruncated:
+
+  for A with the circle property and f : A -> A with r : f a0 = a0 and
+  conj r (ap f g) = g^q,  precomposition f^* on J n A X corresponds under Lemma 1 to
+      (x, alpha) |-> (x, alpha^(q^(n+1)))      (power of the outermost loop of Omega^(2n+1)).
+
+Pieces:
+- D0 (Powers): pow r on Id Z z z; pow-add, pow-mul; ap-pow: for alpha : refl = refl in
+  Id Z z z, ap (pow r) alpha, conjugated by pow r refl = refl, is (alpha)^r (ap-trans and
+  interchange at refl).  Iterating: ap^2 (pow r) on Omega^2 of a loop space is pow r.
+- D1 (functoriality): f^* : JU n A' -> JU n A under X, f^* o c = c by definition;
+  step-ueq intertwines the step maps of intertwined maps (induction on the equivalence,
+  stated for a general pair of maps, so nothing is computed through eqind).
+- D2 (Key is natural): key-equiv intertwines step(f, pow r on Sph m) with pow (q r) on
+  Sph (m+2): the circle property gives the factor q (E (F . f) = transport of (F a0, (ap F g)^q)
+  along ap F r), the contraction of (beta, delta) gives ap^2 (pow r) = pow r (D0), pow-mul.
+- D3: psi_q : K(Z,2) -> K(Z,2) (EMMaps.Functor for q : Z -> Z) has ap psi_q at o of degree q
+  on the circle Omega K(Z,2) ~ K(Z,1) (EMMaps.loopK, then Omega K(Z,1) ~ Z sends g0^q to q).
+- Use (Stages): for X = Omega S3 the outer power on Omega^(2n+1)(X, x) is the pointwise loop
+  power of maps (Eckmann-Hilton), giving upstream's g . fiberPower = loopPower d . g, as a path.
 
 ## Status
 
-`./segc serre all` (from unit/sag): 59 modules, 0 failed, 0.26 s (2026-12-05).
+`./segc sag/serre all` (from unit): 78 modules, 0 failed (2026-12-05, after LoopAct + Extension).
 CircleProperty.Circle[Y] locks its generator per Y; Circle0 proves they are all
 equal to g0 (band injective) and gives circ0 for the one generator g0.
+
+D0 CHECKED (Powers.seg): Pow.pow (u^(r+1) = u^r . u, so refl^r = refl at each numeral),
+pow-refl, ApPow.ap-comp2, whisk-conj, ap-pow : conj (pow-refl r) (ap (pow r) a) = a^r.
+
+D1 CHECKED (Joins.seg, JoinMaps.seg).
+- Joins: UMap (maps under X, compatibility pointwise), Pre (explicit step map of f : A -> A' and
+  m, f^* = pre n), StepEq.step-ueq (the explicit step map of the identity; an equivalence by eqind
+  on a proposition, being pointwise the identity at the identity).  lemma1 uses it (eqind has no
+  computation rule, so nothing downstream computes through it).
+- JoinMaps: ucomp; umap-ind; UPath.umap-path; smap-comp; Assoc; UmapComp; umap-step-ueq.
+
+D2 CHECKED (Degree.seg): Degree[A, a0, g, circ, X, f, r0, q, deg].degree n t :
+    L n (f^* t) = (y, beta^(q^(n+1)))   where L n t = (y, beta),  L n = lemma1 n,
+for f of degree q (conj r0 (ap f g) = g^q), via a path of maps under X
+    f^* ; L n = L n ; (pw (q^(n+1)), pi)   for some pointing pi (thm).
+
+D3 CHECKED (Psi.seg): psi = EMMaps.KMap[Z, Z, times q].K 2 (times q x = q x, a group map).
+- deg1: on K(Z,1) the looping of K 1 is u |-> u^q (loopK 0, c0-conj by definition, band-pow);
+- deg2: on Omega^2(K(Z,2), o) the double looping of psi is a |-> a^q
+  (loopK 1: loop psi = e ; K 1 ; e^-1; loop-comp, deg1, loop-pow, pt-inv-l, loop-id);
+- deg g: Degree's hypothesis for f = loop psi on L = (o = o), for EVERY g.
+
+Circle property of L = (o = o) CHECKED (CircleL.seg), no eqind: Transfer (if B has the circle
+property, h : B -> A an equivalence, r : h b0 = a0, then A has it with g = conj r (ap h g');
+sq by J on r, then precomposition . circ'), instance gL, circL along e1^-1.  precomp-equiv moved
+here from Thom.  CPMaps.sph is now Circle[L, refl o, gL, circL, X].lemma1 (join-equiv, the eqind
+transport, is deleted), so Obstruction and Degree use the same Lemma 1.
+
+CP^n application CHECKED (DegreeCP.seg): DegCP[q, X]
+- psiStar n G b = (fb b)^* (G (psi b)), fb b p = r^-1 . ap psi p  (precomposition with psi on CP^n);
+- move: phi^* (G c) = (phi . r1)^* (G o) for r1 : c = o (J on r1, refl at the base);
+- attach-psi: attach (psiStar G) = f^* (attach G), f = loop psi;
+- degree-cp: if sph (attach G) = (y, beta) then sph (attach (psiStar G)) = (y, beta^(q^(n+1))).
+
+Stages, LOOP FORM (decided 2026-12-05, replacing the plan "functoriality of J n in X").
+A map CP^n -> Omega(Y, y0) is taken as a loop at the constant map in Map n Y, fibrewise:
+    Lmap n = (b : K(Z,2)) -> Id (J n (o = b) Y) (c y0) (c y0).
+Pointwise products of maps into Omega Y are then compositions of loops, and everything happens
+at the fixed Y: no naturality of Lemma 1 in X, no iterated ap2 on Omega^(2n+1).  Precomposition
+with psi on loops is the loop action of the map under Y (f^*), and Lemma 1 enters through its
+loop action, which is a homomorphism.
+
+CHECKED (LoopAct.seg): act m u = conj (m.2 y) (ap m.1 u) for m : UMap X w w';
+act-trans/-sym/-pow (homomorphism), act-comp (act (m1 ; m2) = act m2 . act m1), act-null
+(m.1 an equivalence: act m u = refl -> u = refl), Vert.vert (a loop in (z : Y) * B z with first
+projection refl is ap (y, -) of a loop in the fibre).
+
+CHECKED (Extension.seg): Ext[q, Y, y0]
+- include (ap of the second component), psiStar n G b = act (fb b)^* (G (psi b)), attach-psi;
+- pointed n u: ap (first component of Lemma 1) u = refl;
+- diff n G b = (G b)^d . (psiStar n G b)^-1, d = q^(n+1)  (upstream's difference);
+- Null: G pointed => diff G o = refl.  s = act L (G o) is vertical, s = ap pair de; by Degree.thm
+  act L (psiStar G o) = act (FM pw) s = ap pair (de^d) (pw-ap, conj-indep-Om); so
+  act L (diff G o) = (ap pair de)^d . (ap pair de^d)^-1 = refl, and act-null;
+- Extend: F with F o = refl extends (fibre over b: spoke (F b) then funext of F b = refl by J on
+  p : o = b); include-G1 : include G1 = F;
+- THEOREM extension n G pt : (G1 : Lmap (n+1)) * (include G1 = diff G) * pointed G1.
+
+NEXT: the bottom (upstream extendBottom).  Needed: on CP^1, psi has degree q in the strong form
+psiStar 1 u = u^q for pointed u : Lmap 1 (then include^m of the extension restricts to
+(G|)^d . ((G|)^q)^-1 = (G|)^(d-q), pow-add).  As for Null, this follows from a path of maps
+under Y,  cp ; psi^* = pw q ; cp, for some equivalence cp : Map 1 Y ~ (x : Y) * Omega^2(Y, x)
+under Y; CP1.cp1 is not usable as it stands (its forward map goes through inverses and eqind).
+Candidate: the cell decomposition  Map (n+1) ~ (G : Map n) * (x : X) * (c n x = attach G)
+(forward map: include, evaluation at p = refl; inverse: extend), at n = 0, followed by Lemma 1
+at n = 0 on the path c0 x = c0 y in J 0 (o = o) Y, so that Degree.thm 0 gives the square.

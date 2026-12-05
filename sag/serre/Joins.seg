@@ -7,10 +7,16 @@
 --                read as the path c (f a) = g between maps out of B
 --   Join.JU      JU 0 = (A -> X, constant maps), JU (n+1) = step (JU n):
 --                J n = maps from the (n+1)-fold join of A into X, c n = constant maps
---   step-ueq     step respects equivalences under X: induction on the equivalence,
---                then J on the path e o c = c'
+--   UMap         maps under X, with the compatibility pointwise: phi (c x) = c' x
+--   Pre          for f : A -> A', the step map of f and m : UMap w w' (explicit, no J):
+--                  (h, k, H) |-> (h . f, m k, a |-> (m.2 (h (f a)))^-1 . ap m (H (f a))),
+--                compatible by J on m.2 x (pt);  pre n : J n A' X -> J n A X is f^*
+--   StepEq       step respects equivalences under X, by the step map of the identity
+--                (so that it can be computed with); it is an equivalence by induction on
+--                the equivalence and J on e o c = c' (a proposition, no computation rule
+--                needed), being at the identity pointwise the identity (id-hom)
 level l ;
-open Base ; open Prelude[l] ;
+open Base ; open Prelude[l] ; open Paths[l] ;
 
 Under (X : U l) : U l+ = (T : U l) * (X -> T) ;
 
@@ -32,9 +38,64 @@ module Join (A X : U l) {
   J (n : Nat) : U l = (JU n).1 ;
   c (n : Nat) : X -> J n = (JU n).2 ;
 
-  step-ueq (w w' : Under X) (u : UEq X w w') : UEq X (step w) (step w') =
+} ;
+
+UMap (X : U l) (w w' : Under X) : U l = (phi : w.1 -> w'.1) * ((x : X) -> Id w'.1 (phi (w.2 x)) (w'.2 x)) ;
+
+umap (X : U l) (w w' : Under X) (u : UEq X w w') : UMap X w w' =
+  (u.1.1, happly X (\ x -> w'.1) (\ x -> u.1.1 (w.2 x)) w'.2 u.2) ;
+
+module Pre (A A' X : U l) (f : A -> A') {
+  module J1 = Join[A', X] ;
+  module J0 = Join[A, X] ;
+
+  pt (w' : Under X) (x : X) (t : w'.1) (e : Id w'.1 t (w'.2 x)) :
+    Id (J0.step w').1 (\ a -> x, t, \ a -> sym w'.1 t (w'.2 x) e) ((J0.step w').2 x) =
+    idJR w'.1 (w'.2 x) (\ t1 e1 -> Id (J0.step w').1 (\ a -> x, t1, \ a -> sym w'.1 t1 (w'.2 x) e1) ((J0.step w').2 x))
+      (refl ((J0.step w').2 x)) t e ;
+
+  smap-fun (w w' : Under X) (m : UMap X w w') (v : (J1.step w).1) : (J0.step w').1 =
+    (\ a -> v.1 (f a), m.1 v.2.1,
+     \ a -> trans w'.1 (w'.2 (v.1 (f a))) (m.1 (w.2 (v.1 (f a)))) (m.1 v.2.1)
+              (sym w'.1 (m.1 (w.2 (v.1 (f a)))) (w'.2 (v.1 (f a))) (m.2 (v.1 (f a))))
+              (ap w.1 w'.1 m.1 (w.2 (v.1 (f a))) v.2.1 (v.2.2 (f a)))) ;
+
+  smap (w w' : Under X) (m : UMap X w w') : UMap X (J1.step w) (J0.step w') =
+    (smap-fun w w' m, \ x -> pt w' x (m.1 (w.2 x)) (m.2 x)) ;
+
+  pre : (n : Nat) -> UMap X (J1.JU n) (J0.JU n) = split {
+    zero -> (\ F a -> F (f a), \ x -> refl (\ a -> x)) ;
+    suc n | m -> smap (J1.JU n) (J0.JU n) m } ;
+} ;
+
+module StepEq (A X : U l) {
+  module P = Pre[A, A, X, \ a -> a] ;
+  module JA = Join[A, X] ;
+
+  id-hom (w : Under X) (v : (JA.step w).1) : Id (JA.step w).1 (P.smap-fun w w (umap X w w (ueq-id X w)) v) v =
+    ap ((a : A) -> Id w.1 (w.2 (v.1 a)) v.2.1) (JA.step w).1 (\ H -> (v.1, v.2.1, H))
+      (\ a -> trans w.1 (w.2 (v.1 a)) (w.2 (v.1 a)) v.2.1 (refl (w.2 (v.1 a))) (ap w.1 w.1 (\ k -> k) (w.2 (v.1 a)) v.2.1 (v.2.2 a)))
+      v.2.2
+      (Axioms[l].FunExtLemmas[fe @l].funext A (\ a -> Id w.1 (w.2 (v.1 a)) v.2.1)
+         (\ a -> trans w.1 (w.2 (v.1 a)) (w.2 (v.1 a)) v.2.1 (refl (w.2 (v.1 a))) (ap w.1 w.1 (\ k -> k) (w.2 (v.1 a)) v.2.1 (v.2.2 a)))
+         v.2.2
+         (\ a -> trans (Id w.1 (w.2 (v.1 a)) v.2.1) _ _ _
+                    (trans-refl-l w.1 (w.2 (v.1 a)) v.2.1 (ap w.1 w.1 (\ k -> k) (w.2 (v.1 a)) v.2.1 (v.2.2 a)))
+                    (Fibres[l].ap-id w.1 (w.2 (v.1 a)) v.2.1 (v.2.2 a)))) ;
+
+  equiv (w w' : Under X) (u : UEq X w w') : isEquiv (JA.step w).1 (JA.step w').1 (P.smap-fun w w' (umap X w w' u)) =
     Axioms[l].UnivalenceLemmas[univ @l].eqind w.1
-      (\ T1 e1 -> (c1 : X -> T1) -> Id (X -> T1) (\ x -> e1.1 (w.2 x)) c1 -> UEq X (step w) (step (T1, c1)))
-      (\ c1 q1 -> idJ (X -> w.1) w.2 (\ c2 q2 -> UEq X (step w) (step (w.1, c2))) (ueq-id X (step w)) c1 q1)
+      (\ T1 e1 -> (c1 : X -> T1) (q1 : Id (X -> T1) (\ x -> e1.1 (w.2 x)) c1) ->
+         isEquiv (JA.step w).1 (JA.step (T1, c1)).1 (P.smap-fun w (T1, c1) (umap X w (T1, c1) (e1, q1))))
+      (\ c1 q1 -> idJ (X -> w.1) w.2
+         (\ c2 q2 -> isEquiv (JA.step w).1 (JA.step (w.1, c2)).1 (P.smap-fun w (w.1, c2) (umap X w (w.1, c2) (idEquiv w.1, q2))))
+         (Equivalences[l].homotopy (JA.step w).1 (JA.step w).1 (idEquiv (JA.step w).1)
+            (P.smap-fun w w (umap X w w (ueq-id X w))) (id-hom w))
+         c1 q1)
       w'.1 u.1 w'.2 u.2 ;
+
+  step-ueq (w w' : Under X) (u : UEq X w w') : UEq X (JA.step w) (JA.step w') =
+    ((P.smap-fun w w' (umap X w w' u), equiv w w' u),
+     Axioms[l].FunExtLemmas[fe @l].funext X (\ x -> (JA.step w').1)
+       (\ x -> P.smap-fun w w' (umap X w w' u) ((JA.step w).2 x)) (JA.step w').2 (P.smap w w' (umap X w w' u)).2) ;
 } ;

@@ -1,0 +1,102 @@
+-- Powers of loops (DESIGN.md, section 8, D0).
+--   For (Z, z) and O = (z = z):
+--   pow r u      u^r, on the right: u^0 = refl, u^(r+1) = u^r . u;
+--                since trans is J on its second path, (refl)^(r+1) = (refl)^r by definition
+--   pow-refl r   (refl)^r = refl  (induction; the step is the hypothesis itself)
+--   pow-add, pow-mul   u^(a+b) = u^a . u^b,  (u^r)^q = u^(q r)  (mul q r by recursion on q)
+--   ap-comp2     ap of a pointwise product: ap (u |-> F u . G u) a
+--                  = ap (- . G a) (ap F a) . ap (F b . -) (ap G a)       (J on a)
+--   whisk-conj   for rho : c = refl and a 2-loop a, conj rho (ap (c . -) a) = a
+--                (J on rho, then EH.whisk-l)
+--   ap-pow       Lemma.  For a 2-loop a : refl = refl in O,
+--                  conj (pow-refl r) (ap (pow r) a) = a^r   (powers in Omega(O, refl))
+--                Proof.  r = 0: ap of a constant.  r+1: ap-comp2 with F = pow r, G = id;
+--                conj-mult splits the conjugation; the first factor is a^r by induction
+--                (the whiskering by refl is the identity, ap-id), the second is a by
+--                ap-id and whisk-conj.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ;
+module LC = LoopConj[l] ;
+
+-- multiplication, by recursion on the first argument: (q+1) r = q r + r
+mul : Nat -> Nat -> Nat = split { zero -> \ r -> zero ; suc q | m -> \ r -> NatArith[l].plus (m r) r } ;
+
+module Pow (Z : U l) (z : Z) {
+  O : U l = Id Z z z ;
+  comp (p q : O) : O = trans Z z z z p q ;
+  pow : Nat -> O -> O = split { zero -> \ u -> refl z ; suc r | p -> \ u -> comp (p u) u } ;
+  pow-refl : (r : Nat) -> Id O (pow r (refl z)) (refl z) = split { zero -> refl (refl z) ; suc r | h -> h } ;
+  -- u^(a+b) = u^a . u^b  (induction on b; plus recurses on its first argument)
+  pow-add (a : Nat) : (b : Nat) (u : O) -> Id O (pow (NatArith[l].plus a b) u) (comp (pow a u) (pow b u)) = split {
+    zero -> \ u -> apH (\ k -> pow k u) (NatArith[l].plus-zero a) ;
+    suc b | h -> \ u -> transH (apH (\ k -> pow k u) (NatArith[l].plus-suc a b))
+                         (transH (apH (\ v -> comp v u) (h u))
+                            (Groupoid[l].tassoc Z z z z (pow a u) (pow b u) z u)) } ;
+  -- (u^r)^q = u^(q r)
+  pow-mul : (q : Nat) (r : Nat) (u : O) -> Id O (pow q (pow r u)) (pow (mul q r) u) = split {
+    zero -> \ r u -> refl (refl z) ;
+    suc q | h -> \ r u -> transH (apH (\ v -> comp v (pow r u)) (h r u)) (symH (pow-add (mul q r) r u)) } ;
+} ;
+
+module ApPow (Z : U l) (z : Z) {
+  module P = Pow[Z, z] ;
+  module P2 = Pow[P.O, refl z] ;
+  O2 : U l = Id P.O (refl z) (refl z) ;
+
+  ap-comp2 (F G : P.O -> P.O) (a : P.O) : (b : P.O) (al : Id P.O a b) ->
+    Id (Id P.O (P.comp (F a) (G a)) (P.comp (F b) (G b))) (ap P.O P.O (\ u -> P.comp (F u) (G u)) a b al)
+      (trans P.O (P.comp (F a) (G a)) (P.comp (F b) (G a)) (P.comp (F b) (G b))
+         (ap P.O P.O (\ x -> P.comp x (G a)) (F a) (F b) (ap P.O P.O F a b al))
+         (ap P.O P.O (P.comp (F b)) (G a) (G b) (ap P.O P.O G a b al))) =
+    \ b al -> idJ P.O a (\ b1 al1 ->
+        Id (Id P.O (P.comp (F a) (G a)) (P.comp (F b1) (G b1))) (ap P.O P.O (\ u -> P.comp (F u) (G u)) a b1 al1)
+          (trans P.O (P.comp (F a) (G a)) (P.comp (F b1) (G a)) (P.comp (F b1) (G b1))
+             (ap P.O P.O (\ x -> P.comp x (G a)) (F a) (F b1) (ap P.O P.O F a b1 al1))
+             (ap P.O P.O (P.comp (F b1)) (G a) (G b1) (ap P.O P.O G a b1 al1))))
+      (refl (refl (P.comp (F a) (G a)))) b al ;
+
+  whisk-conj (c : P.O) (rho : Id P.O c (refl z)) (a : O2) :
+    Id O2 (LC.conj P.O c (refl z) rho (ap P.O P.O (P.comp c) (refl z) (refl z) a)) a =
+    idJR P.O (refl z) (\ c1 rho1 -> Id O2 (LC.conj P.O c1 (refl z) rho1 (ap P.O P.O (P.comp c1) (refl z) (refl z) a)) a)
+      (transH (LC.conj-refl-loop P.O (refl z) (ap P.O P.O (P.comp (refl z)) (refl z) (refl z) a)) (EH[l].EH[Z, z].whisk-l a))
+      c rho ;
+
+  ap-pow : (r : Nat) (a : O2) ->
+    Id O2 (LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r) (ap P.O P.O (P.pow r) (refl z) (refl z) a)) (P2.pow r a) = split {
+    zero -> \ a -> transH (LC.conj-refl-loop P.O (refl z) (ap P.O P.O (\ u -> refl z) (refl z) (refl z) a))
+                     (LoopCalc[l].ap-const P.O P.O (refl z) (refl z) (refl z) a) ;
+    suc r | h -> \ a -> calc O2 {
+      LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r) (ap P.O P.O (P.pow (suc r)) (refl z) (refl z) a)
+        =< apH (LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r)) (ap-comp2 (P.pow r) (\ u -> u) (refl z) (refl z) a) >
+      LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r)
+        (trans P.O (P.pow r (refl z)) (P.pow r (refl z)) (P.pow r (refl z))
+           (ap P.O P.O (\ x -> P.comp x (refl z)) (P.pow r (refl z)) (P.pow r (refl z)) (ap P.O P.O (P.pow r) (refl z) (refl z) a))
+           (ap P.O P.O (P.comp (P.pow r (refl z))) (refl z) (refl z) (ap P.O P.O (\ u -> u) (refl z) (refl z) a)))
+        =< LC.conj-mult P.O (P.pow r (refl z)) (refl z) (P.pow-refl r)
+             (ap P.O P.O (\ x -> P.comp x (refl z)) (P.pow r (refl z)) (P.pow r (refl z)) (ap P.O P.O (P.pow r) (refl z) (refl z) a))
+             (ap P.O P.O (P.comp (P.pow r (refl z))) (refl z) (refl z) (ap P.O P.O (\ u -> u) (refl z) (refl z) a)) >
+      P2.comp (LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r)
+                 (ap P.O P.O (\ x -> P.comp x (refl z)) (P.pow r (refl z)) (P.pow r (refl z)) (ap P.O P.O (P.pow r) (refl z) (refl z) a)))
+              (LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r)
+                 (ap P.O P.O (P.comp (P.pow r (refl z))) (refl z) (refl z) (ap P.O P.O (\ u -> u) (refl z) (refl z) a)))
+        =< apH (\ v -> P2.comp v (LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r)
+                                    (ap P.O P.O (P.comp (P.pow r (refl z))) (refl z) (refl z) (ap P.O P.O (\ u -> u) (refl z) (refl z) a))))
+             (transH (apH (LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r))
+                        (Fibres[l].ap-id P.O (P.pow r (refl z)) (P.pow r (refl z)) (ap P.O P.O (P.pow r) (refl z) (refl z) a)))
+                     (h a)) >
+      P2.comp (P2.pow r a)
+              (LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r)
+                 (ap P.O P.O (P.comp (P.pow r (refl z))) (refl z) (refl z) (ap P.O P.O (\ u -> u) (refl z) (refl z) a)))
+        =< apH (P2.comp (P2.pow r a))
+             (transH (apH (\ v -> LC.conj P.O (P.pow r (refl z)) (refl z) (P.pow-refl r) (ap P.O P.O (P.comp (P.pow r (refl z))) (refl z) (refl z) v))
+                        (Fibres[l].ap-id P.O (refl z) (refl z) a))
+                     (whisk-conj (P.pow r (refl z)) (P.pow-refl r) a)) >
+      P2.pow (suc r) a } } ;
+} ;
+
+-- ap of a power is the power of ap (ap-trans)
+ap-pow-distr (Y Y' : U l) (F : Y -> Y') (y : Y) : (q : Nat) (u : Id Y y y) ->
+  Id (Id Y' (F y) (F y)) (ap Y Y' F y y (Pow[Y, y].pow q u)) (Pow[Y', F y].pow q (ap Y Y' F y y u)) = split {
+  zero -> \ u -> refl (refl (F y)) ;
+  suc q | h -> \ u -> transH (Groupoid[l].ap-trans Y Y' F y y y (Pow[Y, y].pow q u) u)
+                       (apH (\ v -> Pow[Y', F y].comp v (ap Y Y' F y y u)) (h u)) } ;
