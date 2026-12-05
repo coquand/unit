@@ -187,7 +187,7 @@ Pieces:
 
 ## Status
 
-`./segc sag/serre all` (from unit): 78 modules, 0 failed (2026-12-05, after LoopAct + Extension).
+`./segc sag/serre all` (from unit): 80 modules, 0 failed, 0.9 s (2026-12-05, after BottomDegree + ExtendBottom).
 CircleProperty.Circle[Y] locks its generator per Y; Circle0 proves they are all
 equal to g0 (band injective) and gives circ0 for the one generator g0.
 
@@ -248,11 +248,29 @@ CHECKED (Extension.seg): Ext[q, Y, y0]
   p : o = b); include-G1 : include G1 = F;
 - THEOREM extension n G pt : (G1 : Lmap (n+1)) * (include G1 = diff G) * pointed G1.
 
-NEXT: the bottom (upstream extendBottom).  Needed: on CP^1, psi has degree q in the strong form
-psiStar 1 u = u^q for pointed u : Lmap 1 (then include^m of the extension restricts to
-(G|)^d . ((G|)^q)^-1 = (G|)^(d-q), pow-add).  As for Null, this follows from a path of maps
-under Y,  cp ; psi^* = pw q ; cp, for some equivalence cp : Map 1 Y ~ (x : Y) * Omega^2(Y, x)
-under Y; CP1.cp1 is not usable as it stands (its forward map goes through inverses and eqind).
-Candidate: the cell decomposition  Map (n+1) ~ (G : Map n) * (x : X) * (c n x = attach G)
-(forward map: include, evaluation at p = refl; inverse: extend), at n = 0, followed by Lemma 1
-at n = 0 on the path c0 x = c0 y in J 0 (o = o) Y, so that Degree.thm 0 gives the square.
+CHECKED (LoopAct.seg, added): pact m H = (m.2 x)^-1 . ap m H . m.2 y for H : w.2 x = w.2 y
+(act = pact at x = y, by definition); pact-comp (dc-trans, ap-dc).
+
+CHECKED (BottomDegree.seg): Bottom[q, Y, y0].bottom-degree u pt b :
+    psiStar 1 u b = (u b)^q        for u : Lmap 1 with Extension.pointed 1 (u o), every b.
+Route (CP1.cp1 not used; nothing computes through eqind):
+- M2 = CP1.M2 = (x y : Y) * Pi b p, (\_ -> x) = (\_ -> y), under Y; xi b : M2 -> J 1 (o = b) Y,
+  (x, y, Hf) |-> (\_ -> x, \_ -> y, Hf b); PsiT on M2 is DEFINED as the third component of psi^*,
+  so xi (psi b) ; pre 1 b = PsiT ; xi b by definition (sq-def, refl).
+- Representation: Xi = \ t b -> xi b t is an equivalence (CP1.e12, e01^-1), so funext u = ap Xi s
+  (ap-equiv, used through sec/sec-eq only) and u b = act (xi b) s (u-rep); s pointed (y-coordinate).
+- Main (as Null): Th : M2 -> Sph 1, (x, y, Hf) |-> (y, phi (x, pact B0 (Hf o refl))), an equivalence
+  (CP1.e23, ap-equiv of E, swap, Key.fibEq); square PsiT ; Th = Th ; FM1 as a path of maps under Y:
+  pointwise Nfib = mv (J on r + funext DC.hpt) ; pact-comp ; Degree.Zero.eq0 ; phi-trans ;
+  Degree.Core.fib-sq ; conj-indep-Om ; pw-ap; the pointing pi1 of FM1 is chosen so that the
+  coherence at the constants is Degree.G.  Then act PsiT s = s^q by Vert + act-null.
+- psiStar 1 u b = act (pre 1 b) (act (xi (psi b)) s) = act (xi b) (act PsiT s) = (u b)^q.
+
+CHECKED (ExtendBottom.seg): ExtBottom[q, Y, y0].extend-bottom m k hk G pt, for
+hk : q^(m+2) = k + q and pointed G : Lmap (m+1), gives G1 : Lmap (m+2) with include G1 = diff G,
+G1 pointed, and  bot (m+1) G1 b = (bot m G b)^k  (bot m = include iterated m times, to Lmap 1).
+Lemmas: include-psi (include commutes with psi^*; pt-snd), pointed-incl, bot-pt, bot-psi,
+bot-tps (bot preserves u^d . v^-1), then pow-add and cancel-r.
+
+NEXT: the stages (upstream extendProjectiveStage / the tower), feeding extend-bottom with
+k = q^(m+2) - q at each m.
