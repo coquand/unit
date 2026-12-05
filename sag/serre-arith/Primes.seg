@@ -1,0 +1,94 @@
+-- A prime above any bound (upstream Primes), untruncated.
+--   IsPrime p     1 < p and no d with 1 < d < p divides p
+--   dec-div       divisibility is decidable: 0 | n iff n = 0 (k 0 = 0); for d >= 1,
+--                 k d = n forces k <= n (div-le), so search k < n+1 (Search.Bounded)
+--   prime-factor  every n > 1 has a prime factor: the least d with 1 < d and d | n
+--                 (n itself is one).  A divisor e of d with 1 < e < d divides n
+--                 (div-trans), against the minimality of d.
+--   fact n        n!: 0! = 1, (n+1)! = (n+1) n!;  fact-pos: n! >= 1
+--   div-fact      every d with 1 <= d <= n divides n!: if d <= n-1, d | (n-1)! | n!;
+--                 if d = n, n! = n (n-1)!
+--   prime-not-div-next  a prime does not divide both a and a + 1: in the residues
+--                 modulo p, reduce (a+1) = next (reduce a) = next 0 = 1, and 1 /= 0 as p > 1
+--   primeAbove N  THEOREM (Euclid).  A prime p with N < p: a prime factor of N! + 1.
+--                 If p <= N then p | N! (div-fact), and p | N! + 1, which is impossible.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open NatArith[l] ; open NatOrder[l] ; open NatMul[l] ;
+open Search[l] ;
+module Rg = Ring[l] ; module Lg = Logic[l] ;
+
+IsPrime (p : Nat) : U l = Lt (suc zero) p * ((d : Nat) -> Lt (suc zero) d -> Lt d p -> Lg.Not (Div d p)) ;
+
+-- deciding divisibility
+dec-div-zero (n : Nat) : Lg.Dec (Id Nat zero n) -> Lg.Dec (Div zero n) = split {
+  yes e -> yes (zero, e) ;
+  no ne -> no (\ h -> ne (transH (symH (mul-zero-r h.1)) h.2)) } ;
+module DivDec (d n : Nat) {
+  P (k : Nat) : U l = Id Nat (mul k (suc d)) n ;
+  module S = Bounded[P, \ k -> Integers[l].nat-dec (mul k (suc d)) n] ;
+  from : S.Result (suc n) -> Lg.Dec (Div (suc d) n) = split {
+    inl f -> yes (f.1, f.2.2.1) ;
+    inr b -> no (\ h -> b h.1 (le-suc h.1 n (div-le d n h.1 h.2)) h.2) } ;
+  dec : Lg.Dec (Div (suc d) n) = from (S.search (suc n)) ;
+} ;
+dec-div : (d n : Nat) -> Lg.Dec (Div d n) = split {
+  zero -> \ n -> dec-div-zero n (Integers[l].nat-dec zero n) ;
+  suc d -> \ n -> DivDec[d, n].dec } ;
+
+-- a prime factor of n > 1
+not-one-lt-one (h : Lt (suc zero) (suc zero)) : Empty = not-lt-zero zero (le-pred (suc zero) zero h) ;
+one-lt-two (d : Nat) : Lt (suc zero) (suc (suc d)) = le-suc (suc zero) (suc d) (le-suc zero d (le-zero d)) ;
+dec-one-lt-suc : (d : Nat) -> Lg.Dec (Lt (suc zero) (suc d)) = split {
+  zero -> no not-one-lt-one ;
+  suc d -> yes (one-lt-two d) } ;
+dec-one-lt : (d : Nat) -> Lg.Dec (Lt (suc zero) d) = split {
+  zero -> no (not-lt-zero (suc zero)) ;
+  suc d -> dec-one-lt-suc d } ;
+module Factor (n : Nat) (large : Lt (suc zero) n) {
+  P (d : Nat) : U l = Lt (suc zero) d * Div d n ;
+  module S = Bounded[P, \ d -> dec-and (Lt (suc zero) d) (Div d n) (dec-one-lt d) (dec-div d n)] ;
+  least : S.Least (suc n) = S.least (suc n) n (lt-suc n) (large, (suc zero, refl n)) ;
+  p : Nat = least.1 ;
+  divides : Div p n = least.2.2.1.2 ;
+  prime : IsPrime p = (least.2.2.1.1, \ e h1 hp dv -> least.2.2.2 e hp (h1, div-trans e p n dv divides)) ;
+} ;
+prime-factor (n : Nat) (large : Lt (suc zero) n) : (p : Nat) * IsPrime p * Div p n =
+  (Factor[n, large].p, Factor[n, large].prime, Factor[n, large].divides) ;
+
+-- factorials
+fact : Nat -> Nat = split { zero -> suc zero ; suc n | f -> mul (suc n) f } ;
+fact-pos : (n : Nat) -> Lt zero (fact n) = split {
+  zero -> le-refl (suc zero) ;
+  suc n | h -> le-trans (suc zero) (fact n) (mul (suc n) (fact n)) h (le-sum-r (fact n) (mul n (fact n))) } ;
+fact-cases (d n : Nat) (ih : Le d n -> Div d (fact n)) : Rg.Plus (Le d n) (Id Nat d (suc n)) -> Div d (fact (suc n)) = split {
+  inl h -> (mul (suc n) (ih h).1, transH (mul-assoc (suc n) (ih h).1 d) (apH (mul (suc n)) (ih h).2)) ;
+  inr e -> (fact n, transH (apH (mul (fact n)) e) (mul-comm (fact n) (suc n))) } ;
+div-fact (d : Nat) (pos : Lt zero d) : (n : Nat) -> Le d n -> Div d (fact n) = split {
+  zero -> \ h -> absurd (Div d (suc zero)) (not-lt-zero zero (le-trans (suc zero) d zero pos h)) ;
+  suc n | ih -> \ h -> fact-cases d n ih (le-suc-split d n h) } ;
+
+-- p > 1 does not divide both a and a + 1
+module NoCommon (m a : Nat) (h : Div (suc (suc m)) a) (h' : Div (suc (suc m)) (suc a)) {
+  module M = Residues[l].Mod[suc m] ;
+  -- 1 = next 0 = next (reduce a) = reduce (a + 1) = 0
+  one-zero : Id M.Res M.one M.zeroR = transH (symH (apH M.next (M.div-reduce a h))) (M.div-reduce (suc a) h') ;
+  absurd : Empty = suc-not-zero zero (apH M.rep one-zero) ;
+} ;
+no-common (m a : Nat) (h : Div (suc (suc m)) a) (h' : Div (suc (suc m)) (suc a)) : Empty = NoCommon[m, a, h, h'].absurd ;
+prime-not-div-next-suc : (p : Nat) -> Lt (suc zero) (suc p) -> (a : Nat) -> Div (suc p) a -> Div (suc p) (suc a) -> Empty = split {
+  zero -> \ large a h h' -> not-one-lt-one large ;
+  suc m -> \ large a h h' -> no-common m a h h' } ;
+prime-not-div-next : (p : Nat) -> Lt (suc zero) p -> (a : Nat) -> Div p a -> Div p (suc a) -> Empty = split {
+  zero -> \ large a h h' -> not-lt-zero (suc zero) large ;
+  suc p -> prime-not-div-next-suc p } ;
+
+-- Euclid
+one-lt-pos (p : Nat) (h : Lt (suc zero) p) : Lt zero p =
+  le-trans (suc zero) (suc (suc zero)) p (suc zero, refl (suc (suc zero))) h ;
+above-cases (N p : Nat) (prime : IsPrime p) (dv : Div p (suc (fact N))) : Rg.Plus (Lt N p) (Le p N) -> Lt N p = split {
+  inl h -> h ;
+  inr h -> absurd (Lt N p) (prime-not-div-next p prime.1 (fact N) (div-fact p (one-lt-pos p prime.1) N h) dv) } ;
+prime-above-from (N : Nat) (f : (p : Nat) * IsPrime p * Div p (suc (fact N))) : (p : Nat) * Lt N p * IsPrime p =
+  (f.1, above-cases N f.1 f.2.1 f.2.2 (lt-or-le N f.1), f.2.1) ;
+primeAbove (N : Nat) : (p : Nat) * Lt N p * IsPrime p =
+  prime-above-from N (prime-factor (suc (fact N)) (le-suc (suc zero) (fact N) (fact-pos N))) ;

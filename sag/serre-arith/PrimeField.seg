@@ -1,0 +1,86 @@
+-- For p = n+1 prime the residues modulo p have 0 /= 1 and no zero divisors
+-- (what Stages uses of upstream residueField, via UnitsAreNotZeroDivisors).
+--   zero-not-one   0 /= 1 when 1 < p (the representative of 1 is 1)
+--   nzd            Lemma.  x /= 0 and y /= 0 give x y /= 0.
+--                  Proof.  Suppose x y = 0.  Let c be the least c >= 1 with (c mod p) y = 0
+--                  (Search.Bounded below p; c = x is one, as x < p and x /= 0).  Divide p
+--                  by c: p = q c + r with r < c (Residues.Mod[c-1].division).  Reducing
+--                  mod p, 0 = p y = q (c y) + r y = r y.  By minimality r = 0, so c | p.
+--                  As c < p and p is prime, c = 1; then y = 1 y = 0, a contradiction.
+--   cancel         x /= 0 and y x = 0 give y = 0 (equality is decidable, then nzd)
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open NatArith[l] ; open NatOrder[l] ; open NatMul[l] ;
+open Search[l] ; open Primes[l] ;
+module Rg = Ring[l] ; module Lg = Logic[l] ;
+
+zero-not-one : (n : Nat) -> Lt (suc zero) (suc n) ->
+    Lg.Not (Id Residues[l].Mod[n].Res Residues[l].Mod[n].zeroR Residues[l].Mod[n].one) = split {
+  zero -> \ large h -> not-one-lt-one large ;
+  suc m -> \ large h -> zero-not-suc zero (apH Residues[l].Mod[suc m].rep h) } ;
+
+dec-pos : (c : Nat) -> Lg.Dec (Lt zero c) = split {
+  zero -> no (not-lt-zero zero) ;
+  suc c -> yes (le-suc zero c (le-zero c)) } ;
+
+module Field (n : Nat) (prime : IsPrime (suc n)) {
+  module M = Residues[l].Mod[n] ; open M ;
+
+  zero-one : Lg.Not (Id Res zeroR one) = zero-not-one n prime.1 ;
+
+  -- a nonzero residue has a positive representative
+  pos-rep-cases (x : Res) (nx : Lg.Not (Id Res x zeroR)) : (r : Nat) -> Id Nat (rep x) r -> Lt zero r = split {
+    zero -> \ e -> absurd (Lt zero zero) (nx (res-eq x zeroR e)) ;
+    suc r -> \ e -> le-suc zero r (le-zero r) } ;
+  pos-rep (x : Res) (nx : Lg.Not (Id Res x zeroR)) : Lt zero (rep x) = pos-rep-cases x nx (rep x) (refl (rep x)) ;
+
+  module NZD (x y : Res) (nx : Lg.Not (Id Res x zeroR)) (ny : Lg.Not (Id Res y zeroR)) (h : Id Res (mulR x y) zeroR) {
+    Q (c : Nat) : U l = Lt zero c * Id Res (mulR (reduce c) y) zeroR ;
+    module S = Bounded[Q, \ c -> dec-and (Lt zero c) (Id Res (mulR (reduce c) y) zeroR) (dec-pos c) (res-dec (mulR (reduce c) y) zeroR)] ;
+    least : S.Least p = S.least p (rep x) x.2 (pos-rep x nx, transH (apH (\ t -> mulR t y) (sec x)) h) ;
+
+    -- a divisor c of p with c y = 0
+    divisor-case : (c : Nat) -> Id Res (mulR (reduce (suc c)) y) zeroR -> Lt (suc c) p -> Div (suc c) p -> Empty = split {
+      zero -> \ cy cp dv -> ny (transH (symH (L.one-left y)) cy) ;
+      suc c -> \ cy cp dv -> prime.2 (suc (suc c)) (one-lt-two c) cp dv } ;
+
+    module Divide (c : Nat) (cy : Id Res (mulR (reduce (suc c)) y) zeroR) (cp : Lt (suc c) p) (below : S.Below (suc c)) {
+      module D = Residues[l].Mod[c] ;
+      q : Nat = D.quot p ;
+      -- reducing p = q c + r modulo p, and multiplying by y
+      ry (r : Nat) (e : Id Nat (plus (mul q (suc c)) r) p) : Id Res (mulR (reduce r) y) zeroR = calc Res {
+        mulR (reduce r) y
+          =< symH (L.zl (mulR (reduce r) y)) > add zeroR (mulR (reduce r) y)
+          =< apH (\ t -> add t (mulR (reduce r) y))
+               (symH (transH (apH (mulR (reduce q)) cy) (L.mul-zero (reduce q))))
+           > add (mulR (reduce q) (mulR (reduce (suc c)) y)) (mulR (reduce r) y)
+          =< apH (\ t -> add t (mulR (reduce r) y)) (mulA (reduce q) (reduce (suc c)) y)
+           > add (mulR (mulR (reduce q) (reduce (suc c))) y) (mulR (reduce r) y)
+          =< symH (L.dist-left (mulR (reduce q) (reduce (suc c))) (reduce r) y)
+           > mulR (add (mulR (reduce q) (reduce (suc c))) (reduce r)) y
+          =< apH (\ t -> mulR t y)
+               (symH (transH (reduce-add (mul q (suc c)) r)
+                             (apH (\ t -> add t (reduce r)) (reduce-mul q (suc c)))))
+           > mulR (reduce (plus (mul q (suc c)) r)) y
+          =< apH (\ t -> mulR (reduce t) y) e > mulR (reduce p) y
+          =< apH (\ t -> mulR t y) reduce-p > mulR zeroR y
+          =< L.zero-mul y > zeroR } ;
+      finish : (r : Nat) -> Lt r (suc c) -> Id Nat (plus (mul q (suc c)) r) p -> Empty = split {
+        zero -> \ lt e -> divisor-case c cy cp (q, transH (symH (plus-zero (mul q (suc c)))) e) ;
+        suc r -> \ lt e -> below (suc r) lt (le-suc zero r (le-zero r), ry (suc r) e) } ;
+      absurd : Empty = finish (D.rep (D.reduce p)) (D.reduce p).2 (D.division p) ;
+    } ;
+    stuck : (c : Nat) -> Lt zero c -> Id Res (mulR (reduce c) y) zeroR -> Lt c p -> S.Below c -> Empty = split {
+      zero -> \ pos cy cp below -> not-lt-zero zero pos ;
+      suc c -> \ pos cy cp below -> Divide[c, cy, cp, below].absurd } ;
+    absurd : Empty = stuck least.1 least.2.2.1.1 least.2.2.1.2 least.2.1 least.2.2.2 ;
+  } ;
+
+  nzd (x y : Res) (nx : Lg.Not (Id Res x zeroR)) (ny : Lg.Not (Id Res y zeroR)) : Lg.Not (Id Res (mulR x y) zeroR) =
+    \ h -> NZD[x, y, nx, ny, h].absurd ;
+  cancel-dec (x : Res) (nx : Lg.Not (Id Res x zeroR)) (y : Res) (h : Id Res (mulR y x) zeroR) :
+      Lg.Dec (Id Res y zeroR) -> Id Res y zeroR = split {
+    yes e -> e ;
+    no ny -> absurd (Id Res y zeroR) (nzd y x ny nx h) } ;
+  cancel (x : Res) (nx : Lg.Not (Id Res x zeroR)) (y : Res) (h : Id Res (mulR y x) zeroR) : Id Res y zeroR =
+    cancel-dec x nx y h (res-dec y zeroR) ;
+} ;

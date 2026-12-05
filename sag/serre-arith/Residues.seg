@@ -1,0 +1,151 @@
+-- The residues modulo p = n+1 (upstream Residues), untruncated, without a
+-- division algorithm given in advance.
+--   Res          the residues: r with r < p
+--   next         the cyclic successor: r+1 if r+1 < p, and 0 if r+1 = p (the two
+--                cases of the witness a of r < p, a + (r+1) = p: a = a'+1 or a = 0)
+--   reduce x     next applied x times to 0: reduce (x+1) = next (reduce x) by definition
+--   quot x       the quotient: one more each time next wraps around to 0
+--   division     quot x * p + reduce x = x   (induction on x; step-w: the two cases of next)
+--   section      reduce r = r for r < p      (induction on r: next does not wrap below p)
+--   reduce-p     reduce p = 0                (next wraps at p - 1)
+-- Addition.  shift y a = next^a y; reduce (a + b) = shift (reduce b) a by definition of
+-- plus (induction on a: reduce-plus).  Hence reduce (a + b) depends on b only through
+-- reduce b (section: reduce (rep (reduce b)) = reduce b), and on a by commutativity.
+--   add x y = reduce (x + y)  on representatives;  reduce-add: reduce (a+b) = reduce a + reduce b.
+-- Multiplication.  times y a = y + .. + y (a times) in Res; reduce (a b) = times (reduce b) a
+-- (induction on a, reduce-add), so as for addition reduce (a b) depends only on reduce a,
+-- reduce b.   mulR x y = reduce (x y);  reduce-mul: reduce (a b) = reduce a * reduce b.
+-- The ring laws.  Each is the law on Nat, moved by plus-l/plus-r/mul-l/mul-r; the
+-- negative of r (a + (r+1) = p) is reduce (a+1), and r + (a+1) = p reduces to 0.
+--   ring : CRing (Ring.CRing);  ab : Ab (Torsor.Ab, for K(F_p, n));
+--   res-dec: equality of residues is decidable (equality of representatives);
+--   div-reduce: if p divides a then reduce a = 0.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open NatArith[l] ; open NatOrder[l] ; open NatMul[l] ;
+module Rg = Ring[l] ; module Lg = Logic[l] ;
+
+module Mod (n : Nat) {
+  p : Nat = suc n ;
+  Res : U l = (r : Nat) * Lt r p ;
+  rep (x : Res) : Nat = x.1 ;
+  res-eq (x y : Res) (h : Id Nat (rep x) (rep y)) : Id Res x y =
+    Sigma-eq Nat (\ r -> Lt r p) x.1 y.1 x.2 y.2 h (le-prop (suc y.1) p) ;
+
+  zeroR : Res = (zero, (n, transH (plus-suc n zero) (apH (\ t -> suc t) (plus-zero n)))) ;
+  next-w (r : Nat) : (a : Nat) -> Id Nat (plus a (suc r)) p -> Res = split {
+    zero -> \ e -> zeroR ;
+    suc a -> \ e -> (suc r, (a, transH (plus-suc a (suc r)) e)) } ;
+  next (x : Res) : Res = next-w x.1 x.2.1 x.2.2 ;
+  reduce : Nat -> Res = split { zero -> zeroR ; suc x | r -> next r } ;
+  reduce-suc (x : Nat) : Id Res (reduce (suc x)) (next (reduce x)) = refl (reduce (suc x)) ;
+
+  -- the quotient
+  carry-w (q r : Nat) : (a : Nat) -> Id Nat (plus a (suc r)) p -> Nat = split {
+    zero -> \ e -> suc q ; suc a -> \ e -> q } ;
+  quot : Nat -> Nat = split { zero -> zero ; suc x | q -> carry-w q (reduce x).1 (reduce x).2.1 (reduce x).2.2 } ;
+  step-w (q r : Nat) : (a : Nat) (e : Id Nat (plus a (suc r)) p) ->
+    Id Nat (plus (mul (carry-w q r a e) p) (next-w r a e).1) (suc (plus (mul q p) r)) = split {
+    zero -> \ e -> calc Nat {
+      plus (plus (mul q p) p) zero =< plus-zero (plus (mul q p) p) > plus (mul q p) p
+        =< apH (plus (mul q p)) (symH e) > plus (mul q p) (suc r)
+        =< plus-suc (mul q p) r > suc (plus (mul q p) r) } ;
+    suc a -> \ e -> plus-suc (mul q p) r } ;
+  division : (x : Nat) -> Id Nat (plus (mul (quot x) p) (rep (reduce x))) x = split {
+    zero -> refl zero ;
+    suc x | h -> transH (step-w (quot x) (reduce x).1 (reduce x).2.1 (reduce x).2.2) (apH (\ t -> suc t) h) } ;
+
+  -- reduce is the identity below p
+  lt-pred (r : Nat) (w : Lt (suc r) p) : Lt r p = (suc w.1, transH (symH (plus-suc w.1 (suc r))) w.2) ;
+  section : (r : Nat) (w : Lt r p) -> Id Res (reduce r) (r, w) = split {
+    zero -> \ w -> res-eq zeroR (zero, w) (refl zero) ;
+    suc r | ih -> \ w -> transH (apH next (ih (lt-pred r w)))
+                               (res-eq (next (r, lt-pred r w)) (suc r, w) (refl (suc r))) } ;
+  sec (x : Res) : Id Res (reduce (rep x)) x = section x.1 x.2 ;
+  reduce-p : Id Res (reduce p) zeroR = apH next (section n (lt-suc n)) ;
+
+  -- addition
+  shift (y : Res) : Nat -> Res = split { zero -> y ; suc a | s -> next s } ;
+  reduce-plus : (a b : Nat) -> Id Res (reduce (plus a b)) (shift (reduce b) a) = split {
+    zero -> \ b -> refl (reduce b) ;
+    suc a | r -> \ b -> apH next (r b) } ;
+  plus-r (a b : Nat) : Id Res (reduce (plus a (rep (reduce b)))) (reduce (plus a b)) =
+    transH (reduce-plus a (rep (reduce b)))
+      (transH (apH (\ y -> shift y a) (sec (reduce b))) (symH (reduce-plus a b))) ;
+  plus-l (a b : Nat) : Id Res (reduce (plus (rep (reduce a)) b)) (reduce (plus a b)) = calc Res {
+    reduce (plus (rep (reduce a)) b)
+      =< apH reduce (plus-comm (rep (reduce a)) b) > reduce (plus b (rep (reduce a)))
+      =< plus-r b a > reduce (plus b a)
+      =< apH reduce (plus-comm b a) > reduce (plus a b) } ;
+  add (x y : Res) : Res = reduce (plus (rep x) (rep y)) ;
+  reduce-add (a b : Nat) : Id Res (reduce (plus a b)) (add (reduce a) (reduce b)) =
+    symH (transH (plus-l a (rep (reduce b))) (plus-r a b)) ;
+
+  -- multiplication
+  times (y : Res) : Nat -> Res = split { zero -> zeroR ; suc a | t -> add t y } ;
+  reduce-times : (a b : Nat) -> Id Res (reduce (mul a b)) (times (reduce b) a) = split {
+    zero -> \ b -> refl zeroR ;
+    suc a | r -> \ b -> transH (reduce-add (mul a b) b) (apH (\ t -> add t (reduce b)) (r b)) } ;
+  mul-r (a b : Nat) : Id Res (reduce (mul a (rep (reduce b)))) (reduce (mul a b)) =
+    transH (reduce-times a (rep (reduce b)))
+      (transH (apH (\ y -> times y a) (sec (reduce b))) (symH (reduce-times a b))) ;
+  mul-l (a b : Nat) : Id Res (reduce (mul (rep (reduce a)) b)) (reduce (mul a b)) = calc Res {
+    reduce (mul (rep (reduce a)) b)
+      =< apH reduce (mul-comm (rep (reduce a)) b) > reduce (mul b (rep (reduce a)))
+      =< mul-r b a > reduce (mul b a)
+      =< apH reduce (mul-comm b a) > reduce (mul a b) } ;
+  mulR (x y : Res) : Res = reduce (mul (rep x) (rep y)) ;
+  reduce-mul (a b : Nat) : Id Res (reduce (mul a b)) (mulR (reduce a) (reduce b)) =
+    symH (transH (mul-l a (rep (reduce b))) (mul-r a b)) ;
+
+  one : Res = reduce (suc zero) ;
+  neg (x : Res) : Res = reduce (suc x.2.1) ;
+
+  -- the ring laws
+  addA (x y w : Res) : Id Res (add x (add y w)) (add (add x y) w) = calc Res {
+    add x (add y w)
+      =< plus-r (rep x) (plus (rep y) (rep w)) > reduce (plus (rep x) (plus (rep y) (rep w)))
+      =< apH reduce (symH (plus-assoc (rep x) (rep y) (rep w))) > reduce (plus (plus (rep x) (rep y)) (rep w))
+      =< symH (plus-l (plus (rep x) (rep y)) (rep w)) > add (add x y) w } ;
+  addC (x y : Res) : Id Res (add x y) (add y x) = apH reduce (plus-comm (rep x) (rep y)) ;
+  addZ (x : Res) : Id Res (add x zeroR) x = transH (apH reduce (plus-zero (rep x))) (sec x) ;
+  addN (x : Res) : Id Res (add x (neg x)) zeroR = calc Res {
+    add x (neg x)
+      =< plus-r (rep x) (suc x.2.1) > reduce (plus (rep x) (suc x.2.1))
+      =< apH reduce (plus-comm (rep x) (suc x.2.1)) > reduce (suc (plus x.2.1 (rep x)))
+      =< apH reduce (transH (symH (plus-suc x.2.1 (rep x))) x.2.2) > reduce p
+      =< reduce-p > zeroR } ;
+  mulA (x y w : Res) : Id Res (mulR x (mulR y w)) (mulR (mulR x y) w) = calc Res {
+    mulR x (mulR y w)
+      =< mul-r (rep x) (mul (rep y) (rep w)) > reduce (mul (rep x) (mul (rep y) (rep w)))
+      =< apH reduce (symH (mul-assoc (rep x) (rep y) (rep w))) > reduce (mul (mul (rep x) (rep y)) (rep w))
+      =< symH (mul-l (mul (rep x) (rep y)) (rep w)) > mulR (mulR x y) w } ;
+  mulC (x y : Res) : Id Res (mulR x y) (mulR y x) = apH reduce (mul-comm (rep x) (rep y)) ;
+  mulO (x : Res) : Id Res (mulR x one) x = calc Res {
+    mulR x one =< mul-r (rep x) (suc zero) > reduce (mul (rep x) (suc zero))
+      =< apH reduce (mul-one-r (rep x)) > reduce (rep x)
+      =< sec x > x } ;
+  dist (x y w : Res) : Id Res (mulR x (add y w)) (add (mulR x y) (mulR x w)) = calc Res {
+    mulR x (add y w)
+      =< mul-r (rep x) (plus (rep y) (rep w)) > reduce (mul (rep x) (plus (rep y) (rep w)))
+      =< apH reduce (mul-dist-l (rep x) (rep y) (rep w)) > reduce (plus (mul (rep x) (rep y)) (mul (rep x) (rep w)))
+      =< reduce-add (mul (rep x) (rep y)) (mul (rep x) (rep w)) > add (mulR x y) (mulR x w) } ;
+
+  ring : Rg.CRing = new Rg.CRing[Res, zeroR, one, add, mulR, neg, addA, addC, addZ, addN, mulA, mulC, mulO, dist] ;
+  module L = Rg.RL[ring] ;
+
+  -- a set with decidable equality; the additive group
+  res-set : isSet Res = \ x ->
+    Hedberg[Res, x, \ y -> Id Nat (rep x) (rep y), \ y -> nat-set (rep x) (rep y), refl (rep x), res-eq x].hedberg ;
+  ab : Torsor[l].Ab = new Torsor[l].Ab[Res, res-set, zeroR, add, neg, \ x y w -> symH (addA x y w), addC, addZ, addN] ;
+  res-dec-rep (x y : Res) : Lg.Dec (Id Nat (rep x) (rep y)) -> Lg.Dec (Id Res x y) = split {
+    yes e -> yes (res-eq x y e) ;
+    no ne -> no (\ h -> ne (apH rep h)) } ;
+  res-dec (x y : Res) : Lg.Dec (Id Res x y) = res-dec-rep x y (Integers[l].nat-dec (rep x) (rep y)) ;
+
+  -- multiples of p reduce to 0
+  div-reduce (a : Nat) (h : Div p a) : Id Res (reduce a) zeroR = calc Res {
+    reduce a =< apH reduce (symH h.2) > reduce (mul h.1 p)
+      =< reduce-mul h.1 p > mulR (reduce h.1) (reduce p)
+      =< apH (mulR (reduce h.1)) reduce-p > mulR (reduce h.1) zeroR
+      =< L.mul-zero (reduce h.1) > zeroR } ;
+} ;
