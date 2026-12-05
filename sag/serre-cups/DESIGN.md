@@ -58,10 +58,44 @@ ThomCup/Thom already use it (Thom.Divide.every); the descent needs no [D2].
    is not built yet.  W-x0 is the "W pt = id" of CUPS; translation at non-base points of M d
    as used in 3B(i) is left to the section 3 work.
 
+## Sections 3-5 of doc/serre-cups.pdf (2026-12-05, three parallel workers, merged)
+
+Check: `./segc sag/serre-cups all`: 126 modules, 0 failed, 4.4 s; new modules <= 0.7 s each
+(PowerFormula 0.65 s).  More sag/serre files are now symlinked (SourceS3 and its closure,
+Extension, LoopAct, Stages, ...); the SourceS3 block is imported BEFORE Psi in All.seg
+(MapFib declares a local Psi).  The file module for post_n is JoinPost (Post clashes with
+HomotopyClasses' module Post).
+
+- **Section 3 (laws)**: `Transpose.Transp.LB.transpose` (Lemma T, sign -1, for evaluation);
+  `Exchange.Exch.exch` ((e:X), four uses of T, sign +1; `flat`, `flat-inj`); general bipointed
+  T/X not formalised.  `Uniq2.Uniq2[N, n0, tN].uniq2`, `val-equiv`.  **L2** `Stability.Stab[Gr,d].L2`,
+  Z/p instance `L2Zp[n,d].L2`.  **L3** `Additivity.Add[Gr,d'].L3-pt` (pointed) and `.L3`
+  (d = d'+2, no case split: S(F) is a proposition for every d >= 2, conn-elim on K(Z,2)),
+  instance `L3Zp[n,d'].L3`.
+- **Section 4 (loop form)**: `JoinPost.Post[A,X,X',v].post`, post (1) refl, (2) `PostComp.post-comp`,
+  (3) `PostConst.post-const` (direct, by J).  `LoopCommute.Step.S`, `LoopCommute.LC` with
+  `(LC n).2 l : LC_n (ap c_n l) = c_n l`; compat (a) `LC-include` (refl).  `ClassValue`:
+  `deg`, `Class[Y,y0,u].cls`, `value`, **V1** `V1`, `value-V1`, `value-bot`; `deg-id = 1`,
+  `deg-psi q = q`, `DegPsi.deg-comp : deg (w o psi_q) = q deg w`, `Winv-tr`.
+- **Section 5 (LoopCup)**: `TranslateMore` (L1(2) `Trans2.W-tr`, `apt-W`; L1(3) on M_d by the
+  pointwise sum, `Ptw.ev-mu`, `ev-W`; `WM-zero`), `IotaHat.Hat.norm` (L0 at a point),
+  `e2-c3`, `ChainRule.Chain.chain`, **B1** `PowerFormula.Power[n,l2,l3,y].b1`, **B2** `.b2`,
+  **LoopCup** `LoopCup.LoopCupS3[n, S3, base, surf, ump3, s3elim].loopcup q : f q = f refl`,
+  f = P_p o e2 o Omega sigma3, with L2/L3 discharged (CupLaws.L3 is stated with ap^2,
+  Additivity's with Omega^2 (F, refl): bridged by `loop2-refl`).  Hypotheses: Theory
+  parameters, the S^3 axiom, and S3Elim (segment parameter, used once).
+
 ## Open / next
 
-- The bridge to (NV) for the class of h: `class h = psi_m` with m = deg (class h)
-  (H4Bilinear.H2.k2-surj, Hom(Z,Z) = times m) needs section 2 (class, deg, V1); not started.
-  With it, `nonvanishing-div` applies at q = value g (Stages' invariant `not (p | value g)`).
-- L1 on M d (the pointed equivalence above), L2, L3, LC, S3Elim (sections 1-3): not started
-  (L2, LC, 3A, 3B are the hard points of doc/serre-cups.tex).
+- **BC (first stage, value g0 = +-1): the note's route (compat (e) at n = 1) does not work.**
+  (e) is about the fibre over o, which sees only w o and a 1-path, not ap^2 w gam0 (on the
+  S^3 side at most the value mod 2, via Hopf).  Proposed route: J on p : o = b in cls-eq,
+  then compute ap^2 w gam0 from g0 = Extend[0, \b. refl, H_surf] through the circle data
+  (refl, surf), sigma3, e2 (`Winv-tr` handles the conjugations); est. 300-500 lines.
+  doc/serre-cups.tex Remark r:values must be corrected.
+- V2 (needs compat (d), products) and hence `valuePower`; class half of V3 (needs compat (c)
+  in A); compat (c) in X (~300 lines, nothing uses it yet).  Stages is not yet fed.
+- Duplicates: IotaHat.e2/c3/gam0 and LoopCup.sigma3/sigma3-ev repeat SourceS3's notions but
+  are not convertible with them (SourceS3.e2 = Lev.eA two, IotaHat.e2 = KK.e two); unify.
+- Section 6 of the note (assembly: prime class, serre-S3) and the bridge class h = psi_m (NV).
+- S3Elim from ump3 (Remark r:sojakova).
