@@ -1,0 +1,85 @@
+-- Inverses in F_p (p = n+1 prime), untruncated: a needed input of section 4 (CUPS.md [D8]).
+--   Mul c          c is a multiple of x modulo p:  reduce c = j x  for some j < p
+--                  (decidable: bounded search over j, Search.Bounded)
+--   inverse x nx   THEOREM.  If x /= 0 there is y with x y = 1.
+--                  Proof (least element of an ideal, as PrimeField.NZD).  Let c be the least
+--                  c > 0 with Mul c (rep x is one, with j = 1).  Divide p = q c + r, r < c.
+--                  Then reduce r = -(q j) x, so Mul r (rmul); r > 0 would contradict the
+--                  minimality of c, so r = 0 and c divides p.  As c < p (c <= rep x) and p is
+--                  prime, c = 1: reduce 1 = j x, and y = reduce j.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open NatArith[l] ; open NatOrder[l] ; open NatMul[l] ;
+open Search[l] ; open Primes[l] ;
+module Lg = Logic[l] ;
+
+module Inverse (n : Nat) (prime : IsPrime (suc n)) {
+  module F = PrimeField[l].Field[n, prime] ;
+  module M = Residues[l].Mod[n] ; open M ;
+
+  module Inv (x : Res) (nx : Lg.Not (Id Res x zeroR)) {
+    Mul (c : Nat) : U l = (j : Nat) * Lt j p * Id Res (reduce c) (mulR (reduce j) x) ;
+    module SJ (c : Nat) {
+      module B = Bounded[\ j -> Id Res (reduce c) (mulR (reduce j) x), \ j -> res-dec (reduce c) (mulR (reduce j) x)] ;
+    } ;
+    dec-from (c : Nat) : SJ[c].B.Result p -> Lg.Dec (Mul c) = split {
+      inl w -> yes (w.1, w.2.1, w.2.2.1) ;
+      inr b -> no (\ w -> b w.1 w.2.1 w.2.2) } ;
+    dec-mul (c : Nat) : Lg.Dec (Mul c) = dec-from c (SJ[c].B.search p) ;
+    Q (c : Nat) : U l = Lt zero c * Mul c ;
+    module S = Bounded[Q, \ c -> dec-and (Lt zero c) (Mul c) (PrimeField[l].dec-pos c) (dec-mul c)] ;
+    -- rep x is a positive multiple of x
+    rep-mul : Mul (rep x) = (suc zero, prime.1, transH (sec x) (symH (L.one-left x))) ;
+    least : S.Least p = S.least p (rep x) x.2 (F.pos-rep x nx, rep-mul) ;
+
+    Result : U l = (y : Res) * Id Res (mulR x y) one ;
+    -- c = 1: the coefficient j is the inverse
+    found (w : Mul (suc zero)) : Result = (reduce w.1, transH (mulC x (reduce w.1)) (symH w.2.2)) ;
+
+    module Rem (c : Nat) (qc : Mul (suc c)) (cp : Lt (suc c) p) (below : S.Below (suc c)) {
+      module D = Residues[l].Mod[c] ;
+      q : Nat = D.quot p ;
+      j : Nat = qc.1 ;
+      -- the coefficient of r:  -(q j)
+      k : Res = neg (mulR (reduce q) (reduce j)) ;
+      neg-mul (a : Res) : Id Res (neg (mulR a x)) (mulR (neg a) x) = calc Res {
+        neg (mulR a x) =< apH neg (mulC a x) > neg (mulR x a)
+          =< symH (L.mul-neg x a) > mulR x (neg a)
+          =< mulC x (neg a) > mulR (neg a) x } ;
+      rmul (r : Nat) (e : Id Nat (plus (mul q (suc c)) r) p) : Mul r =
+        (rep k, k.2, calc Res {
+          reduce r
+            =< L.neg-uniq (reduce (mul q (suc c))) (reduce r)
+                 (transH (symH (reduce-add (mul q (suc c)) r)) (transH (apH reduce e) reduce-p)) >
+          neg (reduce (mul q (suc c)))
+            =< apH neg (calc Res {
+                 reduce (mul q (suc c)) =< reduce-mul q (suc c) > mulR (reduce q) (reduce (suc c))
+                   =< apH (mulR (reduce q)) qc.2.2 > mulR (reduce q) (mulR (reduce j) x)
+                   =< mulA (reduce q) (reduce j) x > mulR (mulR (reduce q) (reduce j)) x }) >
+          neg (mulR (mulR (reduce q) (reduce j)) x)
+            =< neg-mul (mulR (reduce q) (reduce j)) > mulR k x
+            =< apH (\ t -> mulR t x) (symH (sec k)) > mulR (reduce (rep k)) x }) ;
+      -- c divides p, so c = 1
+      divides : (c2 : Nat) -> Id Nat c c2 -> Div (suc c2) p -> Result = split {
+        zero -> \ ec dv -> found (substH (\ t -> Mul (suc t)) ec qc) ;
+        suc c2 -> \ ec dv -> absurd Result (prime.2 (suc (suc c2)) (one-lt-two c2) (substH (\ t -> Lt (suc t) p) ec cp) dv) } ;
+      finish : (r : Nat) -> Lt r (suc c) -> Id Nat (plus (mul q (suc c)) r) p -> Result = split {
+        zero -> \ lt e -> divides c (refl c) (q, transH (symH (plus-zero (mul q (suc c)))) e) ;
+        suc r -> \ lt e -> absurd Result (below (suc r) lt (le-suc zero r (le-zero r), rmul (suc r) e)) } ;
+      result : Result = finish (D.rep (D.reduce p)) (D.reduce p).2 (D.division p) ;
+    } ;
+    from-least : (c : Nat) -> Lt c p -> Q c -> S.Below c -> Result = split {
+      zero -> \ cp qc below -> absurd Result (not-lt-zero zero qc.1) ;
+      suc c -> \ cp qc below -> Rem[c, qc.2, cp, below].result } ;
+    inverse : Result = from-least least.1 least.2.1 least.2.2.1 least.2.2.2 ;
+  } ;
+  -- THEOREM: a nonzero residue has an inverse
+  inverse (x : Res) (nx : Lg.Not (Id Res x zeroR)) : (y : Res) * Id Res (mulR x y) one = Inv[x, nx].inverse ;
+} ;
+
+-- "p does not divide q" (D4) gives "q /= 0 mod p": q = quot q . p + (q mod p) (division)
+not-div-nonzero (n q : Nat) (nd : Lg.Not (Div (suc n) q)) :
+  Lg.Not (Id Residues[l].Mod[n].Res (Residues[l].Mod[n].reduce q) Residues[l].Mod[n].zeroR) =
+  \ e -> nd (Residues[l].Mod[n].quot q,
+             transH (symH (plus-zero (mul (Residues[l].Mod[n].quot q) (suc n))))
+               (transH (apH (\ t -> plus (mul (Residues[l].Mod[n].quot q) (suc n)) (Residues[l].Mod[n].rep t)) (symH e))
+                  (Residues[l].Mod[n].division q))) ;
