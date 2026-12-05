@@ -187,7 +187,7 @@ Pieces:
 
 ## Status
 
-`./segc sag/serre all` (from unit): 80 modules, 0 failed, 0.9 s (2026-12-05, after BottomDegree + ExtendBottom).
+`./segc sag/serre all` (from unit): 89 modules, 0 failed, 1.0 s (2026-12-05, after Stages).
 CircleProperty.Circle[Y] locks its generator per Y; Circle0 proves they are all
 equal to g0 (band injective) and gives circ0 for the one generator g0.
 
@@ -272,5 +272,25 @@ G1 pointed, and  bot (m+1) G1 b = (bot m G b)^k  (bot m = include iterated m tim
 Lemmas: include-psi (include commutes with psi^*; pt-snd), pointed-incl, bot-pt, bot-psi,
 bot-tps (bot preserves u^d . v^-1), then pow-add and cancel-r.
 
-NEXT: the stages (upstream extendProjectiveStage / the tower), feeding extend-bottom with
-k = q^(m+2) - q at each m.
+CHECKED (arithmetic, 2026-12-05): sag/serre-arith symlinked (NatOrder NatMul Search Residues Primes
+PrimeField PolynomialRoots StagesArith; see its DESIGN.md).  One name per notion: Powers.mul deleted
+(Pow.pow-mul uses NatMul.mul), Degree.e deleted (the exponent is NatMul.pow1 q n = q^(n+1) everywhere).
+
+q-free refactor: Extension.Maps[Y, y0] holds Lmap, include, lpow (pointwise power), pointed (now
+through CPMaps.sph, Lemma 1 at o, not Degree.Lm); Ext[q, Y, y0] opens it and adds psi_q.
+ExtendBottom.Bot[Y, y0] holds bot, bot-cong, bot-pt, pointed-incl, tps, bot-tps; ExtBottom[q, Y, y0]
+keeps include-psi, bot-psi, extend-bottom.
+
+CHECKED (Stages.seg): Induction[n, prime, Y, y0, value, valuePower] with
+  value : Maps.Lmap 1 -> Mod[n].Res,
+  valuePower k u : value (lpow 1 k u) = mulR (reduce k) (value u);
+- Stage m = (G : Lmap (m+1)) * pointed (m+1) (G o) * Not (value (Bot.bot m G) = zeroR);
+- Next[m, below, st].next : Stage (m+1)  for below : m+2 < p  (StagesArith.step, extend-bottom with
+  hk = gap^-1, funext of the restriction, valuePower, StagesArith.scale-nonzero);
+- THEOREM Tower[first].stage : (m : Nat) -> Lt (suc m) (suc n) -> Stage m  (Sigma, no truncation).
+
+NEXT (what the final theorem still needs, Y = Omega S^3):
+- the bottom value: value/valuePower from the class u : Omega S^3 -> K(F_p, 2) (upstream BottomClass);
+- the first stage: CP^1 = S^2 -> Omega S^3 adjoint to the identity, value 1 (upstream `first`);
+- the obstruction at CP^p: u^p = 0 on Omega S^3 (LoopCup) against x^p /= 0 on CP^p, so Stage (p-1)
+  cannot extend; then primeAbove N and the theorem.
