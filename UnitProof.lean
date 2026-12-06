@@ -16,6 +16,9 @@ public import UnitProof.Kernel.Inst
 public import UnitProof.Kernel.CtxConv
 public import UnitProof.Kernel.Inversion
 public import UnitProof.Kernel.EntryTypes
+public import UnitProof.Kernel.ModelFacts
+public import UnitProof.Kernel.PresupBase
+public import UnitProof.Kernel.Resolved
 public import UnitProof.Spec.Translate
 public import UnitProof.Spec.Statement
 public import UnitProof.Spec.Examples
