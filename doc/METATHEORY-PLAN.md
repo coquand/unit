@@ -86,11 +86,19 @@ emptiness of the context.
 
 ## Phases
 
-1. **Specification.** The relations `Tr`, `TrUnits`, `TrProgram` between the
-   checker's contexts and terms and the kernel's, by cases on the term, and
-   the statement above. Listing the cases settles the scope: mutual groups,
-   local definitions, `where`, `open` and instances must each be translated
-   or excluded explicitly.
+1. **Specification.** *Done* (`UnitProof/Spec/`). `TrE`, `TrUnits` and
+   `TrProgram` (`Translate.lean`) relate the checker's expressions and units
+   to kernel terms and segments; `CheckerCorrect` (`Statement.lean`) is the
+   statement above; `Examples.lean` checks readings of small programs,
+   including a member of a record found through the kernel type of its
+   element. The relation has no case for what the core never sees or the
+   earlier translation did not cover: holes and `projU` (removed by the
+   filling pass), a sum outside the body of a data type, and a local group
+   with units other than definitions (modules, instances or level
+   variables in a `let`). If the checker accepts such a program, the
+   statement as written is false for it; these cases are to be added to the
+   relation (or the statement restricted) when the checking proof reaches
+   them.
 
 2. **Syntactic metatheory of the kernel.** Done: weakening, substitution,
    instantiation, conversion of a hypothesis, validity of contexts, the
