@@ -134,7 +134,10 @@ and Proposition p:selim (its proof, replacing Remark r:sojakova).
 
 ## Open / next
 
-- Hopf (S^3 as the fibre of S^2 -> K(Z,2)), to state the result for S^2.
+- (done 2026-12-05) Hopf: HopfS3 (S^3 axiom for the fibre H of t : S^2 -> K(Z,2), ump3) and
+  HopfS2.SerreS2.serre-S2 (Serre for S^2 from the Theory parameters and the S^2 axiom; no new
+  axioms).  Files Hopf{Gen,Lift,Loops,Fix,Chain,Ext,ExtNat,S3,S2}.seg; see doc/serre-cups.tex
+  Remark r:hopfcode.
 - Duplicates: IotaHat.e2/c3/gam0 vs SourceS3's (not convertible); FirstStage.u repeats LoopCup.u
   (same term); PrimeClass.Attach repeats Extension.Null's s/fst-s/de.  `--opened` audits of the
   new files (WRITING.md step 6) not done.
