@@ -70,6 +70,22 @@ structure ModelFacts : Prop where
   /-- the components of a pair are at the components of its sum -/
   pairInv : ∀ {Γ : Ctx} {a b A B : Tm}, HasType Γ (.pair a b) (.sig A B) →
     Collapsed Γ ∨ (HasType Γ a A ∧ HasType Γ b (B.inst a))
+  /-- a record type that is a type is formed by its rule (in a universe) -/
+  recTInv : ∀ {Γ : Ctx} {R : Tm} {fs : List Fix}, IsType Γ (.recT R fs) →
+    Collapsed Γ ∨ ∃ l, HeadTyped Γ (.recT R fs) (.U l)
+  /-- an element of a record is formed by its rule (at some fixed fields) -/
+  newInv : ∀ {Γ : Ctx} {R T : Tm} {as : List Tm}, HasType Γ (.new R as) T →
+    Collapsed Γ ∨ ∃ T', HeadTyped Γ (.new R as) T'
+  /-- functionality through instances: a member of instances at equal
+  arguments has equal types -/
+  instFunct : ∀ {Γ : Ctx} {i : Nat} {st rest : List Step} {as as' : List Arg} {k : Nat}
+    {s : Segment} {e : Entry} {A : Tm},
+    RefOK Γ i (st ++ Step.mk as k :: rest) → RefOK Γ i (st ++ Step.mk as' k :: rest) →
+    resolve Γ i st = some (.seg .module s) →
+    SegArgsEq Γ (fun j => .ref i (st ++ [Step.mk as j])) [] s as as' →
+    resolve Γ i (st ++ Step.mk as k :: rest) = some e → e.typeOf = some A →
+    Collapsed Γ ∨ ∃ e' A', resolve Γ i (st ++ Step.mk as' k :: rest) = some e' ∧
+      e'.typeOf = some A' ∧ TyEq Γ A' A
 
 /-! ## Collapse in a smaller context -/
 
