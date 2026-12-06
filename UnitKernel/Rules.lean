@@ -171,6 +171,11 @@ inductive ValidSegment : Ctx → Segment → Prop where
 inductive IsType : Ctx → Tm → Prop where
   /-- an element of a universe -/
   | univ : HasType Γ A (.U l) → IsType Γ A
+  /-- every term is a type in a collapsed context: its level constraints give `l+ <= l`, which
+  no assignment of natural numbers to the level variables satisfies, so the
+  context has no instance in the models and the judgement holds there
+  vacuously (the checker's collapse) -/
+  | collapse : ValidContext Γ → LvWF Γ l → LvLe Γ (.suc l) l → IsType Γ A
   /-- a product of types -/
   | pi : IsType Γ A → IsType (.hyp A :: Γ) B → IsType Γ (.pi A B)
   /-- a sum of types -/
@@ -190,6 +195,11 @@ inductive HasType : Ctx → Tm → Tm → Prop where
       HasType Γ (.ref i st) A
   /-- `U l : U l+` -/
   | univ : ValidContext Γ → LvWF Γ l → HasType Γ (.U l) (.U (.suc l))
+  /-- every term has every type in a collapsed context: its level constraints give `l+ <= l`, which
+  no assignment of natural numbers to the level variables satisfies, so the
+  context has no instance in the models and the judgement holds there
+  vacuously (the checker's collapse) -/
+  | collapse : ValidContext Γ → LvWF Γ l → LvLe Γ (.suc l) l → HasType Γ t A
   /-- a product of small types is small, at the join of their levels -/
   | pi : HasType Γ A (.U l) → HasType (.hyp A :: Γ) B (.U (Lvl.shift 1 m)) →
       HasType Γ (.pi A B) (.U (.max l m))
@@ -282,6 +292,11 @@ inductive HasType : Ctx → Tm → Tm → Prop where
 inductive TyEq : Ctx → Tm → Tm → Prop where
   /-- equal small types -/
   | univ : DefEq Γ A B (.U l) → TyEq Γ A B
+  /-- all types are equal in a collapsed context: its level constraints give `l+ <= l`, which
+  no assignment of natural numbers to the level variables satisfies, so the
+  context has no instance in the models and the judgement holds there
+  vacuously (the checker's collapse) -/
+  | collapse : ValidContext Γ → LvWF Γ l → LvLe Γ (.suc l) l → TyEq Γ A B
   /-- reflexivity -/
   | refl : IsType Γ A → TyEq Γ A A
   /-- symmetry -/
@@ -311,6 +326,11 @@ inductive DefEq : Ctx → Tm → Tm → Tm → Prop where
   | conv : DefEq Γ a b A → TyEq Γ A B → DefEq Γ a b B
   /-- cumulativity of equal types -/
   | cumul : DefEq Γ A B (.U l) → LvLe Γ l m → LvWF Γ m → DefEq Γ A B (.U m)
+  /-- all terms are equal at every type in a collapsed context: its level constraints give `l+ <= l`, which
+  no assignment of natural numbers to the level variables satisfies, so the
+  context has no instance in the models and the judgement holds there
+  vacuously (the checker's collapse) -/
+  | collapse : ValidContext Γ → LvWF Γ l → LvLe Γ (.suc l) l → DefEq Γ a b A
   /-- universes at equal levels -/
   | univ : ValidContext Γ → LvWF Γ l → LvWF Γ m → LvEq Γ l m →
       DefEq Γ (.U l) (.U m) (.U (.suc l))

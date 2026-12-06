@@ -59,6 +59,7 @@ theorem RefOK.allValid {Γ : Ctx} {i : Nat} {st : List Step} : RefOK Γ i st →
 
 theorem IsType.allValid {Γ : Ctx} {A : Tm} : IsType Γ A → AllValid Γ
   | .univ h => HasType.allValid h
+  | .collapse h .. => ValidContext.allValid h
   | .pi h _ => IsType.allValid h
   | .sig h _ => IsType.allValid h
   | .lpi h => AllValid.tail (IsType.allValid h)
@@ -68,6 +69,7 @@ theorem IsType.allValid {Γ : Ctx} {A : Tm} : IsType Γ A → AllValid Γ
 theorem HasType.allValid {Γ : Ctx} {t A : Tm} : HasType Γ t A → AllValid Γ
   | .ref h .. => RefOK.allValid h
   | .univ h _ => ValidContext.allValid h
+  | .collapse h .. => ValidContext.allValid h
   | .pi h .. => HasType.allValid h
   | .lam h _ => IsType.allValid h
   | .app h _ => HasType.allValid h
@@ -94,6 +96,7 @@ theorem HasType.allValid {Γ : Ctx} {t A : Tm} : HasType Γ t A → AllValid Γ
 
 theorem TyEq.allValid {Γ : Ctx} {A B : Tm} : TyEq Γ A B → AllValid Γ
   | .univ h => DefEq.allValid h
+  | .collapse h .. => ValidContext.allValid h
   | .refl h => IsType.allValid h
   | .symm h => TyEq.allValid h
   | .trans h _ => TyEq.allValid h
@@ -110,6 +113,7 @@ theorem DefEq.allValid {Γ : Ctx} {a b A : Tm} : DefEq Γ a b A → AllValid Γ
   | .conv h _ => DefEq.allValid h
   | .cumul h .. => DefEq.allValid h
   | .univ h .. => ValidContext.allValid h
+  | .collapse h .. => ValidContext.allValid h
   | .pi h .. => DefEq.allValid h
   | .lam h _ => IsType.allValid h
   | .app h _ => DefEq.allValid h

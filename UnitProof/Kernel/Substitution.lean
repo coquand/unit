@@ -92,6 +92,7 @@ theorem SbOK.ctor {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) (ps ix : 
 mutual
 theorem IsType.subst {Γ : Ctx} {A : Tm} : IsType Γ A → ∀ (Δ : Ctx) (σ : Sb), SbOK Δ σ Γ →
     IsType Δ (A.subst σ)
+  | .collapse hv hl hle => fun _ _ hs => .collapse (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl) (LvLe.subst hs hle)
   | .univ h => fun _ _ hs => .univ (HasType.subst h _ _ hs)
   | .pi h1 h2 => fun _ _ hs => .pi (IsType.subst h1 _ _ hs) (IsType.subst h2 _ _ hs.liftHyp)
   | .sig h1 h2 => fun _ _ hs => .sig (IsType.subst h1 _ _ hs) (IsType.subst h2 _ _ hs.liftHyp)
@@ -121,6 +122,7 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
         subst he
         rw [Tm.ref_subst_v hσ]
         exact .conv (.ref (hj j hσ) (by rw [Step.substList, resolve_nil, hlj]) rfl) hT
+  | .collapse hv hl hle => fun _ _ hs => .collapse (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl) (LvLe.subst hs hle)
   | .univ hv hl => fun _ _ hs => .univ (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl)
   | .pi h1 h2 => fun _ _ hs => by
     have ih2 := HasType.subst h2 _ _ hs.liftHyp
@@ -262,6 +264,7 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
 
 theorem TyEq.subst {Γ : Ctx} {A B : Tm} : TyEq Γ A B → ∀ (Δ : Ctx) (σ : Sb),
     SbOK Δ σ Γ → TyEq Δ (A.subst σ) (B.subst σ)
+  | .collapse hv hl hle => fun _ _ hs => .collapse (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl) (LvLe.subst hs hle)
   | .univ h => fun _ _ hs => .univ (DefEq.subst h _ _ hs)
   | .refl h => fun _ _ hs => .refl (IsType.subst h _ _ hs)
   | .symm h => fun _ _ hs => .symm (TyEq.subst h _ _ hs)
@@ -282,6 +285,7 @@ theorem DefEq.subst {Γ : Ctx} {a b A : Tm} : DefEq Γ a b A → ∀ (Δ : Ctx) 
   | .conv h1 h2 => fun _ _ hs => .conv (DefEq.subst h1 _ _ hs) (TyEq.subst h2 _ _ hs)
   | .cumul h hle hm => fun _ _ hs =>
     .cumul (DefEq.subst h _ _ hs) (LvLe.subst hs hle) (LvWF.subst hs hm)
+  | .collapse hv hl hle => fun _ _ hs => .collapse (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl) (LvLe.subst hs hle)
   | .univ hv hl hm heq => fun _ _ hs =>
     .univ (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl) (LvWF.subst hs hm) (LvEq.subst hs heq)
   | .pi h1 h2 => fun _ _ hs => by

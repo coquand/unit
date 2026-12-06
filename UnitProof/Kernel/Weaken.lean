@@ -116,6 +116,7 @@ theorem branchCtx_drop (Γ : Ctx) (D : Tm) (P : List Tm) (C : Tm) (c : Ctor) (k 
 mutual
 theorem IsType.wk (E : Entry) {Γ : Ctx} {A : Tm} : IsType Γ A → ∀ (k : Nat), k ≤ Γ.length →
     ValidContext (E :: Γ.drop k) → IsType (Γ.ins E k) (A.subst (wk k))
+  | .collapse hv hl hle => fun k hk hE => .collapse (ValidContext.wk E hv hk hE) (LvWF.wk E hk hl) (LvLe.wk E hk hle)
   | .univ h => fun k hk hE => .univ (HasType.wk E h k hk hE)
   | .pi h1 h2 => fun k hk hE => by
     have ih2 := IsType.wk E h2 (k + 1) (by simp; omega) hE
@@ -144,6 +145,7 @@ theorem HasType.wk (E : Entry) {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (k
   | .ref h hr he => fun k hk hE => by
     refine .ref (RefOK.wk E h k hk hE) (by rw [resolve_wk E hk, hr]; rfl) ?_
     rw [Entry.typeOf_subst, he]; rfl
+  | .collapse hv hl hle => fun k hk hE => .collapse (ValidContext.wk E hv hk hE) (LvWF.wk E hk hl) (LvLe.wk E hk hle)
   | .univ hv hl => fun k hk hE => .univ (ValidContext.wk E hv hk hE) (LvWF.wk E hk hl)
   | .pi h1 h2 => fun k hk hE => by
     have ih2 := HasType.wk E h2 (k + 1) (by simp; omega) hE
@@ -312,6 +314,7 @@ theorem HasType.wk (E : Entry) {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (k
 theorem TyEq.wk (E : Entry) {Γ : Ctx} {A B : Tm} : TyEq Γ A B → ∀ (k : Nat),
     k ≤ Γ.length → ValidContext (E :: Γ.drop k) →
     TyEq (Γ.ins E k) (A.subst (wk k)) (B.subst (wk k))
+  | .collapse hv hl hle => fun k hk hE => .collapse (ValidContext.wk E hv hk hE) (LvWF.wk E hk hl) (LvLe.wk E hk hle)
   | .univ h => fun k hk hE => .univ (DefEq.wk E h k hk hE)
   | .refl h => fun k hk hE => .refl (IsType.wk E h k hk hE)
   | .symm h => fun k hk hE => .symm (TyEq.wk E h k hk hE)
@@ -347,6 +350,7 @@ theorem DefEq.wk (E : Entry) {Γ : Ctx} {a b A : Tm} : DefEq Γ a b A → ∀ (k
   | .conv h1 h2 => fun k hk hE => .conv (DefEq.wk E h1 k hk hE) (TyEq.wk E h2 k hk hE)
   | .cumul h hle hm => fun k hk hE =>
     .cumul (DefEq.wk E h k hk hE) (LvLe.wk E hk hle) (LvWF.wk E hk hm)
+  | .collapse hv hl hle => fun k hk hE => .collapse (ValidContext.wk E hv hk hE) (LvWF.wk E hk hl) (LvLe.wk E hk hle)
   | .univ hv hl hm heq => fun k hk hE =>
     .univ (ValidContext.wk E hv hk hE) (LvWF.wk E hk hl) (LvWF.wk E hk hm) (LvEq.wk E hk heq)
   | .pi h1 h2 => fun k hk hE => by

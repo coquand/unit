@@ -5,7 +5,7 @@ valid in the kernel (`UnitKernel/`), proved directly about the checker: no
 certificates, and no data written by the checker only for a proof. (The
 earlier route by certificates, with a translation, an untrusted certificate
 writer and a verified replayer, is kept on the branch `certified`; what it
-found about the kernel is in `UnitKernel.lean`, "Known gaps".)
+found about the kernel is in `UnitKernel.lean`, "Corrections found by the certificates".)
 
 ## Which side changes when they disagree
 
@@ -50,21 +50,27 @@ It adds fixed fields and never forgets one, as the checker does, so the
 kernel still has no subtyping between record types. Weakening, substitution
 and validity of contexts are proved for it.
 
-### Collapsed contexts (open)
+### Collapsed contexts (resolved: the kernel changed)
 
-When the level constraints in scope have no solution in the levels
-(`a < b, b < a`), the checker accepts any judgement there. In the models,
-where levels are natural numbers, such a context has no instance and every
-judgement in it holds vacuously; by the criterion above this would call for a
-kernel rule of the form "if `l + 1 ≤ l` follows from the constraints, every
-judgement holds". It was earlier decided to keep the collapse checker-only;
-until that is revisited, the theorem assumes the constraints of each context
-have a model (which `UnitProof/LevelCorrect.lean` almost gives).
+When the level constraints in scope give `l+ ≤ l` (`a < b, b < a`), the
+checker warns that everything collapses and accepts any judgement there
+(`refl zero : Id N zero (suc zero)`, `U a : U a`). In the models levels are
+natural numbers, so such a context has no instance and every judgement in it
+holds vacuously: the checker is right. The kernel now has a rule `collapse`
+in each of `IsType`, `HasType`, `TyEq` and `DefEq`: in a valid context, if
+`LvLe Γ (l+) l` for a well-formed `l`, the judgement holds. `LvLe` itself is
+unchanged (it is read in every semilattice with an inflationary successor;
+the judgements that use it are covered by the rules above). Consistency is
+not affected: a pure context has no constraints, and a constraint product
+`[ψ]A` is eliminated only where `ψ` holds, which in an empty context it
+does not for a collapsing `ψ`. Weakening, substitution and validity are
+proved for the new rules. The model of phase 3 must interpret them by
+emptiness of the context.
 
 ## The theorem
 
-> If `checkUnitsF` accepts every declaration of a program `P` and the level
-> constraints of every context have a model, there is a kernel program
+> If `checkUnitsF` accepts every declaration of a program `P`, there is a
+> kernel program
 > `prog` with `TrProgram P prog` and `ValidContext (Ctx.extend [] prog)`.
 
 * **Filling needs no proof.** `checkUnitsF` runs the core `check` and
