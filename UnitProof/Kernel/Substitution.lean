@@ -104,14 +104,14 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
     SbOK Δ σ Γ → HasType Δ (t.subst σ) (A.subst σ)
   | .ref (i := i) (st := st) h hr he => fun Δ σ hs => by
     obtain ⟨hv, hj⟩ := RefOK.subst h _ _ hs
-    rcases hs.resolve_cases hv hr with ⟨j, hσ, hrj⟩ | ⟨rfl, hslot⟩
-    · rw [Tm.ref_subst_v hσ]
-      exact .ref (hj j hσ) hrj (by rw [Entry.typeOf_subst, he]; rfl)
+    rcases hs.resolve_cases hv hr with ⟨j, st0, hσ, hrj, hrok⟩ | ⟨rfl, hslot⟩
+    · rw [hσ.ref_subst]
+      exact .ref (hj j st0 hσ hrok) hrj (by rw [Entry.typeOf_subst, he]; rfl)
     · rcases hslot with ⟨j, hσ, hlj⟩ | ⟨A0, u, rfl, _, ht⟩ | ⟨A0, t0, u, rfl, _, ht, _⟩ |
-          ⟨l, rfl, _, _⟩ | ⟨c, rfl, _, _⟩ | ⟨A0, A', j, rfl, hσ, hlj, hT⟩
+          ⟨l, rfl, _, _⟩ | ⟨c, rfl, _, _⟩ | ⟨A0, A', j, rfl, hσ, hlj, hT⟩ | hσ7
       · rw [Tm.ref_subst_v hσ]
-        exact .ref (hj j hσ) (by rw [Step.substList, resolve_nil, hlj])
-          (by rw [Entry.typeOf_subst, he]; rfl)
+        exact .ref (by simpa using hj j [] (.inl ⟨hσ, rfl⟩) (.root hv (Ctx.lookup_lt hlj)))
+          (by rw [Step.substList, resolve_nil, hlj]) (by rw [Entry.typeOf_subst, he]; rfl)
       · simp only [Entry.typeOf, Option.some.injEq] at he
         subst he; exact ht
       · simp only [Entry.typeOf, Option.some.injEq] at he
@@ -121,7 +121,12 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
       · simp only [Entry.typeOf, Option.some.injEq] at he
         subst he
         rw [Tm.ref_subst_v hσ]
-        exact .conv (.ref (hj j hσ) (by rw [Step.substList, resolve_nil, hlj]) rfl) hT
+        exact .conv (.ref (by simpa using hj j [] (.inl ⟨hσ, rfl⟩) (.root hv (Ctx.lookup_lt hlj)))
+          (by rw [Step.substList, resolve_nil, hlj]) rfl) hT
+      · obtain ⟨j, st0, _, hσ, hrok, hres⟩ := hσ7
+        rw [ScopeVal.ref_subst (σ := σ) (i := i) (j := j) (st := st0) (.inr hσ)]
+        simp only [Step.substList, List.append_nil]
+        exact .ref hrok hres (by rw [Entry.typeOf_subst, he]; rfl)
   | .collapse hv hl hle => fun _ _ hs => .collapse (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl) (LvLe.subst hs hle)
   | .univ hv hl => fun _ _ hs => .univ (ValidContext.subst hv _ _ hs) (LvWF.subst hs hl)
   | .pi h1 h2 => fun _ _ hs => by
@@ -169,8 +174,8 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
     rw [Tm.inst_subst]
     exact .letE (HasType.subst h1 _ _ hs) (HasType.subst h2 _ _ hs.liftDefn)
   | .con (i := i) (st := st) (c := c) (P := P) (as := as) h hr hc hP has => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
-    have hR := Tm.ref_subst_v hσ st
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
+    have hR := hσ.ref_subst st
     have hPl := HasTypes.length hP
     have hal := HasTypes.length has
     rw [conFieldTele_length] at hal
@@ -180,23 +185,23 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
     have ht := conTarget_subst 0 σ (.ref i st) P c as hal
     simp only [Sb.liftN_zero] at ht
     rw [Tm.con_subst, apps_subst, List.map_append, ht, hR, hPl]
-    exact .con ((RefOK.subst h _ _ hs).2 j hσ) (by rw [hres, hr]; rfl) (by simp [hc]) ihP iha
+    exact .con ((RefOK.subst h _ _ hs).2 j st0 hσ (hrok (RefOK.subst h _ _ hs).1)) (by rw [hres, hr]; rfl) (by simp [hc]) ihP iha
   | .cumul h hle hm => fun _ _ hs =>
     .cumul (HasType.subst h _ _ hs) (LvLe.subst hs hle) (LvWF.subst hs hm)
   | .conv h1 h2 => fun _ _ hs => .conv (HasType.subst h1 _ _ hs) (TyEq.subst h2 _ _ hs)
   | .proj (i := i) (st := st) h hr hsk he => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have g := HasType.subst h _ _ hs
-    rw [Tm.recT_subst, Tm.ref_subst_v hσ] at g
+    rw [Tm.recT_subst, hσ.ref_subst] at g
     rw [memberTy_subst]
     exact .proj g (by rw [hres, hr]; rfl)
       (by rw [substList_getElem?, hsk]; rfl) (by rw [Entry.typeOf_subst, he]; rfl)
   | .fixVal (i := i) (st := st) (fs' := fs') (s := s) h hT hr hsub hd => fun Δ σ hs => by
-    obtain ⟨j0, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j0, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have g := HasType.subst h _ _ hs
     have gT := HasType.subst hT _ _ hs
-    rw [Tm.recT_subst, Tm.ref_subst_v hσ] at g gT
-    rw [Tm.recT_subst, Tm.ref_subst_v hσ]
+    rw [Tm.recT_subst, hσ.ref_subst] at g gT
+    rw [Tm.recT_subst, hσ.ref_subst]
     refine .fixVal g gT (by rw [hres, hr]; rfl) ?_ ?_
     · intro j hj
       rw [fixedAt_subst] at hj ⊢
@@ -219,9 +224,9 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
             exact this
           | _ => simp [hsj, Entry.subst] at hA
   | .recT (i := i) (st := st) h hr hfs hl hrf => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
-    rw [Tm.recT_subst, Tm.ref_subst_v hσ]
-    refine .recT ((RefOK.subst h _ _ hs).2 j hσ) (by rw [hres, hr]; rfl) ?_ (LvWF.subst hs hl) ?_
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
+    rw [Tm.recT_subst, hσ.ref_subst]
+    refine .recT ((RefOK.subst h _ _ hs).2 j st0 hσ (hrok (RefOK.subst h _ _ hs).1)) (by rw [hres, hr]; rfl) ?_ (LvWF.subst hs hl) ?_
     · intro k v hv
       obtain ⟨v0, hv0⟩ := Fix.mem_substList hv
       rw [hypPositions_subst]
@@ -229,23 +234,24 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
     · have := RecForm.subst hrf _ σ (by simpa [Sb.liftN_zero] using hs)
       simpa [Sb.liftN_zero] using this
   | .new (i := i) (st := st) h hr hsa => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have := SegArgs.subst hsa _ _ hs
     simp only [List.map_nil, List.length_nil, Sb.liftN_zero, Arg.substList_map_tm] at this
     have g := HasType.subst h _ _ hs
-    simp only [Tm.subst, Tm.substList_eq_map, hσ] at this g ⊢
-    exact .new g (by rw [hres, hr]; rfl) this
+    rcases hσ with ⟨hσ, rfl⟩ | hσ <;>
+      simp only [Tm.subst, Tm.substList_eq_map, hσ, List.nil_append] at this g hres ⊢ <;>
+      exact .new g (by rw [hres, hr]; rfl) this
   | .split (i := i) (st := st) (ps := ps) (ix := ix) (cs := cs) (P := P) (C := C) (bs := bs)
       h hr hP hC hlen hnb hb => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
-    have hR := Tm.ref_subst_v hσ st
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
+    have hR := hσ.ref_subst st
     have hsh := RefOK.data_shape h hr
     have hPl := HasTypes.length hP
     have hIL : (ixInst P ix).length = ix.length := teleSubst_length _ _
     have hC' := IsType.subst hC _ _ (hs.motive (.ref i st) P (ixInst P ix))
     rw [hIL, ixInst_subst, hPl, hR] at hC'
     rw [splitTy_subst, ixInst_subst, hPl, hIL, hR]
-    refine .split ((RefOK.subst h _ _ hs).2 j hσ) (by rw [hres, hr]; rfl) (HasTypes.subst hP _ _ hs)
+    refine .split ((RefOK.subst h _ _ hs).2 j st0 hσ (hrok (RefOK.subst h _ _ hs).1)) (by rw [hres, hr]; rfl) (HasTypes.subst hP _ _ hs)
       hC' (by rw [Br.substList_length, List.length_map, hlen]) ?_ ?_
     · intro n c' nb b' hc' hb'
       obtain ⟨c, hcn, rfl⟩ := Ctor.map_getElem?_inv hc'
@@ -331,20 +337,21 @@ theorem DefEq.subst {Γ : Ctx} {a b A : Tm} : DefEq Γ a b A → ∀ (Δ : Ctx) 
     exact .cpiElim (DefEq.subst h _ _ hs) (Holds.subst hs hc)
   | .refArgs (i := i) (st := st) (as := as) (k := k0) (rest := rest) h1 h2 hr hsa hre he =>
     fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
-    have r1 := (RefOK.subst h1 _ _ hs).2 j hσ
-    have r2 := (RefOK.subst h2 _ _ hs).2 j hσ
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
+    have r1 := (RefOK.subst h1 _ _ hs).2 j st0 hσ (hrok (RefOK.subst h1 _ _ hs).1)
+    have r2 := (RefOK.subst h2 _ _ hs).2 j st0 hσ (hrok (RefOK.subst h2 _ _ hs).1)
     have hsa' := SegArgsEq.subst hsa _ _ hs
     have hre' := hres (st ++ Step.mk as k0 :: rest)
     rw [hre] at hre'
-    simp only [List.map_nil, List.length_nil, Sb.liftN_zero, Tm.ref_subst_v hσ,
+    simp only [List.map_nil, List.length_nil, Sb.liftN_zero, hσ.ref_subst,
       Step.substList_append, Step.substList, Step.subst, Option.map_some] at hsa' r1 r2 hre' ⊢
-    exact .refArgs r1 r2 (by rw [hres, hr]; rfl) hsa' hre'
+    simp only [← List.append_assoc] at hsa' r1 r2 hre' ⊢
+    exact .refArgs (st := st0 ++ Step.substList σ st) r1 r2 (by rw [hres, hr]; rfl) hsa' hre'
       (by rw [Entry.typeOf_subst, he]; rfl)
   | .con (i := i) (st := st) (c := c) (P := P) (as := as) (as' := as') h hr hc hP has hd =>
     fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
-    have hR := Tm.ref_subst_v hσ st
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
+    have hR := hσ.ref_subst st
     have hPl := HasTypes.length hP
     have hal := HasTypes.length has
     rw [conFieldTele_length] at hal
@@ -355,28 +362,29 @@ theorem DefEq.subst {Γ : Ctx} {a b A : Tm} : DefEq Γ a b A → ∀ (Δ : Ctx) 
     have ht := conTarget_subst 0 σ (.ref i st) P c as hal
     simp only [Sb.liftN_zero] at ht
     rw [Tm.con_subst, Tm.con_subst, apps_subst, List.map_append, ht, hR, hPl]
-    exact .con ((RefOK.subst h _ _ hs).2 j hσ) (by rw [hres, hr]; rfl) (by simp [hc]) ihP iha ihd
+    exact .con ((RefOK.subst h _ _ hs).2 j st0 hσ (hrok (RefOK.subst h _ _ hs).1)) (by rw [hres, hr]; rfl) (by simp [hc]) ihP iha ihd
   | .recT h1 h2 hf => fun _ _ hs =>
     .recT (HasType.subst h1 _ _ hs) (HasType.subst h2 _ _ hs) (FixEq.subst hf _ _ hs)
   | .new (i := i) (st := st) h1 h2 hr hsa => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have := SegArgsEq.subst hsa _ _ hs
     simp only [List.map_nil, List.length_nil, Sb.liftN_zero, Arg.substList_map_tm] at this
     have g1 := HasType.subst h1 _ _ hs
     have g2 := HasType.subst h2 _ _ hs
-    simp only [Tm.subst, Tm.substList_eq_map, hσ] at this g1 g2 ⊢
-    exact .new g1 g2 (by rw [hres, hr]; rfl) this
+    rcases hσ with ⟨hσ, rfl⟩ | hσ <;>
+      simp only [Tm.subst, Tm.substList_eq_map, hσ, List.nil_append] at this g1 g2 hres ⊢ <;>
+      exact .new g1 g2 (by rw [hres, hr]; rfl) this
   | .proj (i := i) (st := st) h hr hsk he => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have g := DefEq.subst h _ _ hs
-    rw [Tm.recT_subst, Tm.ref_subst_v hσ] at g
+    rw [Tm.recT_subst, hσ.ref_subst] at g
     rw [memberTy_subst]
     exact .proj g (by rw [hres, hr]; rfl)
       (by rw [substList_getElem?, hsk]; rfl) (by rw [Entry.typeOf_subst, he]; rfl)
   | .split (i := i) (st := st) (ix := ix) (cs := cs) (P := P) (C := C) (bs := bs) (bs' := bs')
       h1 h2 hr hP hnb hnb' hb => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
-    have hR := Tm.ref_subst_v hσ st
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
+    have hR := hσ.ref_subst st
     have hsh := h1.valid.data_shape hr
     have hPl := HasTypes.length hP
     have hIL : (ixInst P ix).length = ix.length := teleSubst_length _ _
@@ -408,8 +416,8 @@ theorem DefEq.subst {Γ : Ctx} {a b A : Tm} : DefEq Γ a b A → ∀ (Δ : Ctx) 
   | .splitBeta (ps := ps) (ix := ix) (cs := cs) (P := P) (C := C) (bs := bs) (c := c) (n := n)
       (nb := nb) (b := b) (as := as) (ixs := ixs) (i := i) (st := st)
       h1 hr hP hc hb hcon hixs hnb has => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
-    have hR := Tm.ref_subst_v hσ st
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
+    have hR := hσ.ref_subst st
     have hPl := HasTypes.length hP
     have hIL : (ixInst P ix).length = ix.length := teleSubst_length _ _
     have g1 := HasType.subst h1 _ _ hs
@@ -465,51 +473,54 @@ theorem DefEq.subst {Γ : Ctx} {a b A : Tm} : DefEq Γ a b A → ∀ (Δ : Ctx) 
     exact .leta (HasType.subst h _ _ hs)
   | .delta (i := i) (st := st) h hr => fun Δ σ hs => by
     obtain ⟨hv, hj⟩ := RefOK.subst h _ _ hs
-    rcases hs.resolve_cases hv hr with ⟨j, hσ, hrj⟩ | ⟨rfl, hslot⟩
-    · rw [Tm.ref_subst_v hσ]
-      exact .delta (hj j hσ) hrj
+    rcases hs.resolve_cases hv hr with ⟨j, st0, hσ, hrj, hrok⟩ | ⟨rfl, hslot⟩
+    · rw [hσ.ref_subst]
+      exact .delta (hj j st0 hσ hrok) hrj
     · rcases hslot with ⟨j, hσ, hlj⟩ | ⟨_, _, he, _⟩ | ⟨A0, t0, u, he, _, _, hd⟩ |
-          ⟨_, he, _⟩ | ⟨_, he, _⟩ | ⟨_, _, _, he, _⟩
+          ⟨_, he, _⟩ | ⟨_, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, _, hsc, _⟩
       · rw [Tm.ref_subst_v hσ]
-        exact .delta (hj j hσ) (by rw [Step.substList, resolve_nil, hlj]; rfl)
+        exact .delta (by simpa using hj j [] (.inl ⟨hσ, rfl⟩) (.root hv (Ctx.lookup_lt hlj)))
+          (by rw [Step.substList, resolve_nil, hlj]; rfl)
       · cases he
       · cases he; exact hd
       · cases he
       · cases he
       · cases he
+      · simp [Entry.isScope] at hsc
   | .zeta h1 h2 => fun _ _ hs => by
     rw [Tm.inst_subst, Tm.inst_subst]
     exact .zeta (HasType.subst h1 _ _ hs) (HasType.subst h2 _ _ hs.liftDefn)
   | .projNew (i := i) (st := st) h hr hsk hn ha => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have g := HasType.subst h _ _ hs
     rw [memberTy_subst]
-    simp only [Tm.subst, Tm.substList_eq_map, hσ] at g ⊢
-    exact .projNew g (by rw [hres, hr]; rfl)
-      (by rw [substList_getElem?, hsk]; rfl) (by rw [hypPositions_subst]; exact hn)
-      (by rw [List.getElem?_map, ha]; rfl)
+    rcases hσ with ⟨hσ, rfl⟩ | hσ <;>
+      simp only [Tm.subst, Tm.substList_eq_map, hσ, List.nil_append] at g hres ⊢ <;>
+      exact .projNew g (by rw [hres, hr]; rfl)
+        (by rw [substList_getElem?, hsk]; rfl) (by rw [hypPositions_subst]; exact hn)
+        (by rw [List.getElem?_map, ha]; rfl)
   | .projDefn (i := i) (st := st) h hr hsk => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have g := HasType.subst h _ _ hs
-    rw [Tm.recT_subst, Tm.ref_subst_v hσ] at g
+    rw [Tm.recT_subst, hσ.ref_subst] at g
     rw [memberTy_subst, memberTy_subst]
     exact .projDefn g (by rw [hres, hr]; rfl) (by rw [substList_getElem?, hsk]; rfl)
   | .projFix (i := i) (st := st) h hr hsk hf => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have g := HasType.subst h _ _ hs
-    rw [Tm.recT_subst, Tm.ref_subst_v hσ] at g
+    rw [Tm.recT_subst, hσ.ref_subst] at g
     rw [memberTy_subst]
     exact .projFix g (by rw [hres, hr]; rfl)
       (by rw [substList_getElem?, hsk]; rfl) (by rw [fixedAt_subst, hf]; rfl)
   | .recEta (a := a) (i := i) (st := st) (s := s) h hr => fun Δ σ hs => by
-    obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨j, st0, hσ, hrok, hres⟩ := hs.resolve_scope hr rfl
     have g := HasType.subst h _ _ hs
-    rw [Tm.recT_subst, Tm.ref_subst_v hσ] at g
+    rw [Tm.recT_subst, hσ.ref_subst] at g
     have e : (Tm.new (.ref i st) ((hypPositions s).map (.proj a))).subst σ
-        = .new (.ref j (Step.substList σ st))
+        = .new (.ref j (st0 ++ Step.substList σ st))
             ((hypPositions (Entry.substList σ s)).map (.proj (a.subst σ))) := by
-      rw [Tm.new_subst, Tm.ref_subst_v hσ, List.map_map, hypPositions_subst]; rfl
-    rw [e, Tm.recT_subst, Tm.ref_subst_v hσ]
+      rw [Tm.new_subst, hσ.ref_subst, List.map_map, hypPositions_subst]; rfl
+    rw [e, Tm.recT_subst, hσ.ref_subst]
     exact .recEta g (by rw [hres, hr]; rfl)
 
 theorem HasTypes.subst {Γ : Ctx} {ts Θ : List Tm} : HasTypes Γ ts Θ → ∀ (Δ : Ctx) (σ : Sb),
@@ -766,32 +777,21 @@ theorem DataOK.subst {Γ : Ctx} {ps ix : List Tm} {l : Lvl} {cs : List Ctor} :
 
 theorem RefOK.subst {Γ : Ctx} {i : Nat} {st : List Step} : RefOK Γ i st →
     ∀ (Δ : Ctx) (σ : Sb), SbOK Δ σ Γ →
-    ValidContext Δ ∧ ∀ j, σ i = .v j → RefOK Δ j (Step.substList σ st)
-  | .root (i := i) hv hi => fun Δ σ hs => by
-    have hvΔ := ValidContext.subst hv _ _ hs
-    refine ⟨hvΔ, fun j hσ => .root hvΔ ?_⟩
-    obtain ⟨e, hl⟩ : ∃ e, Ctx.lookup Γ i = some e := by
-      simp [Ctx.lookup, List.getElem?_eq_getElem hi]
-    rcases hs.slots hvΔ i e hl with ⟨j', hj', hlj⟩ | ⟨_, u, _, hu, _⟩ | ⟨_, _, u, _, hu, _⟩ |
-        ⟨l, _, hu, _⟩ | ⟨c, _, _, hj⟩ | ⟨_, _, j', _, hj', hlj, _⟩
-    · rw [hσ] at hj'; cases hj'
-      exact Ctx.lookup_lt hlj
-    · rw [hσ] at hu; cases hu
-    · rw [hσ] at hu; cases hu
-    · rw [hσ] at hu; cases hu
-    · exact hj j hσ
-    · rw [hσ] at hj'; cases hj'
-      exact Ctx.lookup_lt hlj
+    ValidContext Δ ∧ ∀ j st0, ScopeVal σ i j st0 → RefOK Δ j st0 →
+      RefOK Δ j (st0 ++ Step.substList σ st)
+  | .root hv _ => fun Δ σ hs =>
+    ⟨ValidContext.subst hv _ _ hs, fun _ _ _ h0 => by simpa [Step.substList] using h0⟩
   | .step (i := i) (st := st) h hr hsa hj => fun Δ σ hs => by
     obtain ⟨hv, ih⟩ := RefOK.subst h _ _ hs
-    refine ⟨hv, fun j hσ => ?_⟩
-    obtain ⟨j', hσ', hres⟩ := hs.resolve_scope hr rfl
-    rw [hσ] at hσ'; cases hσ'
+    refine ⟨hv, fun j st0 hσ h0 => ?_⟩
+    obtain ⟨j', st0', hσ', -, hres⟩ := hs.resolve_scope hr rfl
+    obtain ⟨rfl, rfl⟩ := hσ.unique hσ'
     have hsa' := SegArgs.subst hsa _ _ hs
-    simp only [List.map_nil, List.length_nil, Sb.liftN_zero, Tm.ref_subst_v hσ,
+    simp only [List.map_nil, List.length_nil, Sb.liftN_zero, hσ.ref_subst,
       Step.substList_append, Fix.substList, Step.substList, Step.subst] at hsa'
-    rw [Step.substList_append]
-    exact .step (ih j hσ) (by rw [hres, hr]; rfl) hsa' (by rw [substList_length]; exact hj)
+    rw [Step.substList_append, ← List.append_assoc]
+    exact .step (ih j st0 hσ h0) (by rw [hres, hr]; rfl) (by simpa [List.append_assoc] using hsa')
+      (by rw [substList_length]; exact hj)
 
 theorem ValidContext.subst {Γ : Ctx} : ValidContext Γ → ∀ (Δ : Ctx) (σ : Sb),
     SbOK Δ σ Γ → ValidContext Δ

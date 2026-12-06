@@ -32,11 +32,18 @@ structural recursion.
 
 namespace Unit.Kernel
 
+/-- a data type or a segment: an entry that a substitution must rename -/
+def Entry.isScope : Entry → Bool
+  | .data .. | .seg .. => true
+  | _ => false
+
 /-- What the substitution `σ` does with the slot `i` (with the entry `e`),
 into `Δ`: renames it to a slot with the substituted entry, or replaces a
 hypothesis or a definition by a term of its type (equal to the body of a
 definition), a level variable by a well-formed level, or discharges a
-constraint, or renames a hypothesis to a hypothesis of an equal type. -/
+constraint, or renames a hypothesis to a hypothesis of an equal type, or
+replaces a data type or a segment by a reference to the same entry through
+instances (a member of an instance of a module). -/
 def SlotOK (Δ : Ctx) (σ : Sb) (i : Nat) (e : Entry) : Prop :=
   (∃ j, σ i = .v j ∧ Ctx.lookup Δ j = some (e.subst σ)) ∨
   (∃ A u, e = .hyp A ∧ σ i = .t u ∧ HasType Δ ((Tm.var i).subst σ) (A.subst σ)) ∨
@@ -44,7 +51,8 @@ def SlotOK (Δ : Ctx) (σ : Sb) (i : Nat) (e : Entry) : Prop :=
       DefEq Δ ((Tm.var i).subst σ) (t.subst σ) (A.subst σ)) ∨
   (∃ l, e = .lvl ∧ σ i = .l l ∧ LvWF Δ l) ∨
   (∃ c, e = .cstr c ∧ Holds Δ (c.subst σ) ∧ ∀ j, σ i = .v j → j < Δ.length) ∨
-  (∃ A A' j, e = .hyp A ∧ σ i = .v j ∧ Ctx.lookup Δ j = some (.hyp A') ∧ TyEq Δ A' (A.subst σ))
+  (∃ A A' j, e = .hyp A ∧ σ i = .v j ∧ Ctx.lookup Δ j = some (.hyp A') ∧ TyEq Δ A' (A.subst σ)) ∨
+  (∃ j st, e.isScope = true ∧ σ i = .t (.ref j st) ∧ RefOK Δ j st ∧ resolve Δ j st = some (e.subst σ))
 
 /-- every slot of `Γ` is as `SlotOK` requires -/
 def SlotsOK (Δ : Ctx) (σ : Sb) (Γ : Ctx) : Prop :=
@@ -57,11 +65,6 @@ inductive SbOK : Ctx → Sb → Ctx → Prop where
   | base : ValidContext Δ → SlotsOK Δ σ Γ → SbOK Δ σ Γ
   /-- under the binder of an entry -/
   | lift : SbOK Δ σ Γ → SbOK (e.subst σ :: Δ) σ.lift (e :: Γ)
-
-/-- a data type or a segment: an entry that a substitution must rename -/
-def Entry.isScope : Entry → Bool
-  | .data .. | .seg .. => true
-  | _ => false
 
 /-! ## Shifting by one slot -/
 
@@ -152,7 +155,7 @@ theorem Holds.of_lookup {Δ : Ctx} {j : Nat} {c : Cstr} (h : Ctx.lookup Δ j = s
 theorem SlotOK.lvl {Δ : Ctx} {σ : Sb} {i : Nat} (h : SlotOK Δ σ i .lvl) :
     LvWF Δ ((Lvl.var i).subst σ) := by
   rcases h with ⟨j, hj, hl⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨l, _, hσ, hw⟩ | ⟨_, he, _⟩ |
-      ⟨_, _, _, he, _⟩
+      ⟨_, _, _, he, _⟩ | ⟨_, _, he, _⟩
   · show LvWF Δ (match σ i with | .v j => .var j | .l l => l | .t _ => .zero)
     rw [hj]; exact .var hl
   · cases he
@@ -161,23 +164,62 @@ theorem SlotOK.lvl {Δ : Ctx} {σ : Sb} {i : Nat} (h : SlotOK Δ σ i .lvl) :
     rw [hσ]; exact hw
   · cases he
   · cases he
+  · cases he
 
 theorem SlotOK.cstr {Δ : Ctx} {σ : Sb} {i : Nat} {c : Cstr} (h : SlotOK Δ σ i (.cstr c)) :
     Holds Δ (c.subst σ) := by
   rcases h with ⟨j, _, hl⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, he, _⟩ | ⟨c', he, hh, _⟩ |
-      ⟨_, _, _, he, _⟩
+      ⟨_, _, _, he, _⟩ | ⟨_, _, he, _⟩
   · exact Holds.of_lookup hl
   · cases he
   · cases he
   · cases he
   · cases he; exact hh
   · cases he
+  · cases he
+
+/-- What a substitution does with a data type or a segment at slot `i`: it
+renames the slot (`σ i = .v j`, no steps), or replaces it by a reference
+`ref j st` through instances. -/
+def ScopeVal (σ : Sb) (i j : Nat) (st : List Step) : Prop :=
+  (σ i = .v j ∧ st = []) ∨ σ i = .t (.ref j st)
+
+/-- A data type or a segment `e` at slot `i` goes to the reference `ref j st`,
+which resolves to it, substituted (and is well formed in a valid target). -/
+def ScopeOK (Δ : Ctx) (σ : Sb) (i : Nat) (e : Entry) : Prop :=
+  ∃ j st, ScopeVal σ i j st ∧ resolve Δ j st = some (e.subst σ) ∧ (ValidContext Δ → RefOK Δ j st)
+
+theorem ScopeVal.ref_subst {σ : Sb} {i j : Nat} {st : List Step} (h : ScopeVal σ i j st)
+    (st' : List Step) : (Tm.ref i st').subst σ = .ref j (st ++ Step.substList σ st') := by
+  rcases h with ⟨hσ, rfl⟩ | hσ <;> simp only [Tm.subst, hσ, List.nil_append]
+
+theorem ScopeVal.unique {σ : Sb} {i j j' : Nat} {st st' : List Step} (h : ScopeVal σ i j st)
+    (h' : ScopeVal σ i j' st') : j = j' ∧ st = st' := by
+  rcases h with ⟨hσ, rfl⟩ | hσ <;> rcases h' with ⟨hσ', rfl⟩ | hσ' <;> rw [hσ] at hσ' <;>
+    cases hσ' <;> exact ⟨rfl, rfl⟩
+
+theorem resolve_nil (Γ : Ctx) (i : Nat) : resolve Γ i [] = Ctx.lookup Γ i := by
+  unfold resolve
+  cases Ctx.lookup Γ i <;> rfl
+
+theorem Ctx.lookup_lt {Δ : Ctx} {j : Nat} {e : Entry} (h : Ctx.lookup Δ j = some e) :
+    j < Δ.length := by
+  unfold Ctx.lookup at h
+  cases hj : Δ[j]? with
+  | none => rw [hj] at h; cases h
+  | some _ => exact (List.getElem?_eq_some_iff.mp hj).1
 
 theorem SlotOK.scope {Δ : Ctx} {σ : Sb} {i : Nat} {e : Entry} (h : SlotOK Δ σ i e)
-    (hs : e.isScope = true) : ∃ j, σ i = .v j ∧ Ctx.lookup Δ j = some (e.subst σ) := by
-  rcases h with h | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, he, _⟩ | ⟨_, he, _⟩ | ⟨_, _, _, he, _⟩
-  · exact h
-  all_goals (subst he; simp [Entry.isScope] at hs)
+    (hs : e.isScope = true) : ScopeOK Δ σ i e := by
+  rcases h with ⟨j, hj, hl⟩ | ⟨_, _, he, _⟩ | ⟨_, _, _, he, _⟩ | ⟨_, he, _⟩ | ⟨_, he, _⟩ |
+      ⟨_, _, _, he, _⟩ | ⟨j, st, _, hσ, hr, hres⟩
+  · exact ⟨j, [], .inl ⟨hj, rfl⟩, by rw [resolve_nil, hl], fun hv => .root hv (Ctx.lookup_lt hl)⟩
+  · subst he; simp [Entry.isScope] at hs
+  · subst he; simp [Entry.isScope] at hs
+  · subst he; simp [Entry.isScope] at hs
+  · subst he; simp [Entry.isScope] at hs
+  · subst he; simp [Entry.isScope] at hs
+  · exact ⟨j, st, .inr hσ, hres, fun _ => hr⟩
 
 /-- the level variables of `Γ` go to well-formed levels -/
 theorem SbOK.lvl {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) :
@@ -209,24 +251,37 @@ theorem SbOK.cstr {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) :
     · rw [Cstr.shift1_eq]
       exact Holds.wk (e.subst σ) (k := 0) (Nat.zero_le _) (ih i' c0 hl)
 
-/-- the data types and the segments of `Γ` are renamed -/
+theorem Entry.rename1_eq (e : Entry) : e.rename (· + 1) = e.subst (wk 0) := by
+  rw [Entry.rename, wk_zero]
+
+/-- the data types and the segments of `Γ` go to references to them -/
 theorem SbOK.scope {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) :
-    ∀ i e, Ctx.lookup Γ i = some e → e.isScope = true →
-      ∃ j, σ i = .v j ∧ Ctx.lookup Δ j = some (e.subst σ) := by
+    ∀ i e, Ctx.lookup Γ i = some e → e.isScope = true → ScopeOK Δ σ i e := by
   induction hs with
   | base _ hsl => exact fun i e hi he => (hsl i e hi).scope he
   | @lift Δ σ Γ e _ ih =>
     intro i e' hi hsc
     obtain ⟨e0, hc, rfl⟩ := Ctx.lookup_cons_inv hi
-    rw [Entry.shift1_subst]
     rcases hc with ⟨rfl, rfl⟩ | ⟨i', rfl, hl⟩
-    · exact ⟨0, rfl, rfl⟩
+    · exact ⟨0, [], .inl ⟨rfl, rfl⟩, by rw [resolve_nil, Entry.shift1_subst]; rfl,
+        fun hv => .root hv (by simp)⟩
     · rw [Entry.rename, Entry.isScope_subst] at hsc
-      obtain ⟨j, hj, hlj⟩ := ih i' e0 hl hsc
-      refine ⟨j + 1, ?_, ?_⟩
-      · show (σ i').rename (· + 1) = _
-        rw [hj]; rfl
-      · rw [Ctx.lookup_cons_succ, hlj]; rfl
+      obtain ⟨j, st, hval, hres, hrok⟩ := ih i' e0 hl hsc
+      refine ⟨j + 1, Step.substList (wk 0) st, ?_, ?_, ?_⟩
+      · rcases hval with ⟨hj, rfl⟩ | hj
+        · refine .inl ⟨?_, rfl⟩
+          show (σ i').rename (· + 1) = _
+          rw [hj]; rfl
+        · refine .inr ?_
+          show (σ i').rename (· + 1) = _
+          rw [hj]
+          simp only [Sv.rename, Tm.rename, Step.renameList_eq_subst, ← wk_zero]
+      · have := resolve_wk (e.subst σ) (k := 0) (Γ := Δ) (Nat.zero_le _) j st
+        simp only [Ctx.ins, skipAt_zero] at this
+        rw [this, hres, Entry.shift1_subst, Entry.rename1_eq]; rfl
+      · intro hv
+        have := RefOK.wk (e.subst σ) (hrok hv.tail) 0 (Nat.zero_le _) (by simpa using hv)
+        simpa [Ctx.ins, skipAt_zero] using this
 
 /-! ## Every slot, in a valid target -/
 
@@ -245,7 +300,7 @@ theorem SbOK.slots {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) (hv : Va
     · have hE : ValidContext (e.subst σ :: Δ.drop 0) := hv
       rcases ih i' e0 hl with ⟨j, hj, hlj⟩ | ⟨A, u, rfl, hu, ht⟩ |
           ⟨A, t, u, rfl, hu, ht, hd⟩ | ⟨l, rfl, hl', hw⟩ | ⟨c, rfl, hh, hj⟩ |
-          ⟨A, A', j, rfl, hj, hlj, hT⟩
+          ⟨A, A', j, rfl, hj, hlj, hT⟩ | ⟨j, st, hsc, hσ, hr, hres⟩
       · refine .inl ⟨j + 1, ?_, ?_⟩
         · show (σ i').rename (· + 1) = _
           rw [hj]; rfl
@@ -295,8 +350,8 @@ theorem SbOK.slots {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) (hv : Va
               show (σ i').rename (· + 1) = _
               rw [hσ]; rfl
             rw [h2] at hj'; cases hj'
-      · refine .inr (.inr (.inr (.inr (.inr ⟨A.rename (· + 1), A'.rename (· + 1), j + 1,
-          Entry.rename_hyp _ _, ?_, ?_, ?_⟩))))
+      · refine .inr (.inr (.inr (.inr (.inr (.inl ⟨A.rename (· + 1), A'.rename (· + 1), j + 1,
+          Entry.rename_hyp _ _, ?_, ?_, ?_⟩)))))
         · show (σ i').rename (· + 1) = _
           rw [hj]; rfl
         · rw [Ctx.lookup_cons_succ, hlj]
@@ -304,6 +359,16 @@ theorem SbOK.slots {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) (hv : Va
         · have := TyEq.wk (e.subst σ) hT 0 (Nat.zero_le _) hE
           rw [← Tm.shift, ← Tm.shift, Tm.shift1_subst, Tm.shift1_eq, Tm.shift1_eq]
           exact this
+      · refine .inr (.inr (.inr (.inr (.inr (.inr ⟨j + 1, Step.substList (wk 0) st, ?_, ?_, ?_, ?_⟩)))))
+        · rw [Entry.rename, Entry.isScope_subst]; exact hsc
+        · show (σ i').rename (· + 1) = _
+          rw [hσ]
+          simp only [Sv.rename, Tm.rename, Step.renameList_eq_subst, ← wk_zero]
+        · have := RefOK.wk (e.subst σ) hr 0 (Nat.zero_le _) hE
+          simpa [Ctx.ins, skipAt_zero] using this
+        · have := resolve_wk (e.subst σ) (k := 0) (Γ := Δ) (Nat.zero_le _) j st
+          simp only [Ctx.ins, skipAt_zero] at this
+          rw [this, hres, Entry.shift1_subst, Entry.rename1_eq]; rfl
 
 /-! ## Segments -/
 
@@ -322,10 +387,6 @@ theorem SbOK.extend {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) :
 theorem Tm.ref_subst_v {σ : Sb} {i j : Nat} (hσ : σ i = .v j) (st : List Step) :
     (Tm.ref i st).subst σ = .ref j (Step.substList σ st) := by
   simp only [Tm.subst, hσ]
-
-theorem resolve_nil (Γ : Ctx) (i : Nat) : resolve Γ i [] = Ctx.lookup Γ i := by
-  unfold resolve
-  cases Ctx.lookup Γ i <;> rfl
 
 /-- resolving a reference through a renamed slot -/
 theorem resolve_subst_v {Γ Δ : Ctx} {σ : Sb} {i j : Nat} (hσ : σ i = .v j)
@@ -361,46 +422,92 @@ theorem resolve_lookup {Γ : Ctx} {i : Nat} {st : List Step} {r : Entry}
   | none => rw [hl] at hr; cases hr
   | some e => exact ⟨e, rfl⟩
 
-/-- what a resolved reference becomes: a renamed slot, or a slot without steps -/
+/-- Resolving through the reference a data type or a segment goes to: the
+steps of the reference follow those of the reference. -/
+theorem resolveFrom_append : ∀ (st1 st2 : List Step) (e : Entry) (i : Nat) (st0 : List Step),
+    resolveFrom e (.ref i st0) (st1 ++ st2) =
+      (resolveFrom e (.ref i st0) st1).bind fun e' => resolveFrom e' (.ref i (st0 ++ st1)) st2
+  | [], st2, e, i, st0 => by simp [resolveFrom]
+  | .mk as j :: rest, st2, e, i, st0 => by
+    simp only [List.cons_append, resolveFrom]
+    split
+    · split
+      · rfl
+      · simp only [Tm.addStep, Option.bind_some]
+        refine (resolveFrom_append rest st2 _ i _).trans ?_
+        simp only [List.append_assoc, List.singleton_append]
+    · rfl
+
+theorem resolve_append (Δ : Ctx) (j : Nat) (st0 st : List Step) :
+    resolve Δ j (st0 ++ st) = (resolve Δ j st0).bind fun e => resolveFrom e (.ref j st0) st := by
+  unfold resolve
+  cases Ctx.lookup Δ j with
+  | none => rfl
+  | some e => simpa using resolveFrom_append st0 st e j []
+
+/-- resolving a reference through the reference a data type or a segment goes to -/
+theorem resolve_subst_scope {Γ Δ : Ctx} {σ : Sb} {i j : Nat} {st0 : List Step}
+    (hσ : ScopeVal σ i j st0) {e : Entry} (hl : Ctx.lookup Γ i = some e)
+    (hres : resolve Δ j st0 = some (e.subst σ)) (st : List Step) :
+    resolve Δ j (st0 ++ Step.substList σ st) = (resolve Γ i st).map (·.subst σ) := by
+  rw [resolve_append, hres]
+  unfold resolve
+  rw [hl]
+  have := resolveFrom_subst σ st e (.ref i [])
+  rw [hσ.ref_subst []] at this
+  simpa [Step.substList] using this
+
+/-- what a resolved reference becomes: a reference through which it resolves,
+or a slot without steps -/
 theorem SbOK.resolve_cases {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ) (hv : ValidContext Δ)
     {i : Nat} {st : List Step} {r : Entry} (hr : resolve Γ i st = some r) :
-    (∃ j, σ i = .v j ∧ resolve Δ j (Step.substList σ st) = some (r.subst σ)) ∨
-      (st = [] ∧ SlotOK Δ σ i r) := by
+    (∃ j st0, ScopeVal σ i j st0 ∧ resolve Δ j (st0 ++ Step.substList σ st) = some (r.subst σ) ∧
+      RefOK Δ j st0) ∨ (st = [] ∧ SlotOK Δ σ i r) := by
   obtain ⟨e, hl⟩ := resolve_lookup hr
   have hsl := hs.slots hv i e hl
   rcases hsl with ⟨j, hσ, hlj⟩ | hother
-  · refine .inl ⟨j, hσ, ?_⟩
-    rw [resolve_subst_v hσ (by rw [hlj, hl]; rfl), hr]; rfl
-  · have hns : ∀ k s, e ≠ .seg k s := by
-      intro k s he; subst he
-      rcases hother with ⟨_, _, h, _⟩ | ⟨_, _, _, h, _⟩ | ⟨_, h, _⟩ | ⟨_, h, _⟩ |
-        ⟨_, _, _, h, _⟩ <;> cases h
-    obtain ⟨rfl, rfl⟩ := resolve_nonseg hl hns hr
-    exact .inr ⟨rfl, .inr hother⟩
+  · refine .inl ⟨j, [], .inl ⟨hσ, rfl⟩, ?_, .root hv (Ctx.lookup_lt hlj)⟩
+    rw [List.nil_append, resolve_subst_v hσ (by rw [hlj, hl]; rfl), hr]; rfl
+  · rcases hother with h2 | h3 | h4 | h5 | h6 | ⟨j, st0, hsc, hσ, hrok, hres⟩
+    · have hns : ∀ k s, e ≠ .seg k s := by
+        intro k s he; subst he; obtain ⟨_, _, h, _⟩ := h2; cases h
+      obtain ⟨rfl, rfl⟩ := resolve_nonseg hl hns hr
+      exact .inr ⟨rfl, .inr (.inl h2)⟩
+    · have hns : ∀ k s, e ≠ .seg k s := by
+        intro k s he; subst he; obtain ⟨_, _, _, h, _⟩ := h3; cases h
+      obtain ⟨rfl, rfl⟩ := resolve_nonseg hl hns hr
+      exact .inr ⟨rfl, .inr (.inr (.inl h3))⟩
+    · have hns : ∀ k s, e ≠ .seg k s := by
+        intro k s he; subst he; obtain ⟨_, h, _⟩ := h4; cases h
+      obtain ⟨rfl, rfl⟩ := resolve_nonseg hl hns hr
+      exact .inr ⟨rfl, .inr (.inr (.inr (.inl h4)))⟩
+    · have hns : ∀ k s, e ≠ .seg k s := by
+        intro k s he; subst he; obtain ⟨_, h, _⟩ := h5; cases h
+      obtain ⟨rfl, rfl⟩ := resolve_nonseg hl hns hr
+      exact .inr ⟨rfl, .inr (.inr (.inr (.inr (.inl h5))))⟩
+    · have hns : ∀ k s, e ≠ .seg k s := by
+        intro k s he; subst he; obtain ⟨_, _, _, h, _⟩ := h6; cases h
+      obtain ⟨rfl, rfl⟩ := resolve_nonseg hl hns hr
+      exact .inr ⟨rfl, .inr (.inr (.inr (.inr (.inr (.inl h6)))))⟩
+    · refine .inl ⟨j, st0, .inr hσ, ?_, hrok⟩
+      rw [resolve_subst_scope (.inr hσ) hl hres, hr]; rfl
 
-/-- a data type or a segment resolved from a reference is reached through a
-renamed slot, through which every reference resolves -/
+/-- a data type or a segment resolved from a reference is reached through the
+reference its slot goes to, through which every reference resolves -/
 theorem SbOK.resolve_scope {Δ : Ctx} {σ : Sb} {Γ : Ctx} (hs : SbOK Δ σ Γ)
     {i : Nat} {st : List Step} {r : Entry} (hr : resolve Γ i st = some r) (hsc : r.isScope = true) :
-    ∃ j, σ i = .v j ∧ ∀ st' : List Step,
-      resolve Δ j (Step.substList σ st') = (resolve Γ i st').map (·.subst σ) := by
+    ∃ j st0, ScopeVal σ i j st0 ∧ (ValidContext Δ → RefOK Δ j st0) ∧ ∀ st' : List Step,
+      resolve Δ j (st0 ++ Step.substList σ st') = (resolve Γ i st').map (·.subst σ) := by
   obtain ⟨e, hl⟩ := resolve_lookup hr
   cases he : e.isScope with
   | true =>
-    obtain ⟨j, hσ, hlj⟩ := hs.scope i e hl he
-    exact ⟨j, hσ, resolve_subst_v hσ (by rw [hlj, hl]; rfl)⟩
+    obtain ⟨j, st0, hσ, hres, hrok⟩ := hs.scope i e hl he
+    exact ⟨j, st0, hσ, hrok, resolve_subst_scope hσ hl hres⟩
   | false =>
     have hns : ∀ k s, e ≠ .seg k s := by
       intro k s h; subst h; simp [Entry.isScope] at he
     obtain ⟨rfl, rfl⟩ := resolve_nonseg hl hns hr
     rw [he] at hsc; cases hsc
-
-theorem Ctx.lookup_lt {Δ : Ctx} {j : Nat} {e : Entry} (h : Ctx.lookup Δ j = some e) :
-    j < Δ.length := by
-  unfold Ctx.lookup at h
-  cases hj : Δ[j]? with
-  | none => rw [hj] at h; cases h
-  | some _ => exact (List.getElem?_eq_some_iff.mp hj).1
 
 theorem Tm.recT_subst (σ : Sb) (R : Tm) (fs : List Fix) :
     (Tm.recT R fs).subst σ = .recT (R.subst σ) (Fix.substList σ fs) := by

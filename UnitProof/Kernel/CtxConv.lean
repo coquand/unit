@@ -38,8 +38,8 @@ theorem SbOK.convHyp {Γ : Ctx} {A A' : Tm} (hA' : IsType Γ A') (hT : TyEq Γ A
   intro i e hl
   obtain ⟨e0, hc, rfl⟩ := Ctx.lookup_cons_inv hl
   rcases hc with ⟨rfl, rfl⟩ | ⟨i', rfl, hl'⟩
-  · refine .inr (.inr (.inr (.inr (.inr ⟨A.rename (· + 1), A'.rename (· + 1), 0,
-      Entry.rename_hyp _ _, rfl, ?_, ?_⟩))))
+  · refine .inr (.inr (.inr (.inr (.inr (.inl ⟨A.rename (· + 1), A'.rename (· + 1), 0,
+      Entry.rename_hyp _ _, rfl, ?_, ?_⟩)))))
     · rw [Ctx.lookup_zero, Entry.rename_hyp]
     · have := TyEq.wk (.hyp A') hT 0 (Nat.zero_le _) hv
       rw [Tm.subst_sbId, ← Tm.shift, ← Tm.shift, Tm.shift1_eq, Tm.shift1_eq]
