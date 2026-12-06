@@ -1,0 +1,152 @@
+# Plan: the checker is correct against the kernel, by a metatheory
+
+The goal is a Lean proof that every program the checker (`Unit/`) accepts is
+valid in the kernel (`UnitKernel/`), proved directly about the checker: no
+certificates, and no data written by the checker only for a proof. (The
+earlier route by certificates, with a translation, an untrusted certificate
+writer and a verified replayer, is kept on the branch `certified`; what it
+found about the kernel is in `UnitKernel.lean`, "Known gaps".)
+
+## Which side changes when they disagree
+
+The paper's semantics and the models of HoTT are the models of the theory.
+When the checker and the kernel disagree on a judgement, the one that is
+valid in these models is kept and the other is changed. A side that is
+merely incomplete (rejects a judgement valid in the models) need not change:
+the theorem is soundness, so the kernel may derive more than the checker
+accepts, never less.
+
+### The element `sub1` (resolved: the kernel changed)
+
+In `examples/segtypes.seg`:
+
+```
+NM   : Mon[a]    = new Mon[a, N, plus, zero, refl zero] ;
+sub1 : Mon[a, N] = NM ;
+```
+
+The checker accepts `sub1` by `fixedByValue` (`Unit/Check.lean`): the type
+inferred for `NM` is `Mon[a]`; the field `A`, fixed in the expected type
+`Mon[a, N]` and not in the inferred one, is compared with the element's own
+value, `NM.A`, which unfolds to `N`. Every field fixed in the inferred type
+must be fixed in the expected one (no subtyping, `doc/RECORDS.md` §11).
+
+The kernel had no such passage. `NM` is a definition of type `Mon[a]`;
+`NM ≡ new Mon[a, N, …] : Mon[a]` by δ, and `new Mon[a, N, …] : Mon[a, N]`,
+but a term that is equal to an element of a type is not thereby an element
+of it, and record types with different fixed fields are related only by
+`DefEq.recT`, with the same fields fixed.
+
+In the models, `R[F]` is read as the elements `u` of `R` with `u.x = e_x` for
+each `x := e_x` in `F` (`doc/RECORDS.md` §14). `NM` is interpreted by the
+element `new Mon[a, N, …]`, whose field `A` is `N`, so it is in `Mon[a, N]`:
+the checker is right and the kernel was incomplete. The kernel now has the
+rule (`HasType.fixVal`, `UnitKernel/Rules.lean`):
+
+> if `a : R[fs]`, `R[fs'] : U l`, every field fixed in `fs` is fixed in
+> `fs'`, and `a.k ≡ v` for each field `k := v` of `fs'`, then `a : R[fs']`.
+
+It adds fixed fields and never forgets one, as the checker does, so the
+kernel still has no subtyping between record types. Weakening, substitution
+and validity of contexts are proved for it.
+
+### Collapsed contexts (open)
+
+When the level constraints in scope have no solution in the levels
+(`a < b, b < a`), the checker accepts any judgement there. In the models,
+where levels are natural numbers, such a context has no instance and every
+judgement in it holds vacuously; by the criterion above this would call for a
+kernel rule of the form "if `l + 1 ≤ l` follows from the constraints, every
+judgement holds". It was earlier decided to keep the collapse checker-only;
+until that is revisited, the theorem assumes the constraints of each context
+have a model (which `UnitProof/LevelCorrect.lean` almost gives).
+
+## The theorem
+
+> If `checkUnitsF` accepts every declaration of a program `P` and the level
+> constraints of every context have a model, there is a kernel program
+> `prog` with `TrProgram P prog` and `ValidContext (Ctx.extend [] prog)`.
+
+* **Filling needs no proof.** `checkUnitsF` runs the core `check` and
+  `checkType` on the filled terms (`Unit/Units.lean`), so the theorem is
+  about `check` and `infer`; `Fill` is outside what is trusted.
+* **The translation is a relation.** `Tr Γ e t` relates a checker term to a
+  kernel term; it is not a function. A member `a.l` is related to `proj k t`
+  when the kernel types `t` at a record in which `l` is at position `k`: the
+  existential of the theorem chooses the record, so the checker need not
+  write it in the term. Constructor positions and records with level
+  parameters (as a module of the levels holding the record) are encoded as on
+  the branch `certified`.
+
+## Phases
+
+1. **Specification.** The relations `Tr`, `TrUnits`, `TrProgram` between the
+   checker's contexts and terms and the kernel's, by cases on the term, and
+   the statement above. Listing the cases settles the scope: mutual groups,
+   local definitions, `where`, `open` and instances must each be translated
+   or excluded explicitly.
+
+2. **Syntactic metatheory of the kernel.** Done: weakening, substitution,
+   instantiation, conversion of a hypothesis, validity of contexts, the
+   shapes of data types, and the level solver against `LvLe`. To do:
+   presupposition (`HasType Γ t A → IsType Γ A`; both sides of `DefEq` are
+   typed) and inversion lemmas for every former. Inversion stops at Curry
+   typing with conversion: `λx.b : T` and `T ≡ Π A B` give `b : B` only with
+   injectivity of `Π`, which is phase 3.
+
+3. **A model of the kernel (the main work).** A Kripke logical relation on
+   the kernel, after Abel, Öhman and Vezzosi, *Decidability of conversion for
+   type theory in type theory*: reducible types and terms over weak head
+   reduction, and the fundamental lemma. It gives injectivity of the type
+   formers (`Π`, `Σ`, `Id`, `U`, data types, record and segment types),
+   their discrimination, and canonical forms. It must cover levels as a
+   semilattice with hypotheses, cumulativity at the top, data types and
+   splits, records with η and fixed fields (including `fixVal`), and module
+   instances. The same model proves the second goal of the kernel,
+   `Unit.Kernel.Consistent`, by canonicity at the empty type. Build it in
+   layers: `Π`, `Σ`, `U`, `Id` and levels first; then data types; then
+   records and segments.
+
+4. **Values against terms.** A relation `v ~ t : A` between the checker's
+   `Val`, `Env` and `Mod` (closures, lazy accesses to definitions, instances)
+   and kernel terms, through read-back at fresh variables and kernel `DefEq`.
+   `eval` is sound (related environments and substitutions give related
+   results); so are the eliminators (`vapp` with splits, `vfst`, `vsnd`,
+   `vproj`, `vlapp`, `vidj`), `memberAt` and `selfEnvFixed`. Fuel enters only
+   as "if a value is returned"; `Val.err` is related to nothing.
+
+5. **Reduction and conversion.** `whnfC` preserves the relation for any
+   unfolding predicate, so locks are covered by the same proof (a lock only
+   unfolds less). `conv`, `convNames`, `sameDef`, `conv'` and `convRest`:
+   on related values at a type, `true` gives `DefEq`. η and the steps on
+   records use the injectivity of phase 3. (`eqVal` is structural; the
+   `unsafe` counters are the identity to the logic.)
+
+6. **Checking.** By the termination measure of the checker, mutually for
+   `check`, `infer`, `inferD`, `checkInfer` (with `fixedByValue`, now
+   `fixVal`), `checkType`, `inferSort`, `sub`, `checkSplit`, `checkSplitI`,
+   `recordBranch`, `checkSegT`, `checkMod`, `checkInst` and `checkLocal`:
+   each `.ok` gives kernel derivations for the terms related by `Tr`. Levels
+   are done (`checkLv` against `LvLe`).
+
+7. **Programs.** `checkUnitsF` gives `ValidContext` by induction on the
+   units: parameters, levels and constraints, groups, modules, instances.
+   Locks and directives are skipped.
+
+## Order and risks
+
+* Carry the fragment `Π`, `Σ`, `U`, `Id`, levels and definitions through
+  phases 1 to 7 first, so the whole chain is proved early; then widen each
+  phase to data types, then to records and segments.
+* The largest risk is the size of the logical relation for records and
+  segments, where the certificates found most of the differences between the
+  checker and the kernel.
+* The checker's large mutual blocks with fuel may make functional induction
+  slow. Refactoring them for proofs is allowed when the behaviour is the
+  same; the test suite (`./run-tests-lean.sh`) checks it.
+* What the translation on `certified` did not cover (some local groups,
+  mutual definitions) must become cases of `Tr` or explicit exclusions of
+  the theorem.
+* Foundations: a new disagreement between the checker and the kernel is
+  settled by the models, as above; anything the models do not settle is a
+  question for the owner of the project, and is assumed meanwhile.

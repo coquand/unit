@@ -260,6 +260,19 @@ inductive HasType : Ctx → Tm → Tm → Prop where
   | proj : HasType Γ a (.recT (.ref i st) fs) → resolve Γ i st = some (.seg .record s) →
       s[k]? = some e → e.typeOf = some A →
       HasType Γ (.proj a k) (A.subst (Sb.prepend (projVals a k) 0))
+  /-- An element of a record type with the fields `fs` fixed is an element of
+  the record type with the fields `fs'` fixed, when each field fixed in `fs'`
+  is its fixed value and every field fixed in `fs` stays fixed. `R[F]` is
+  read as the elements of `R` whose fields `F` have the fixed values, so an
+  element whose fields have them is in `R[F]` (as the checker's typing of an
+  element against `R[F]` by its values). Fields are only added, never
+  forgotten: there is no subtyping between record types. -/
+  | fixVal : HasType Γ a (.recT (.ref i st) fs) → HasType Γ (.recT (.ref i st) fs') (.U l) →
+      resolve Γ i st = some (.seg .record s) →
+      (∀ (k : Nat), (fixedAt fs k).isSome → (fixedAt fs' k).isSome) →
+      (∀ (k : Nat) (A v : Tm), s[k]? = some (.hyp A) → fixedAt fs' k = some v →
+        DefEq Γ (.proj a k) v (A.subst (Sb.prepend (projVals a k) 0))) →
+      HasType Γ a (.recT (.ref i st) fs')
   /-- cumulativity, at the top only -/
   | cumul : HasType Γ A (.U l) → LvLe Γ l m → LvWF Γ m → HasType Γ A (.U m)
   /-- conversion -/

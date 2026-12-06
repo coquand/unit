@@ -189,6 +189,33 @@ theorem HasType.subst {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (Δ : Ctx) 
     rw [memberTy_subst]
     exact .proj g (by rw [hres, hr]; rfl)
       (by rw [substList_getElem?, hsk]; rfl) (by rw [Entry.typeOf_subst, he]; rfl)
+  | .fixVal (i := i) (st := st) (fs' := fs') (s := s) h hT hr hsub hd => fun Δ σ hs => by
+    obtain ⟨j0, hσ, hres⟩ := hs.resolve_scope hr rfl
+    have g := HasType.subst h _ _ hs
+    have gT := HasType.subst hT _ _ hs
+    rw [Tm.recT_subst, Tm.ref_subst_v hσ] at g gT
+    rw [Tm.recT_subst, Tm.ref_subst_v hσ]
+    refine .fixVal g gT (by rw [hres, hr]; rfl) ?_ ?_
+    · intro j hj
+      rw [fixedAt_subst] at hj ⊢
+      simpa using hsub j (by simpa using hj)
+    · intro j A' v' hA hv
+      rw [substList_getElem?] at hA
+      rw [fixedAt_subst] at hv
+      cases hsj : s[j]? with
+      | none => simp [hsj] at hA
+      | some e =>
+        cases hfj : fixedAt fs' j with
+        | none => simp [hfj] at hv
+        | some v0 =>
+          cases e with
+          | hyp A0 =>
+            simp only [hsj, hfj, Option.map_some, Option.some.injEq, Entry.subst, Entry.hyp.injEq] at hA hv
+            subst hA hv
+            have := DefEq.subst (hd j A0 v0 hsj hfj) _ _ hs
+            rw [memberTy_subst] at this
+            exact this
+          | _ => simp [hsj, Entry.subst] at hA
   | .recT (i := i) (st := st) h hr hfs hl hrf => fun Δ σ hs => by
     obtain ⟨j, hσ, hres⟩ := hs.resolve_scope hr rfl
     rw [Tm.recT_subst, Tm.ref_subst_v hσ]

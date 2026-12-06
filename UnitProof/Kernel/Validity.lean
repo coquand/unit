@@ -88,6 +88,7 @@ theorem HasType.allValid {Γ : Ctx} {t A : Tm} : HasType Γ t A → AllValid Γ
   | .recT h .. => RefOK.allValid h
   | .new h .. => HasType.allValid h
   | .proj h .. => HasType.allValid h
+  | .fixVal h .. => HasType.allValid h
   | .cumul h .. => HasType.allValid h
   | .conv h _ => HasType.allValid h
 

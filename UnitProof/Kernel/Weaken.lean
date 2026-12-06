@@ -224,6 +224,29 @@ theorem HasType.wk (E : Entry) {Γ : Ctx} {t A : Tm} : HasType Γ t A → ∀ (k
     rw [memberTy_subst]
     exact .proj (HasType.wk E h k hk hE) (by rw [resolve_wk E hk, hr]; rfl)
       (by rw [substList_getElem?, hs]; rfl) (by rw [Entry.typeOf_subst, he]; rfl)
+  | .fixVal (fs' := fs') (s := s) h hT hr hsub hd => fun k hk hE => by
+    refine .fixVal (HasType.wk E h k hk hE) (HasType.wk E hT k hk hE)
+      (by rw [resolve_wk E hk, hr]; rfl) ?_ ?_
+    · intro j hj
+      rw [fixedAt_subst] at hj ⊢
+      simpa using hsub j (by simpa using hj)
+    · intro j A' v' hA hv
+      rw [substList_getElem?] at hA
+      rw [fixedAt_subst] at hv
+      cases hsj : s[j]? with
+      | none => simp [hsj] at hA
+      | some e =>
+        cases hfj : fixedAt fs' j with
+        | none => simp [hfj] at hv
+        | some v0 =>
+          cases e with
+          | hyp A0 =>
+            simp only [hsj, hfj, Option.map_some, Option.some.injEq, Entry.subst, Entry.hyp.injEq] at hA hv
+            subst hA hv
+            have := DefEq.wk E (hd j A0 v0 hsj hfj) k hk hE
+            rw [memberTy_subst] at this
+            exact this
+          | _ => simp [hsj, Entry.subst] at hA
   | .recT h hr hfs hl hrf => fun k hk hE => by
     refine .recT (RefOK.wk E h k hk hE) (by rw [resolve_wk E hk, hr]; rfl) ?_ (LvWF.wk E hk hl) ?_
     · intro j v hv

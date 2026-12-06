@@ -23,20 +23,20 @@ An attempt to verify the checker by certificates (translation to the kernel,
 an untrusted certificate writer and a verified replayer; kept on the branch
 `certified`) found these. The corrections to the kernel it led to are part of
 the rules: the scope of the sort of a data type, the premises of `split` and
-`splitBeta`, and a definition in the arguments of a segment having the value
-of its body. Two differences remain, where the checker accepts judgements not
-derivable here:
+`splitBeta`, a definition in the arguments of a segment having the value of
+its body, and the typing of an element at a record type with more fields
+fixed, by the values of its fields (`HasType.fixVal`; `NM : Mon[a]`, then
+`sub1 : Mon[a, N] = NM`, valid in the reading of `R[F]` of
+`doc/RECORDS.md` §14). One difference remains, where the checker accepts
+judgements not derivable here:
 
 * Collapsed contexts. When the level constraints in scope have no model
   (`a < b, b < a`), the checker warns that everything collapses and accepts
   anything there (`refl zero : Id N zero (suc zero)`). The kernel has no rule
   for an inconsistent context. This is deliberate: the collapse is a
   convenience of the checker for contexts that can never be instantiated.
-* An element at a record type that fixes more fields than its own type
-  (`NM : Mon[a]`, then `sub1 : Mon[a, N] = NM`). The checker accepts it by
-  unfolding `NM` to an element whose field is `N`; here `NM` has only the
-  type it was declared at, and record types with different fixed fields are
-  not related.
+
+`doc/METATHEORY-PLAN.md` plans the proof of the checker against these rules.
 
 The kernel also differs from the surface language in ways a translation must
 bridge: it projects members of records and names constructors by position,
