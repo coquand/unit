@@ -115,9 +115,23 @@ emptiness of the context.
      and the bodies of definitions have them (`Kernel/EntryTypes.lean`), so
      the type of a variable is a type.
 
-   **Presupposition moves to phase 3.** Working through it showed that the
-   remaining cases cannot be proved by induction on derivations, whatever
-   the order of the lemmas:
+   * **presupposition, from the facts the models give**
+     (`Kernel/Presupposition.lean`, with `Kernel/Records.lean`,
+     `Kernel/Data.lean` and `Kernel/Split.lean`): the type of a typed term
+     is a type, and the sides of an equation are typed. It is proved from
+     the hypotheses collected in `ModelFacts` (`Kernel/ModelFacts.lean`):
+     functionality for types and terms (`funct`, `functTm`); inversion of
+     universes, products, sums, level and constraint products (`univInv`,
+     `piInv`, `sigInv`, `lpiInv`, `cpiInv`); inversion of pairs, record
+     types and record elements (`pairInv`, `recTInv`, `newInv`); instances
+     (`instFunct`); inversion of a constructor at a data type (`conInv`);
+     and inversion of a split at the types of its branches (`splitInv`).
+     Each fact may also conclude that the context is collapsed. Phase 3
+     discharges `ModelFacts`.
+
+   Presupposition takes these facts as hypotheses because the remaining
+   cases cannot be proved by induction on derivations, whatever the order
+   of the lemmas:
 
    * `fstBeta` needs `a : A` from `pair a b : Σ A B`. The generation lemma
      gives `a : A'` with `Σ A' B'` reaching `Σ A B` by conversions:
@@ -139,9 +153,8 @@ emptiness of the context.
 3. **A model of the kernel (the main work).** A Kripke logical relation on
    the kernel, after Abel, Öhman and Vezzosi, *Decidability of conversion for
    type theory in type theory*: reducible types and terms over weak head
-   reduction, and the fundamental lemma. Its corollaries are presupposition
-   (the type of a typed term is a type; the sides of an equation are
-   typed), functionality, injectivity of the type formers (`Π`, `Σ`, `Id`,
+   reduction, and the fundamental lemma. Its corollaries are the fields of
+   `ModelFacts` (and so presupposition, through phase 2): functionality, injectivity of the type formers (`Π`, `Σ`, `Id`,
    data types, record and segment types), their discrimination (also
    through constraint products), and canonical forms; a collapsed context
    is interpreted as empty. It must cover levels as a

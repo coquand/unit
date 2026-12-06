@@ -86,6 +86,28 @@ structure ModelFacts : Prop where
     resolve Γ i (st ++ Step.mk as k :: rest) = some e → e.typeOf = some A →
     Collapsed Γ ∨ ∃ e' A', resolve Γ i (st ++ Step.mk as' k :: rest) = some e' ∧
       e'.typeOf = some A' ∧ TyEq Γ A' A
+  /-- a constructor at a data type applied to parameters and indices has
+  a well-formed data type and fields at those parameters, the indices are typed, and the target of the
+  constructor is the indices (the inversion of a constructor, and the
+  injectivity of a data type) -/
+  conInv : ∀ {Γ : Ctx} {i : Nat} {st : List Step} {ps ix : List Tm} {l : Lvl} {cs : List Ctor}
+    {n : Nat} {c : Ctor} {P ixs as : List Tm},
+    HasType Γ (.con n as) (apps (.ref i st) (P ++ ixs)) →
+    resolve Γ i st = some (.data ps ix l cs) → cs[n]? = some c → HasTypes Γ P ps →
+    ixs.length = ix.length →
+    Collapsed Γ ∨ (RefOK Γ i st ∧ HasTypes Γ as (conFieldTele (.ref i st) P c) ∧
+      HasTypes Γ ixs (ixInst P ix) ∧
+      DefEqs Γ (conTarget 0 (.ref i st) P c as) ixs (ixInst P ix))
+  /-- the branches of a split are at the types of their branches (the
+  inversion of a split, and the injectivity of its type) -/
+  splitInv : ∀ {Γ : Ctx} {bs : List Br} {i : Nat} {st : List Step} {ps ix : List Tm} {l : Lvl}
+    {cs : List Ctor} {P : List Tm} {C : Tm},
+    HasType Γ (.split bs) (splitTy (.ref i st) P (ixInst P ix) C) →
+    resolve Γ i st = some (.data ps ix l cs) → HasTypes Γ P ps →
+    Collapsed Γ ∨ ∀ (n : Nat) (c : Ctor) (nb : Nat) (b : Tm), cs[n]? = some c →
+      bs[n]? = some (Br.mk nb b) →
+      HasType (Γ.extend (hyps (conFieldTele (.ref i st) P c ++ recTele (.ref i st) P C c))) b
+        (branchTy (.ref i st) P C n c)
 
 /-! ## Collapse in a smaller context -/
 

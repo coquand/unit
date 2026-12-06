@@ -21,6 +21,8 @@ public import UnitProof.Kernel.PresupBase
 public import UnitProof.Kernel.Resolved
 public import UnitProof.Kernel.Records
 public import UnitProof.Kernel.Data
+public import UnitProof.Kernel.Split
+public import UnitProof.Kernel.Presupposition
 public import UnitProof.Spec.Translate
 public import UnitProof.Spec.Statement
 public import UnitProof.Spec.Examples
