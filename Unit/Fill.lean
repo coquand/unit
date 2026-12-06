@@ -33,61 +33,6 @@ is quoted back into a term of the current scope.
 
 namespace Unit
 
-/-- A member `mk a` of the element `a` of the record type `ta`, with the
-element annotated by its type: `let #el : T = a in mk #el`. The annotation
-names the record whose member is taken; it is what the translation to the
-kernel relies on (the kernel projects by position). -/
-def guardMember (cx : Cx) (a : Exp) (ta : Val) (mk : Exp → Exp) : Exp :=
-  -- the record type itself, not a name for it
-  match quote cx (cx.force ta) with
-  | some T => .letE (mkGrp [.defn guardId guardId T a]) (mk (.var guardId))
-  | none => mk a
-
-/-- The projections of variables of record type in `e` (a hidden argument
-the filling pass found, in the context `cx`), annotated with the record type
-as `guardMember` does; the variables bound in `e` (and in `bs`) are left. -/
-def guardProjs (cx : Cx) (bs : List String) : Nat → Exp → Exp
-  | 0, e => e
-  | n + 1, e =>
-    let go := guardProjs cx bs n
-    let goA : Arg → Arg := fun
-      | .tm t => .tm (go t)
-      | a => a
-    -- the arguments of the last instance (the expressions met in practice)
-    let goM : MExp → MExp := fun
-      | .app m as => .app m (as.map goA)
-      | m => m
-    -- the element `a` of a member, annotated with its record type when it
-    -- mentions no variable bound in `e` and the checker infers that type
-    let guard (a : Exp) (mk : Exp → Exp) : Exp :=
-      let a' := go a
-      if (freeNamesE a').any bs.contains then mk a' else
-      match inferD defaultFuel cx a' with
-      | .ok t =>
-        let t' := cx.force t
-        match t' with
-        | .segT .. => guardMember cx a' t' mk
-        | _ => mk a'
-      | .error _ => mk a'
-    match e with
-    | .proj a l => guard a (.proj · l)
-    | .mem m as l a => guard a (.mem m as l ·)
-    | .app a b => .app (go a) (go b)
-    | .lam x b => .lam x (guardProjs cx (x :: bs) n b)
-    | .pi x a b => .pi x (go a) (guardProjs cx (x :: bs) n b)
-    | .sig x a b => .sig x (go a) (guardProjs cx (x :: bs) n b)
-    | .pair a b => .pair (go a) (go b)
-    | .fst a => .fst (go a)
-    | .snd a => .snd (go a)
-    | .idT a x y => .idT (go a) (go x) (go y)
-    | .refl a => .refl (go a)
-    | .lapp a l => .lapp (go a) l
-    | .con c as => .con c (as.map go)
-    | .new m => .new (goM m)
-    | .acc m x => .acc (goM m) x
-    | .segT m fs => .segT (goM m) (fs.map fun (x, a) => (x, goA a))
-    | e => e
-
 mutual
 /-- whether a term still needs filling: a hole, an unresolved member projection, or a split whose arity, kind or recursive positions are not yet known -/
 def hasHole (e : Exp) : Bool :=
@@ -681,7 +626,7 @@ def fillI (fuel : Nat) (cx : Cx) (e : Exp) : Res (Exp × Val) :=
                 let t ← inferD fuel cx (.proj a' l)
                 match check fuel cx e' t with
                 | .ok () => pure (e', t)
-                | .error _ => pure (guardMember cx a' ta (.proj · l), t)
+                | .error _ => pure (.proj a' l, t)
               | none => none
           | none => none
         match fixedCase with
@@ -700,13 +645,13 @@ def fillI (fuel : Nat) (cx : Cx) (e : Exp) : Res (Exp × Val) :=
                   | some q => pure (Arg.tm q)
                   | none => failWith ("cannot write the parameter " ++ p)
                 | none => failWith ("the parameter " ++ p ++ " of the record is not known")
-              retype (pure (guardMember cx a' ta (.mem me args l ·)))
+              retype (pure (.mem me args l a'))
             | _ =>
               match cx.ev a' with
-              | .vvar .. => retype (pure (guardMember cx a' ta (.proj · l)))
+              | .vvar .. => retype (pure (.proj a' l))
               | _ => failWith ("the member " ++ l ++ " of " ++ pretty a' ++ ": its record "
                   ++ shortId md.id ++ " cannot be named here (bring it into scope)")
-          else retype (pure (guardMember cx a' ta (.proj · l)))
+          else retype (pure (.proj a' l))
       | _ => retype (pure (.proj a' l))
     | .letE g b => do
       let (g', cx') ← fillLocal fuel cx g
@@ -981,9 +926,9 @@ def fillSpine (fuel : Nat) (cx : Cx) (e : Exp) (mexp : Option Val) : Res (Exp ×
       match sols'.lookup (hole i) with
       | some v =>
         match quoteWith fuel { sc with unfold := false } v with
-        | some q => pure (i, guardProjs cx [] defaultFuel q)
+        | some q => pure (i, q)
         | none => match quoteWith fuel sc v with
-          | some q => pure (i, guardProjs cx [] defaultFuel q)
+          | some q => pure (i, q)
           | none => failWith ("hidden argument " ++ toString (i + 1) ++ " of " ++ pretty h
               ++ " was found, but it cannot be written in this scope: "
               ++ "no name for  " ++ ((quoteBlame cx v).take 300).toString

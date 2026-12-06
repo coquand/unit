@@ -14,10 +14,3 @@ public import UnitProof.Kernel.Morph
 public import UnitProof.Kernel.Substitution
 public import UnitProof.Kernel.Inst
 public import UnitProof.Kernel.CtxConv
-public import UnitProof.Replay.Eq
-public import UnitProof.Replay.Level
-public import UnitProof.Replay.Core
-public import UnitProof.Replay.Program
-public import UnitProof.Bridge.Translate
-public import UnitProof.Bridge.Emit
-public import UnitProof.Bridge.Pipeline
