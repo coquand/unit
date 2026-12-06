@@ -138,7 +138,16 @@ and Proposition p:selim (its proof, replacing Remark r:sojakova).
   HopfS2.SerreS2.serre-S2 (Serre for S^2 from the Theory parameters and the S^2 axiom; no new
   axioms).  Files Hopf{Gen,Lift,Loops,Fix,Chain,Ext,ExtNat,S3,S2}.seg; see doc/serre-cups.tex
   Remark r:hopfcode.
-- Duplicates: IotaHat.e2/c3/gam0 vs SourceS3's (not convertible); FirstStage.u repeats LoopCup.u
-  (same term); PrimeClass.Attach repeats Extension.Null's s/fst-s/de.  `--opened` audits of the
-  new files (WRITING.md step 6) not done.
+- (done 2026-12-06) Duplicates removed: e2/e2i/gam0/c3 are SourceS3's (now top level; IotaHat
+  and its users open SourceS3; the locked Lev.eA two serves); sigma3/Ls/u live once in
+  LoopCup.LoopClass (SourceS3.sigma3; LoopCup, FirstStage, PrimeClass, SerreS3 use it);
+  PrimeClass.Attach and Extension.Null share Extension.Maps.Vertical; HopfGen.two-three was
+  Whitehead.cancel-equiv; HopfS2.loop-trunc moved to TruncationProps next to loop-conn.
+- (done 2026-12-06) `--opened` audit of Hopf*.seg: alias chains (b0/L/gam/H re-declared in
+  HopfChain, HopfS3, HopfS2; L/r0/kx/ky/VX/VY/post in ExtNat, L in FixNat) replaced by the
+  instances' names: 22489 -> 18625 openings, every declaration <= 0.04 s.  Left: FixConv.L vs
+  Ext.L (one notion, declared in two modules with different parameters: ~600 openings in
+  ExtNat.last); cnv-nat-base, Phi-nat, ump3, p3 open lemma proofs (trans-refl-l, trans-cancel,
+  sym-sym, transport-fib, eqind) to see that both sides are refl at refl; Null.image-psi opens
+  Degree.Lm/umap/lemma1/sph (Degree's Lm n is Lemma 1 at o, by definition).
 - compat (c) in X, V2 (products), compat (e): not needed for the theorem.
