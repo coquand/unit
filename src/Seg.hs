@@ -3364,7 +3364,8 @@ quoteWith sc v0 = case v0 of
     [] -> do
       me <- segPath (modId m) (modEnv m)
       as <- mapM (qArg . lookupDyn r) (paramNames (modUnits m))
-      Just (New (MApp me as))
+      -- a record without parameters is  new R , not  new R[]  (which is rejected)
+      Just (New (if null as then me else MApp me as))
   -- a segment type: the segment, reached from the segments in scope
   VSegT m fs -> do
     me <- segPath (modId m) (modEnv m)

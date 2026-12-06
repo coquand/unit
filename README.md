@@ -789,6 +789,127 @@ to its arguments it is an element at once, and it is never opened.
 `examples/frege.seg` with `examples/frege.opens` is a small example: Frege's
 first lemmas on the transitive closure of a relation.
 
+## The Lean implementation (`Unit/`, `Main.lean`)
+
+The checker is also implemented in Lean 4, as the library `Unit` and the
+executable `seg` (`lake build`; the binary is `.lake/build/bin/seg`, with the
+same command line: `seg File.seg [+id] [-id] [--none] [-v] [--only M]`,
+`seg File.seg --quote-test f`, and `--budget S` for the budget in seconds).
+The type theory is deeply embedded: the core syntax (`Unit/Syntax.lean`),
+values and environments (`Unit/Value.lean`), evaluation (`Unit/Eval.lean`),
+conversion (`Unit/Conv.lean`), checking (`Unit/Check.lean`), read-back
+(`Unit/Quote.lean`), hidden arguments (`Unit/Fill.lean`) and units and
+directives (`Unit/Units.lean`) port the corresponding sections of
+`src/Seg.hs`, and `Unit/Level.lean` ports `src/Level.hs`.
+
+The concrete syntax is a set of Lean parser categories (`seg_expr`,
+`seg_tel`, `seg_unit`, .. in `Unit/Grammar.lean`), with the precedences of
+the recursive descent parser of `src/SegParse.hs`. The lexer
+(`Unit/Lexer.lean`) produces exactly the tokens of the Haskell lexer and
+renders them for the Lean tokenizer (identifiers as `«x»`, keywords as
+`⟪kw⟫`), so that identifiers such as `in-ring` or `open'` and keywords never
+clash with Lean's. The executable loads the grammar at run time
+(`importModules`) and runs the category parser; `Unit/Parse.lean` turns the
+syntax trees into the raw syntax (`Unit/Raw.lean`), and `Unit/Resolve.lean`
+ports the resolver and the positivity check (`src/Term.hs`).
+
+Where Haskell is lazy, the port is strict: an error value `Val.err` stands
+for a Haskell `error` thunk and is reported as an internal error only when
+it is inspected; the module entries of a group are `Thunk`s in its
+environment frame, computed once.
+
+With a view to verifying it, the port has no `partial def`s and no
+`while` loops, so every function is total and its definition is visible to
+the kernel. There are two kinds of termination argument:
+
+- **Structural or well-founded recursion.** This covers the lexer and the
+  parser. The parser recurses on fuel equal to the depth of the syntax tree,
+  which always suffices. It also covers the resolver, the pretty printer and
+  the traversals of syntax. Their measures are structural or `sizeOf`.
+- **Fuel.** Evaluation, conversion, read-back, checking and filling may
+  genuinely diverge. Each of these functions takes an explicit
+  `fuel : Nat`. Running out gives an error value: `Val.err`, a failed check,
+  or "not convertible". The entry points supply `defaultFuel` (2^62 − 1),
+  which a real run never exhausts.
+- **Evaluation spends fuel only where it must.** `eval` recurses on the
+  expression, with the lexicographic measure (fuel, size, rank). Fuel is
+  spent only when evaluation leaves its expression:
+  - entering a closure body,
+  - unfolding a definition,
+  - taking a branch of a split or computing a recursive result,
+  - computing a module entry,
+  - computing a derived member of a record.
+
+  Lookups in environments are structural and use no fuel. For conversion,
+  read-back, checking and filling, fuel still counts recursion depth.
+
+The time budget (`overBudget`) remains a separate runtime guard. In the logic
+it is the constant `false`.
+
+    lake build
+    ./run-tests-lean.sh | diff tests.expected -    # the regression tests, as for Haskell
+    ./failing/run.sh | diff failing/expected -     # the modes of failure
+    python3 tests/audit/run.py --checker .lake/build/bin/seg --out /tmp/audit
+    python3 tests/adversarial/run.py                # adversarial tests, with their reasons
+    tests/props/run.sh                              # property-based (metamorphic) tests
+
+`tests/adversarial/` has 229 hand-written soundness and typing-rule tests.
+They cover attempted proofs of `Empty`, principles absent from Unit,
+substitution, identity types, indexed families, universes, modules and
+records, and their interactions. Each negative test is rejected at a named
+declaration for a named reason, and has an accepted control.
+`tests/adversarial/README.md` explains the method and records the findings.
+The generated audit (`tests/audit/`) also checks each expected rejection for
+its reason.
+
+`segprop` (`PropTest.lean`, `Unit/Props.lean`) tests general properties of
+the checker over every accepted declaration of a development:
+
+- **Read-back:** a quoted body or type checks again and is convertible with
+  the original.
+- **Conversion laws:** reflexivity, symmetry and transitivity.
+- **Alpha-equivalence:** renaming every binder changes no verdict.
+- **Weakening:** inserting unused parameters and definitions changes no
+  verdict.
+- **Substitution:** `f c` has the type `B[c/x]`.
+- **Determinism:** evaluation is deterministic, and weak head normalisation
+  is idempotent.
+
+`tests/props/run.sh` runs it over the examples and the `domain/`
+developments; `SEGPROP_CORE=1` adds `core/`. CI runs all of these.
+
+`failing/` has one small file per mode of failure, with its expected output
+in `failing/expected`: lexical errors, parse errors, imports, scope errors
+(unbound and redeclared names, levels used as terms, constructor arity,
+placement of splits, record bodies, modules used as types or without
+arguments, hidden arguments, targets of indexed families), positivity,
+type errors (mismatch, universes, level constraints, splits, `refl`,
+application, projections, data universes, locks), hidden arguments that
+cannot be inferred or are determined twice, records and module instances,
+directives (`#conv`, `#fails`, `#normal`, `#type`), an internal error and an
+overrun. The Lean checker accepts every development of the repository
+(`core/`, all `sag/*/All.seg`, `sag-model/`, `russell-initiality/`,
+`symmetry/`, `novikov/`, `lazy/`, `setzer/`, `dilators/`, `domain/`).
+
+## The small kernel (`UnitKernel/`)
+
+The library `UnitKernel` states the rules of the foundations of Unit as
+mutually inductive judgements, independently of the checker:
+`ValidContext`, `ValidSegment`, `IsType`, `HasType`, `TyEq` and `DefEq`, with
+level entailment for a join-semilattice with an inflationary successor
+(`LvLe`). It covers universes, Π, Σ, identity types with `J`, products over
+levels and constraints, `let`, strictly positive indexed data types with
+splits, modules (instances are substitutions, and members keep their
+identity) and records with fixed fields and derived members. Terms use de
+Bruijn indices, and typing is in the style of Curry, as in the checker.
+
+It is the specification for two goals that are not yet proved: that the
+checker accepts only derivable judgements, and that the pure theory is
+consistent (`Unit.Kernel.Consistent`: no element of the empty data type after
+a valid context without hypotheses or constraints).
+`UnitKernel/Examples.lean` checks the rules on small derivations, such as the
+typing of a split and its computation rule.
+
 ## Building and checking
 
 The checker is written in Haskell (GHC; the packages `base`, `containers` and
