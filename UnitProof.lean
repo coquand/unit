@@ -14,6 +14,8 @@ public import UnitProof.Kernel.Morph
 public import UnitProof.Kernel.Substitution
 public import UnitProof.Kernel.Inst
 public import UnitProof.Kernel.CtxConv
+public import UnitProof.Kernel.Inversion
+public import UnitProof.Kernel.EntryTypes
 public import UnitProof.Spec.Translate
 public import UnitProof.Spec.Statement
 public import UnitProof.Spec.Examples

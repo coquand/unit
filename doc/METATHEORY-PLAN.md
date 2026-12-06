@@ -100,20 +100,51 @@ emptiness of the context.
    relation (or the statement restricted) when the checking proof reaches
    them.
 
-2. **Syntactic metatheory of the kernel.** Done: weakening, substitution,
-   instantiation, conversion of a hypothesis, validity of contexts, the
-   shapes of data types, and the level solver against `LvLe`. To do:
-   presupposition (`HasType Γ t A → IsType Γ A`; both sides of `DefEq` are
-   typed) and inversion lemmas for every former. Inversion stops at Curry
-   typing with conversion: `λx.b : T` and `T ≡ Π A B` give `b : B` only with
-   injectivity of `Π`, which is phase 3.
+2. **Syntactic metatheory of the kernel.** *Done.* Weakening,
+   substitution, instantiation, conversion of a hypothesis, validity of
+   contexts, the shapes of data types, and the level solver against `LvLe`
+   (`UnitProof/Kernel/`, `UnitProof/Level*`); and now:
+
+   * the generation lemma (`Kernel/Inversion.lean`): every derivation of
+     `HasType Γ t T` is the rule of the former of `t` (`HeadTyped`, its
+     premises) followed by rules that do not look at the term (conversion,
+     cumulativity, introduction and elimination of a constraint product,
+     fixing fields by value, collapse: `Tail`); level and constraint
+     products are typed only in a collapsed context;
+   * the types of hypotheses and definitions of a valid context are types,
+     and the bodies of definitions have them (`Kernel/EntryTypes.lean`), so
+     the type of a variable is a type.
+
+   **Presupposition moves to phase 3.** Working through it showed that the
+   remaining cases cannot be proved by induction on derivations, whatever
+   the order of the lemmas:
+
+   * `fstBeta` needs `a : A` from `pair a b : Σ A B`. The generation lemma
+     gives `a : A'` with `Σ A' B'` reaching `Σ A B` by conversions:
+     injectivity of `Σ` is needed.
+   * `app` needs `B` to be a type under `A` from `Π A B` being a type. The
+     typing `Π A B : U l` may go through `cpiIntro` (`Π A B : [c] U l'`) and
+     a conversion `[c] U l' ≡ U l`; excluding it needs the discrimination of
+     type formers (no constraint product equals a universe).
+   * the congruences (`app`, `snd`, `lapp`, `proj`, `refArgs`, `con`) need
+     functionality: substituting equal terms gives equal types.
+
+   Injectivity and discrimination are false in a collapsed context and hold
+   in the models, so only a model (or a confluence argument for reduction,
+   which the typed η rules and fixed fields make doubtful) gives them. As
+   in Abel, Öhman and Vezzosi, presupposition (their syntactic validity),
+   functionality and injectivity are corollaries of the fundamental lemma of
+   the logical relation.
 
 3. **A model of the kernel (the main work).** A Kripke logical relation on
    the kernel, after Abel, Öhman and Vezzosi, *Decidability of conversion for
    type theory in type theory*: reducible types and terms over weak head
-   reduction, and the fundamental lemma. It gives injectivity of the type
-   formers (`Π`, `Σ`, `Id`, `U`, data types, record and segment types),
-   their discrimination, and canonical forms. It must cover levels as a
+   reduction, and the fundamental lemma. Its corollaries are presupposition
+   (the type of a typed term is a type; the sides of an equation are
+   typed), functionality, injectivity of the type formers (`Π`, `Σ`, `Id`,
+   data types, record and segment types), their discrimination (also
+   through constraint products), and canonical forms; a collapsed context
+   is interpreted as empty. It must cover levels as a
    semilattice with hypotheses, cumulativity at the top, data types and
    splits, records with η and fixed fields (including `fixVal`), and module
    instances. The same model proves the second goal of the kernel,
