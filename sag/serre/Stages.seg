@@ -1,0 +1,84 @@
+-- The Stages induction (upstream Stages.Induction), untruncated, in loop form (DESIGN.md, section 8).
+--
+-- Fix a prime p = n+1, a pointed type (Y, y0) (Y = Omega S^3 in the theorem: maps CP^j -> Omega Y
+-- are taken in loop form, Extension.Maps.Lmap), and the bottom value
+--     value : Lmap 1 -> F_p,   valuePower k u : value (u^k) = k . value u     (u^k = Maps.lpow 1 k u)
+-- (upstream BottomClass.value/valuePower; here module parameters).
+--
+--   Stage m   (G : Lmap (m+1)) * pointed G * value (bot m G) /= 0
+--             (a map CP^(m+1) -> Omega Y, pointed, with nonzero value on the bottom CP^1;
+--              bot = ExtendBottom.Bot.bot, restriction to CP^1)
+--   Next      Lemma.  For d = m+2 < p, Stage m gives Stage (m+1).
+--             Proof.  StagesArith.step gives q and k with k + q = q^(m+2) and k /= 0 mod p.
+--             ExtendBottom.extend-bottom (for psi_q) extends G to a pointed G1 : Lmap (m+2) with
+--             bot (m+1) G1 = (bot m G)^k pointwise; by funext and valuePower its value is
+--             k . value (bot m G), nonzero since F_p has no zero divisors (StagesArith.scale-nonzero).
+--   Tower     THEOREM.  Given a first stage (Stage zero), Stage m for every m with m+1 < p,
+--             i.e. maps CP^1, ..., CP^(p-1) -> Omega Y with nonzero bottom value.
+--             Proof.  Induction on m, by Next.
+--
+-- Everything is a Sigma type; no truncation.  What remains for the final theorem: the bottom value
+-- (value, valuePower: needs the class u on Omega S^3), the first stage (from the identity of S^3 via
+-- CP^1 = S^2 -> Omega S^3, value 1), and the obstruction at CP^p (u^p = 0 on Omega S^3 against
+-- x^p /= 0 on CP^p).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open NatArith[l] ; open NatOrder[l] ; open NatMul[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module Lg = Logic[l] ;
+
+-- j+1 < k gives j < k
+lt-down (j k : Nat) (h : Lt (suc j) k) : Lt j k = le-trans (suc j) (suc (suc j)) k (lt-weak j (suc j) (lt-suc j)) h ;
+
+module Induction (n : Nat) (prime : Primes[l].IsPrime (suc n)) (Y : U l) (y0 : Y)
+  (value : Extension[l].Maps[Y, y0].Lmap (suc zero) -> Residues[l].Mod[n].Res)
+  (valuePower : (k : Nat) (u : Extension[l].Maps[Y, y0].Lmap (suc zero)) ->
+     Id Residues[l].Mod[n].Res (value (Extension[l].Maps[Y, y0].lpow (suc zero) k u))
+       (Residues[l].Mod[n].mulR (Residues[l].Mod[n].reduce k) (value u))) {
+  module Mp = Extension[l].Maps[Y, y0] ;
+  module C = Mp.C ;
+  module Bo = ExtendBottom[l].Bot[Y, y0] ;
+  module SA = StagesArith[l].Stages[n, prime] ;
+  module M = Residues[l].Mod[n] ;
+
+  Stage (m : Nat) : U l =
+    (G : Mp.Lmap (suc m)) * Mp.pointed (suc m) (G C.o) * Lg.Not (Id M.Res (value (Bo.bot m G)) M.zeroR) ;
+
+  module Next (m : Nat) (below : Lt (suc (suc m)) (suc n)) (st : Stage m) {
+    G : Mp.Lmap (suc m) = st.1 ;
+    pt : Mp.pointed (suc m) (G C.o) = st.2.1 ;
+    detected : Lg.Not (Id M.Res (value (Bo.bot m G)) M.zeroR) = st.2.2 ;
+
+    -- the arithmetic: k + q = q^(m+2), k /= 0 mod p
+    s : SA.Step m = SA.step m below ;
+    q : Nat = s.1 ;
+    k : Nat = s.2.1 ;
+    gap : Id Nat (plus k q) (pow1 q (suc m)) = s.2.2.1 ;
+    nonzero-k : Lg.Not (Id M.Res (M.reduce k) M.zeroR) = s.2.2.2 ;
+
+    -- the extension, and its restriction to CP^1
+    module EB = ExtendBottom[l].ExtBottom[q, Y, y0] ;
+    E : (G1 : Mp.Lmap (suc (suc m))) * ((b : C.KZ2) -> Id (Bo.Lb (suc m) b) (Mp.include (suc m) G1 b) (EB.Ex.diff (suc m) G b))
+          * Mp.pointed (suc (suc m)) (G1 C.o)
+          * ((b : C.KZ2) -> Id (Bo.Lb (suc zero) b) (Bo.bot (suc m) G1 b) (Mp.lpow (suc zero) k (Bo.bot m G) b)) =
+      EB.extend-bottom m k (symH gap) G pt ;
+    G1 : Mp.Lmap (suc (suc m)) = E.1 ;
+    pt1 : Mp.pointed (suc (suc m)) (G1 C.o) = E.2.2.1 ;
+    restrict : Id (Mp.Lmap (suc zero)) (Bo.bot (suc m) G1) (Mp.lpow (suc zero) k (Bo.bot m G)) =
+      FL.funext C.KZ2 (\ b -> Bo.Lb (suc zero) b) (Bo.bot (suc m) G1) (Mp.lpow (suc zero) k (Bo.bot m G)) E.2.2.2 ;
+
+    -- the new bottom value is k times the old one
+    new-value : Id M.Res (value (Bo.bot (suc m) G1)) (M.mulR (M.reduce k) (value (Bo.bot m G))) =
+      transH (apH value restrict) (valuePower k (Bo.bot m G)) ;
+    detected1 : Lg.Not (Id M.Res (value (Bo.bot (suc m) G1)) M.zeroR) =
+      \ z -> SA.scale-nonzero (M.reduce k) (value (Bo.bot m G)) nonzero-k detected (transH (symH new-value) z) ;
+
+    next : Stage (suc m) = (G1, pt1, detected1) ;
+  } ;
+
+  -- THEOREM: from the first stage, every stage below p
+  module Tower (first : Stage zero) {
+    stage : (m : Nat) -> Lt (suc m) (suc n) -> Stage m = split {
+      zero -> \ below -> first ;
+      suc m | r -> \ below -> Next[m, below, r (lt-down (suc m) (suc n) below)].next } ;
+  } ;
+} ;

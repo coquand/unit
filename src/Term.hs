@@ -17,23 +17,6 @@ import qualified Data.Set as Set
 ------------------------------------------------------------------------
 -- Subterms and occurrences
 
-subExps :: Exp -> [Exp]
-subExps e = case e of
-  App a b -> [a, b]; Lam _ b -> [b]; Pi _ a b -> [a, b]
-  Let us b -> concat [ [a, t] | UDef _ _ a t <- us ] ++ [b]
-  Sum _ ix cs -> map snd ix ++ [ a | (_, tel, es) <- cs, a <- map snd tel ++ es ]
-  Con _ as -> as
-  Split _ _ bs _ -> [ b | (_, (_, _, b)) <- bs ]
-  Sig _ a b -> [a, b]; Pair a b -> [a, b]; Fst a -> [a]; Snd a -> [a]
-  Proj a _ -> [a]; ProjU a _ -> [a]
-  Id a x y -> [a, x, y]; Refl a -> [a]; IdJ a x c d y p -> [a, x, c, d, y, p]
-  LPi _ a -> [a]; LLam _ a -> [a]; LApp a _ -> [a]; CPi _ a -> [a]
-  Acc m _ -> mexps m
-  SegT m fs -> mexps m ++ [ a | (_, ATm a) <- fs ]
-  New m -> mexps m
-  Mem m as _ a -> mexps m ++ [ x | ATm x <- as ] ++ [a]
-  _ -> []
-
 mexps :: MExp -> [Exp]
 mexps m = case m of
   MVar _ -> []
@@ -73,7 +56,7 @@ groups us@(u : rest) = case u of
 -- the body of a data definition: its number of indices and constructors
 dataBody :: Exp -> Maybe (Int, [(Name, Tel, [Exp])])
 dataBody e = case e of
-  Lam _ b -> dataBody b
+  Lam _ _ b -> dataBody b
   LLam _ b -> dataBody b
   Sum _ ix cs -> Just (length ix, cs)
   _ -> Nothing
@@ -100,7 +83,7 @@ dataParams k e0 = take (length all' - k) all'
  where
   all' = go e0
   go e = case e of
-    Lam x b -> Left x : go b
+    Lam x _ b -> Left x : go b
     LLam x b -> Right x : go b
     _ -> []
 

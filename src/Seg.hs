@@ -128,7 +128,9 @@ data Exp
   = U Lv
   | Var Name
   | App Exp Exp
-  | Lam Name Exp
+  | Lam Name Exp Exp                         -- \ (x : A) -> t : abstraction is typed;
+                                             -- a domain not written is a hole the
+                                             -- filling pass writes
   | Pi Name Exp Exp
   | Let [Unit] Exp
   | Sum Id Tel [(Name, Tel, [Exp])]          -- d_L (its occurrence), its indices (the
@@ -239,7 +241,7 @@ recFld t c j = "%fld" ++ show j ++ "\1" ++ t ++ "/" ++ c
 -- \ y1 .. yn -> self es (x y1 .. yn), es the indices of the field (none
 -- for a data type without indices)
 recLam :: Id -> Name -> Int -> Int -> [Exp] -> Name -> Exp
-recLam t c j n es x = foldr Lam (App (foldl App (Var (recSelf t c j)) es) (foldl App (Var x) (map Var ys))) ys
+recLam t c j n es x = foldr (\y -> Lam y Hole) (App (foldl App (Var (recSelf t c j)) es) (foldl App (Var x) (map Var ys))) ys
  where ys = [ recArg t c j i | i <- [1 .. n] ]
 
 -- the type of that result: (ys : Psi) -> mot es (x ys), from the field
@@ -253,36 +255,85 @@ recTyExp t c j k ft = go 1 [] ft
     _ -> App (foldl App (Var (recMot t c j)) (map (renameVars ren) (lastArgs k e)))
              (foldl App (Var (recFld t c j)) [ Var y | (_, y) <- reverse ren ])
 
+-- THE traversal of expressions: the immediate subexpressions, left to
+-- right, rebuilt by f with a state threaded through.  It enters the
+-- definitions of a let (type, then body), the telescopes and targets of a
+-- sum, the indices of the recursive results and the bodies of a split,
+-- and the term arguments of a module expression.  Every other traversal
+-- states its own cases (binders, lets) and leaves the rest to this one.
+descendS :: (s -> Exp -> (s, Exp)) -> s -> Exp -> (s, Exp)
+descendS f s0 e = case e of
+  App a b -> two App a b
+  Lam x a b -> two (Lam x) a b
+  Pi x a b -> two (Pi x) a b
+  Let us b -> let (s1, us') = list unit s0 us; (s2, b') = f s1 b in (s2, Let us' b')
+  Sum i ix cs -> let (s1, ix') = list tel1 s0 ix
+                     (s2, cs') = list (\s (c, t, es) -> let (s', t') = list tel1 s t; (s'', es') = list f s' es
+                                                         in (s'', (c, t', es'))) s1 cs
+                 in (s2, Sum i ix' cs')
+  Con c as -> let (s1, as') = list f s0 as in (s1, Con c as')
+  Split i k bs on -> let (s1, bs') = list branch s0 bs in (s1, Split i k bs' on)
+  Sig x a b -> two (Sig x) a b
+  Pair a b -> two Pair a b
+  Fst a -> one Fst a
+  Snd a -> one Snd a
+  Proj a l -> one (\a' -> Proj a' l) a
+  ProjU a l -> one (\a' -> ProjU a' l) a
+  Id a x y -> let (s1, [a', x', y']) = list f s0 [a, x, y] in (s1, Id a' x' y')
+  Refl a -> one Refl a
+  IdJ a x c d y p -> let (s1, [a', x', c', d', y', p']) = list f s0 [a, x, c, d, y, p]
+                     in (s1, IdJ a' x' c' d' y' p')
+  LPi x a -> one (LPi x) a
+  LLam x a -> one (LLam x) a
+  LApp a l -> one (\a' -> LApp a' l) a
+  CPi cs a -> one (CPi cs) a
+  Acc m x -> let (s1, m') = mexp s0 m in (s1, Acc m' x)
+  SegT m fs -> let (s1, m') = mexp s0 m
+                   (s2, fs') = list (\s (x, a) -> let (s', a') = arg s a in (s', (x, a'))) s1 fs
+               in (s2, SegT m' fs')
+  New m -> let (s1, m') = mexp s0 m in (s1, New m')
+  Mem m as x a -> let (s1, m') = mexp s0 m; (s2, as') = list arg s1 as; (s3, a') = f s2 a
+                  in (s3, Mem m' as' x a')
+  _ -> (s0, e)
+ where
+  one c a = let (s1, a') = f s0 a in (s1, c a')
+  two c a b = let (s1, a') = f s0 a; (s2, b') = f s1 b in (s2, c a' b')
+  tel1 s (x, a) = let (s', a') = f s a in (s', (x, a'))
+  unit s u = case u of
+    UDef i x a b -> let (s1, a') = f s a; (s2, b') = f s1 b in (s2, UDef i x a' b')
+    _ -> (s, u)
+  branch s (c, (xs, rs, b)) =
+    let (s1, rs') = list (\t (RecR j n es y) -> let (t', es') = list f t es in (t', RecR j n es' y)) s rs
+        (s2, b') = f s1 b
+    in (s2, (c, (xs, rs', b')))
+  arg s a = case a of { ATm x -> let (s', x') = f s x in (s', ATm x'); _ -> (s, a) }
+  mexp s m = case m of
+    MVar _ -> (s, m)
+    MSub n x -> let (s', n') = mexp s n in (s', MSub n' x)
+    MApp n as -> let (s1, n') = mexp s n; (s2, as') = list arg s1 as in (s2, MApp n' as')
+  list g s xs = case xs of
+    [] -> (s, [])
+    (x : rest) -> let (s1, y) = g s x; (s2, ys) = list g s1 rest in (s2, y : ys)
+
+-- the immediate subexpressions rebuilt by f
+descend :: (Exp -> Exp) -> Exp -> Exp
+descend f = snd . descendS (\_ x -> ((), f x)) ()
+
+-- the immediate subexpressions
+subExps :: Exp -> [Exp]
+subExps e = fst (descendS (\k x -> (k . (x :), x)) id e) []
+
 -- the holes of a term whose filling failed: Unfilled (an error when used),
 -- so that they make no equalities in a run that trusts that definition
 unfilledHoles :: Exp -> Exp
 unfilledHoles e = case e of
   Hole -> Unfilled
-  App a b -> App (go a) (go b); Lam x b -> Lam x (go b); Pi x a b -> Pi x (go a) (go b)
-  Let us b -> Let (map unit us) (go b)
-  Sum i ix cs -> Sum i [ (x, go a) | (x, a) <- ix ] [ (c, [ (x, go a) | (x, a) <- tel ], map go es) | (c, tel, es) <- cs ]
-  Con c as -> Con c (map go as)
-  Split i k bs on -> Split i k [ (c, (xs, [ RecR j n (map go es) y | RecR j n es y <- rs ], go b)) | (c, (xs, rs, b)) <- bs ] on
-  Sig x a b -> Sig x (go a) (go b); Pair a b -> Pair (go a) (go b); Fst a -> Fst (go a); Snd a -> Snd (go a)
-  Proj a l -> Proj (go a) l; ProjU a l -> ProjU (go a) l
-  Id a x y -> Id (go a) (go x) (go y); Refl a -> Refl (go a)
-  IdJ a x c d y p -> IdJ (go a) (go x) (go c) (go d) (go y) (go p)
-  LPi x a -> LPi x (go a); LLam x a -> LLam x (go a); LApp a l -> LApp (go a) l; CPi cs a -> CPi cs (go a)
-  Acc m x -> Acc (unfilledM m) x
-  SegT m fs -> SegT (unfilledM m) [ (x, arg a) | (x, a) <- fs ]
-  New m -> New (unfilledM m)
-  Mem m as x a -> Mem (unfilledM m) (map arg as) x (go a)
-  _ -> e
- where
-  go = unfilledHoles
-  arg a = case a of { ATm x -> ATm (go x); _ -> a }
-  unit u = case u of { UDef i x a b -> UDef i x (go a) (go b); _ -> u }
+  _ -> descend unfilledHoles e
 
 unfilledM :: MExp -> MExp
-unfilledM m = case m of
-  MVar _ -> m
-  MSub n x -> MSub (unfilledM n) x
-  MApp n as -> MApp (unfilledM n) [ case a of { ATm x -> ATm (unfilledHoles x); _ -> a } | a <- as ]
+unfilledM m = case unfilledHoles (Acc m "") of
+  Acc m' _ -> m'
+  _ -> m
 
 -- rename free variables (the binders of the program are unique, so no
 -- capture: Wang's no-shadowing rule)
@@ -290,26 +341,7 @@ renameVars :: [(Name, Name)] -> Exp -> Exp
 renameVars [] e = e
 renameVars ren e = case e of
   Var x -> Var (fromMaybe x (lookup x ren))
-  App a b -> App (go a) (go b); Lam x b -> Lam x (go b); Pi x a b -> Pi x (go a) (go b)
-  Let us b -> Let (map unit us) (go b)
-  Sum i ix cs -> Sum i [ (x, go a) | (x, a) <- ix ] [ (c, [ (x, go a) | (x, a) <- tel ], map go es) | (c, tel, es) <- cs ]
-  Con c as -> Con c (map go as)
-  Split i k bs on -> Split i k [ (c, (xs, [ RecR j n (map go es) y | RecR j n es y <- rs ], go b)) | (c, (xs, rs, b)) <- bs ] on
-  Sig x a b -> Sig x (go a) (go b); Pair a b -> Pair (go a) (go b); Fst a -> Fst (go a); Snd a -> Snd (go a)
-  Proj a l -> Proj (go a) l; ProjU a l -> ProjU (go a) l
-  Id a x y -> Id (go a) (go x) (go y); Refl a -> Refl (go a)
-  IdJ a x c d y p -> IdJ (go a) (go x) (go c) (go d) (go y) (go p)
-  LPi x a -> LPi x (go a); LLam x a -> LLam x (go a); LApp a l -> LApp (go a) l; CPi cs a -> CPi cs (go a)
-  Acc m x -> Acc (mexp m) x
-  SegT m fs -> SegT (mexp m) [ (x, arg a) | (x, a) <- fs ]
-  New m -> New (mexp m)
-  Mem m as x a -> Mem (mexp m) (map arg as) x (go a)
-  _ -> e
- where
-  go = renameVars ren
-  arg a = case a of { ATm x -> ATm (go x); _ -> a }
-  mexp m = case m of { MVar _ -> m; MSub n x -> MSub (mexp n) x; MApp n as -> MApp (mexp n) (map arg as) }
-  unit u = case u of { UDef i x a b -> UDef i x (go a) (go b); _ -> u }
+  _ -> descend (renameVars ren) e
 
 ------------------------------------------------------------------------
 -- 2.  Values
@@ -369,7 +401,7 @@ data Val
                                             -- c.x = e )
   | VLvl Lvl                                -- a level, inside dynamic parts
   | VApp Val Val
-  | VLam Clos
+  | VLam Val Clos                            -- a function: its domain, its closure
   | VPi Val Clos
   | VCon Name [Val]
   | VSum Id [Val] Tel [(Name, Tel, [Exp])] Env     -- the indices of the
@@ -416,7 +448,7 @@ eval r e = case e of
   U l          -> VU (evalLv r l)
   Var x        -> lookupVal r x
   App a b      -> app (eval r a) (eval r b)
-  Lam x b      -> VLam (Clos x b r)
+  Lam x a b    -> VLam (eval r a) (Clos x b r)
   Pi x a b     -> VPi (eval r a) (Clos x b r)
   Let us b     -> eval (mkGroup r us) b
   Sum t ix cs -> VSum t (dynVals r) ix cs r
@@ -459,7 +491,7 @@ lcapp (LClos x b r) l = eval (ELvl r x l) b
 -- head.  A split whose argument is not yet a constructor is stuck, and
 -- whnf resumes it.  eval never consults the lock.
 app :: Val -> Val -> Val
-app (VLam f) v = capp f v
+app (VLam _ f) v = capp f v
 -- a split on an indexed family first absorbs the k indices (INDEXED.md 5)
 app (VSplit t d k is bs r on) v | length is < k = VSplit t d k (is ++ [v]) bs r on
 app f@(VSplit t _ k is bs r on) v = case v of
@@ -605,7 +637,7 @@ isNewDef :: Unit -> Bool
 isNewDef (UDef _ _ _ b) = go [] b
  where
   go xs e = case e of
-    Lam x e'  -> go (x : xs) e'
+    Lam x _ e' -> go (x : xs) e'
     LLam x e' -> go (x : xs) e'
     New (MApp (MVar _) as) -> not (null xs) && all (bound xs) as
     _ -> False
@@ -830,9 +862,9 @@ convCount = unsafePerformIO (newIORef (0, 0, 0))
 {-# NOINLINE countConv #-}
 -- (the two values compared are arguments, and are used, only so that a
 -- use is not a constant expression, which GHC would evaluate once)
-countConv :: Int -> Val -> Val -> Bool -> Bool
-countConv k u v b
-  | not convOnce = b
+countConv :: Bool -> Int -> Val -> Val -> Bool -> Bool
+countConv on k u v b
+  | not on || not convOnce = b
   | otherwise = u `seq` v `seq` unsafePerformIO $ do
       modifyIORef' convCount (\(x, y, z) -> case k of
         0 -> (x + 1, y, z)
@@ -852,7 +884,7 @@ isDataDef :: Unit -> Bool
 isDataDef (UDef _ _ _ b) = dataBody b
  where
   dataBody e = case e of
-    Lam _ e' -> dataBody e'
+    Lam _ _ e' -> dataBody e'
     LLam _ e' -> dataBody e'
     Sum _ _ _ -> True
     _ -> False
@@ -877,12 +909,12 @@ blockingRef s v = case v of
 
 -- open the blocking definition (one delta step), then the beta steps this
 -- exposes
-unfold1 :: Locks -> Val -> Val
-unfold1 s v0 = whnfFolded (go v0)
+unfold1 :: Bool -> Locks -> Val -> Val
+unfold1 on s v0 = whnfFolded (go v0)
  where
   go v = case v of
     VRef r e | Set.notMember (defId r) s ->
-      (if isDataDef r then id else countUnfold (defId r)) (unfoldRef r e)
+      (if not on || isDataDef r then id else countUnfold (defId r)) (unfoldRef r e)
     VApp f a -> case f of
       VSplit{} | saturated f -> VApp f (go a)
       _        -> VApp (go f) a
@@ -916,14 +948,15 @@ headStep c u v = case (blockingRef s u, blockingRef s v) of
   (Nothing, Nothing) -> Nothing
   -- the other side is in weak head normal form: opening this side cannot
   -- meet it halfway, so it is opened to its form at once
-  (Just _, Nothing)  -> Just (whnf s u, v)
-  (Nothing, Just _)  -> Just (u, whnf s v)
+  (Just _, Nothing)  -> Just (whnfC on (`Set.notMember` s) u, v)
+  (Nothing, Just _)  -> Just (u, whnfC on (`Set.notMember` s) v)
   (Just a, Just b)   -> case (rank a, rank b) of
-    (Just i, Just j) | i > j -> Just (unfold1 s u, v)
-                     | j > i -> Just (u, unfold1 s v)
-    _ -> Just (unfold1 s u, unfold1 s v)
+    (Just i, Just j) | i > j -> Just (unfold1 on s u, v)
+                     | j > i -> Just (u, unfold1 on s v)
+    _ -> Just (unfold1 on s u, unfold1 on s v)
  where
   s = ccS c
+  on = ccCount c
   rank r = Map.lookup (defId r) (ccRank c)
 
 -- a comparison, once the names have been tried (convNames): the beta
@@ -933,12 +966,12 @@ compareBy :: CC -> (Val -> Val -> Bool) -> Val -> Val -> Bool
 compareBy c structural u v =
   let u1 = whnfFolded u
       v1 = whnfFolded v
-  in if (not (same u u1) || not (same v v1)) && eqVal u1 v1 then countConv 0 u1 v1 True
+  in if (not (same u u1) || not (same v v1)) && eqVal u1 v1 then countConv (ccCount c) 0 u1 v1 True
      else step u1 v1
  where
   -- after a head step only strict equality is tried before the next step
   step u v = case headStep c u v of
-    Just (u2, v2) | eqVal u2 v2 -> countConv 0 u2 v2 True
+    Just (u2, v2) | eqVal u2 v2 -> countConv (ccCount c) 0 u2 v2 True
                   | otherwise   -> step u2 v2
     Nothing -> structural u v
 
@@ -964,7 +997,7 @@ whnfC c u v = case v of
       a'@(VCon _ _) -> whnfC c u (app f' a')
       a' | Just _ <- recordFields a' -> whnfC c u (app f' a')
          | otherwise -> VApp f' a'
-    VLam cl -> whnfC c u (capp cl a)
+    VLam _ cl -> whnfC c u (capp cl a)
     f' -> VApp f' a                      -- a locked head stays
   VFst p -> case whnfC c u p of
     VPair a _ -> whnfC c u a
@@ -998,20 +1031,21 @@ whnfC c u v = case v of
 -- scope: a definition mentions only definitions of smaller rank)
 -- ccOpen: whether definitions may be opened (False when writing a value
 -- back as a term: the names in scope are recognised, not computed)
-data CC = CC { ccK :: Int, ccTh :: Theory, ccS :: Locks, ccRank :: Map.Map Id Int, ccOpen :: Bool }
+data CC = CC { ccK :: Int, ccTh :: Theory, ccS :: Locks, ccRank :: Map.Map Id Int, ccOpen :: Bool
+             , ccCount :: Bool }
 
 conv :: CC -> Val -> Val -> Bool
 conv c u v
   | convNames c u v = True
-  | otherwise       = countConv 2 u v (traceConv u v (compareBy c (conv' c) u v))
+  | otherwise       = countConv (ccCount c) 2 u v (traceConv u v (compareBy c (conv' c) u v))
 
 -- the first two stages of conversion, which open nothing: strict equality,
 -- and the same definition at convertible arguments
 convNames :: CC -> Val -> Val -> Bool
 convNames c u v
   | thLoop (ccTh c) = True
-  | eqVal u v       = countConv 0 u v True      -- cubicaltt:  conv ns u v | u == v
-  | sameDef u v     = countConv 1 u v True      -- lazy delta: the same definition at convertible arguments
+  | eqVal u v       = countConv (ccCount c) 0 u v True      -- cubicaltt:  conv ns u v | u == v
+  | sameDef u v     = countConv (ccCount c) 1 u v True      -- lazy delta: the same definition at convertible arguments
   | otherwise       = False
  where
   -- two eliminations of accesses to the same definition, in environments
@@ -1068,7 +1102,7 @@ eqVal u v = case (u, v) of
   (VVar x _ _, VVar y _ _)         -> x == y
   (VRef u r, VRef u' r')           -> defId u == defId u' && eqEnvs r r'
   (VApp a b, VApp a' b')           -> eqVal a a' && eqVal b b'
-  (VLam f, VLam g)                 -> eqClos f g
+  (VLam _ f, VLam _ g)             -> eqClos f g
   (VPi a f, VPi b g)               -> eqVal a b && eqClos f g
   (VSig a f, VSig b g)         -> eqVal a b && eqClos f g
   (VCon c as, VCon d bs)           -> c == d && eqVals as bs
@@ -1136,8 +1170,8 @@ conv' c u1 u2 = case (u1, u2) of
   (VConst i d1, VConst j d2)   -> i == j && convs c d1 d2
   -- two variables of a record with no fields (eta: both are  new R[ps] )
   (VVar x md _, VVar y _ _)    -> x == y || null (recordFieldNames md)
-  (VLam _, _)                  -> etaEq
-  (_, VLam _)                  -> etaEq
+  (VLam _ _, _)                -> etaEq
+  (_, VLam _ _)                -> etaEq
   (VLLam _, _)                 -> letaEq
   (_, VLLam _)                 -> letaEq
   (VPair a b, VPair a' b')     -> conv c a a' && conv c b b'
@@ -1237,7 +1271,7 @@ rb full s k v0 = case (if full then whnf s v0 else v0) of
   -- environment, outermost first (for a member of a segment: its parameters)
   VRef u r      -> Var (qualName (defId u) ++ dynB [ v | (x, v) <- reverse (dynOf r), not (ambient x v) ])
   VApp a b      -> App (go a) (go b)
-  VLam f        -> Lam (nm k) (rb full s (k+1) (capp f (VGen k)))
+  VLam a f      -> Lam (nm k) (rb full s k a) (rb full s (k+1) (capp f (VGen k)))
   VPi a f       -> Pi (nm k) (go a) (rb full s (k+1) (capp f (VGen k)))
   VCon c vs     -> Con c (map go vs)
   VSum t _ _ _ _ -> Var (shortId t)
@@ -1334,7 +1368,7 @@ prettyAt lim = pr 0 lim
   go _ _ (Split t _ _ _) = shortId t
   go d n (App a b)   = paren (d > 10) (pr 10 n a ++ " " ++ pr 11 (n-1) b)
   go d n (LApp a l)  = paren (d > 10) (pr 10 n a ++ " @" ++ plv True l)
-  go d n (Lam x b)   = paren (d > 0) ("\\ " ++ binderName x ++ " -> " ++ pr 0 (n-1) b)
+  go d n (Lam x _ b) = paren (d > 0) ("\\ " ++ binderName x ++ " -> " ++ pr 0 (n-1) b)
   go d n (LLam x b)  = paren (d > 0) ("<" ++ binderName x ++ "> " ++ pr 0 (n-1) b)
   go d n (LPi x b)   = paren (d > 1) ("[" ++ binderName x ++ "] " ++ pr 1 (n-1) b)
   go d n (CPi cs b)  = paren (d > 1) ("[" ++ commaSep (map pcs cs) ++ "] " ++ pr 1 (n-1) b)
@@ -1400,10 +1434,12 @@ data Cx = Cx
   , cxSegSort :: [(Id, [(Name, Res Lvl)])]  -- per segment, its parameters' sorts
   , cxRank  :: Map.Map Id Int        -- the order of the definitions (ranksOf)
   , cxDataFill :: [Id]               -- the data type whose body is being filled
+  , cxCount :: Bool                  -- whether unfoldings are counted (--opened): in
+                                     -- the checker, not in the filling pass
   }
 
 emptyCx :: Cx
-emptyCx = Cx 0 ENil [] emptyTheory Set.empty [] [] [] Map.empty []
+emptyCx = Cx 0 ENil [] emptyTheory Set.empty [] [] [] Map.empty [] True
 
 -- the context for checking a program: empty, with the order of its
 -- definitions
@@ -1422,10 +1458,10 @@ ranksOf us0 = Map.fromList (zip (go us0) [0 ..])
     _ -> []
 
 cc :: Cx -> CC
-cc cx = CC (cxK cx) (cxTh cx) (cxLocks cx) (cxRank cx) True
+cc cx = CC (cxK cx) (cxTh cx) (cxLocks cx) (cxRank cx) True (cxCount cx)
 
 force :: Cx -> Val -> Val
-force cx = whnf (cxLocks cx)
+force cx = whnfC (cxCount cx) (`Set.notMember` cxLocks cx)
 
 ev :: Cx -> Exp -> Val
 ev cx = eval (cxEnv cx)
@@ -1550,7 +1586,12 @@ inferable e = case e of
 
 checkW :: Cx -> Exp -> Val -> Res ()
 checkW cx e t0 = case (e, t) of
-  (Lam x b, VPi a f) -> let (cx', v) = extVar cx x a in check cx' b (capp f v)
+  -- an abstraction is typed: its domain is a type, the domain of the
+  -- product it is checked against
+  (Lam x d b, VPi a f) -> do
+    checkDomain cx x d a
+    let (cx', v) = extVar cx x a
+    check cx' b (capp f v)
   (LLam x b, VLPi f) -> let (cx', l) = extLvl cx x in check cx' b (lcapp f l)
   (Pi x a b, VU _) -> do check cx a t
                          check (fst (extVar cx x (ev cx a))) b t
@@ -1578,7 +1619,7 @@ checkW cx e t0 = case (e, t) of
                       else checkSplitI cx si n bs t
            | k > 0 -> failWith "split: annotated with indices, but not on an indexed family (internal)"
    Right _ -> case d of
-    VSum st _ [] cs r -> checkSplit cx st bs [ (c, tel) | (c, tel, _) <- cs ] r f
+    VSum st _ [] cs r -> checkSplit cx st bs [ (c, tel) | (c, tel, _) <- cs ] r (VLam dom f)
     VSum{} -> failWith ("split: " ++ unwords (map fst bs) ++ " are not the constructors of the indexed family "
                         ++ showV cx dom)
     d -> case bs of
@@ -1809,12 +1850,27 @@ segLvl md vs x = case lookup x vs of
   Just (VLvl l) -> l
   _             -> lookupLvl (modEnv md) x
 
+-- the domain d written in an abstraction  \ (x : d) -> ..  is a type, and
+-- it is the domain a of the product the abstraction is checked against
+checkDomain :: Cx -> Name -> Exp -> Val -> Res ()
+checkDomain cx x d a = do
+  inCtx ("in the domain of the abstraction over " ++ binderName x) (checkType cx d)
+  -- with the locks, then without them: a domain written back as the body
+  -- of a definition locked here is still that definition (a lock is a
+  -- strategy)
+  if conv (cc cx) (ev cx d) a || conv ((cc cx) { ccS = Set.empty }) (ev cx d) a then ok
+    else failWith ("the abstraction over " ++ binderName x ++ " has the domain  " ++ pretty d
+                   ++ "\n  but the product it is checked against has the domain  " ++ showV cx a
+                   ++ "\n  (no constant unfolded; they are not convertible)")
+
 -- the motive of J:  (z : A) -> Id A a z -> type
 checkMotive :: Cx -> Exp -> Val -> Val -> Res ()
 checkMotive cx c va vx = case c of
-  Lam z (Lam q body) -> do
+  Lam z dz (Lam q dq body) -> do
+    checkDomain cx z dz va
     let (cx1, vz) = extVar cx z va
-        (cx2, _)  = extVar cx1 q (VId va vx vz)
+    checkDomain cx1 q dq (VId va vx vz)
+    let (cx2, _)  = extVar cx1 q (VId va vx vz)
     checkType cx2 body
   _ -> do
     t <- inferD cx c
@@ -1875,7 +1931,8 @@ recordBranch cx d xs = case d of
     go _ _ _ _ = Nothing
   _ -> Nothing
 
-checkSplit :: Cx -> Id -> [(Name, ([Name], [RecR], Exp))] -> [(Name, Tel)] -> Env -> Clos -> Res ()
+-- (f: the motive, a function on the data type)
+checkSplit :: Cx -> Id -> [(Name, ([Name], [RecR], Exp))] -> [(Name, Tel)] -> Env -> Val -> Res ()
 -- every branch is for a constructor of the data type (an unknown one
 -- would never be checked), and every constructor has its branch
 checkSplit cx t bs cs r f
@@ -1883,14 +1940,14 @@ checkSplit cx t bs cs r f
       failWith ("split: " ++ c ++ " is not a constructor of this data type")
   | otherwise = checkSplitAll cx t bs cs r f
 
-checkSplitAll :: Cx -> Id -> [(Name, ([Name], [RecR], Exp))] -> [(Name, Tel)] -> Env -> Clos -> Res ()
+checkSplitAll :: Cx -> Id -> [(Name, ([Name], [RecR], Exp))] -> [(Name, Tel)] -> Env -> Val -> Res ()
 checkSplitAll _ _ _ [] _ _ = ok
 checkSplitAll cx t bs ((c, tel) : cs) r f = case lookup c bs of
   Nothing -> failWith ("split: missing the branch for " ++ c)
   Just (xs, rs, body) -> do
     (cx', vs) <- openTel cx xs tel r
     cx'' <- recCx cx' t c tel r f vs rs
-    case check cx'' body (capp f (VCon c vs)) of
+    case check cx'' body (app f (VCon c vs)) of
       Left msg -> failWith ("in the branch  " ++ c ++ "  of the split:\n" ++ msg)
       Right () -> ok
     checkSplitAll cx t bs cs r f
@@ -1898,14 +1955,14 @@ checkSplitAll cx t bs ((c, tel) : cs) r f = case lookup c bs of
 -- the recursive results of a branch, as variables of their types: for the
 -- field x : d ps the result r : P x, for x : (ys : Psi) -> d ps the result
 -- r : (ys : Psi) -> P (x ys), where P is the motive f
-recCx :: Cx -> Id -> Name -> Tel -> Env -> Clos -> [Val] -> [RecR] -> Res Cx
+recCx :: Cx -> Id -> Name -> Tel -> Env -> Val -> [Val] -> [RecR] -> Res Cx
 recCx cx0 t c tel r f vs = foldl step (Right cx0)
  where
   step acc (RecR j n _ y) = do
     cx <- acc
     if j < 0 then failWith ("split: the recursive results of " ++ c ++ " are not annotated (internal)") else do
-      let ty | n == 0 = capp f (vs !! j)
-             | otherwise = eval (EVar (EVar (fieldEnv j) (recFld t c j) (vs !! j)) (recMot t c j) (VLam f))
+      let ty | n == 0 = app f (vs !! j)
+             | otherwise = eval (EVar (EVar (fieldEnv j) (recFld t c j) (vs !! j)) (recMot t c j) f)
                                 (recTyExp t c j 0 (snd (tel !! j)))
       Right (fst (extVar cx y ty))
   -- the environment of the field types before position j
@@ -2029,13 +2086,13 @@ motiveAt cx t (v : vs) = case force cx t of
 -- the type (i1 : I1) .. (ik : Ik) -> (x : D ..) -> P written as products
 motiveLam :: Cx -> Int -> Val -> Maybe Val
 motiveLam cx k t = case force cx t of
-  VPi _ (Clos z b r) -> fmap (\b' -> VLam (Clos z b' r)) (lams k b)
+  VPi a (Clos z b r) -> fmap (\b' -> VLam a (Clos z b' r)) (lams k b)
   _ -> Nothing
  where
   lams :: Int -> Exp -> Maybe Exp
   lams 0 e = Just e
   lams m e = case e of
-    Pi x _ e' -> fmap (Lam x) (lams (m - 1) e')
+    Pi x a e' -> fmap (Lam x a) (lams (m - 1) e')
     _ -> Nothing
 
 -- a split on a family with k indices: the branch for c xs is checked at
@@ -2229,6 +2286,23 @@ data Event = Event { evLabel :: String, evResult :: Res [String] }
 checkUnits :: Cx -> [Unit] -> (Cx, [Event])
 checkUnits cx us = let (cx', evs, _) = checkUnitsF cx us in (cx', evs)
 
+-- A whole program.  Inside a segment a loop among the constraints is
+-- harmless: the segment can only be used where its constraints hold.  At
+-- top level nothing discharges them, and with a loop every declaration
+-- after it would check (Id N zero (suc zero) by refl zero).  So a loop in
+-- the top-level constraints is a failure of the program, reported by one
+-- more event, which no selection (--only) leaves out.
+checkProgram :: [Unit] -> (Cx, [Event])
+checkProgram us =
+  let (cx', evs) = checkUnits (programCx us) us
+  in (cx', evs ++ [ Event loopLabel (Left loopMsg) | thLoop (cxTh cx') ])
+  where
+    loopMsg = "the top-level constraints have a loop: every declaration would check\n"
+           ++ "  (a loop is allowed only among the constraints of a segment)"
+
+loopLabel :: String
+loopLabel = "top-level constraints"
+
 -- the same, also returning the units with their hidden arguments filled:
 -- a segment is built from its FILLED units, since its instances evaluate them
 checkUnitsF :: Cx -> [Unit] -> (Cx, [Event], [Unit])
@@ -2249,7 +2323,7 @@ checkUnitsF cx (u : us) = case u of
             (cx'', evs, us') = checkUnitsF cx' us
         in (cx'', Event "constraint" (Right note) : evs, u : us')
   UPar i x a0 ->
-    let fa = inCtx ("in the type of " ++ x) (fillT cx a0)
+    let fa = inCtx ("in the type of " ++ x) (fillT (quiet cx) a0)
         a  = either (const (unfilledHoles a0)) id fa
         va = ev cx a
         -- a declared variable is not bound in the environment: it is
@@ -2268,7 +2342,7 @@ checkUnitsF cx (u : us) = case u of
   ULock s -> keep u (checkUnitsF cx { cxLocks = Set.fromList s } us)
   UDir d ->
     let (cx', evs, us') = checkUnitsF cx us
-    in (cx', Event "#" (fillDir cx d >>= runDirective cx) : evs, u : us')
+    in (cx', Event "#" (fillDir (quiet cx) d >>= runDirective cx) : evs, u : us')
   UMod i x k mus0 ->
     let -- the body is checked in the context where it is declared; its
         -- parameters are rigid there.  Locks set inside persist.  The
@@ -2282,7 +2356,7 @@ checkUnitsF cx (u : us) = case u of
         (cx3, evs, us') = checkUnitsF cx2 us
     in (cx3, [ ev' { evLabel = x ++ "." ++ evLabel ev' } | ev' <- evsIn ] ++ evs, u' : us')
   UInst i x m0 ->
-    let fm = fillM cx m0
+    let fm = fillM (quiet cx) m0
         m  = either (const (unfilledM m0)) id fm
         u' = UInst i x m
         cx1 = cx { cxEnv = mkGroup (cxEnv cx) [u'] }
@@ -2355,44 +2429,20 @@ runDirective cx d = case d of
 -- where the pattern is a type former.  Two arguments that determine a hole
 -- differently are an error, so the result never depends on the order.
 
+-- the filling pass does not count its unfoldings (--opened): the reports
+-- are of checking the filled term
+quiet :: Cx -> Cx
+quiet cx = cx { cxCount = False }
+
 hasHole :: Exp -> Bool
 hasHole e = case e of
   Hole         -> True
   ProjU _ _    -> True
-  Mem _ _ _ a  -> hasHole a
-  App a b      -> hasHole a || hasHole b
-  Lam _ b      -> hasHole b
-  Pi _ a b     -> hasHole a || hasHole b
-  Let us b     -> any unitHole us || hasHole b
-  Sum _ ix cs -> any (hasHole . snd) ix || any (\(_, tel, es) -> any (hasHole . snd) tel || any hasHole es) cs
-  Con _ as     -> any hasHole as
   -- a split whose recursive results are not yet annotated is filled too,
   -- and one whose number of indices is not known (INDEXED.md), and one
   -- that may be on a record
-  Split _ k bs on -> k < 0 || on == OnUnknown || any (\(_, (_, rs, b)) -> any (\(RecR j _ _ _) -> j < 0) rs || hasHole b) bs
-  Sig _ a b    -> hasHole a || hasHole b
-  Pair a b     -> hasHole a || hasHole b
-  Fst a        -> hasHole a
-  Snd a        -> hasHole a
-  Proj a _     -> hasHole a
-  Id a x y     -> any hasHole [a, x, y]
-  Refl a       -> hasHole a
-  IdJ a x c d y p -> any hasHole [a, x, c, d, y, p]
-  LPi _ a      -> hasHole a
-  LLam _ a     -> hasHole a
-  LApp a _     -> hasHole a
-  CPi _ a      -> hasHole a
-  Acc m _      -> mHole m
-  SegT m fs    -> mHole m || any (argHole . snd) fs
-  New m        -> mHole m
-  _            -> False
- where
-  argHole (ATm a) = hasHole a
-  argHole _       = False
-  mHole m = case m of
-    MVar _    -> False
-    MSub n _  -> mHole n
-    MApp n as -> mHole n || any argHole as
+  Split _ k bs on | k < 0 || on == OnUnknown || any (\(_, (_, rs, _)) -> any (\(RecR j _ _ _) -> j < 0) rs) bs -> True
+  _            -> any hasHole (subExps e)
 
 unitHole :: Unit -> Bool
 unitHole u = case u of
@@ -2400,13 +2450,31 @@ unitHole u = case u of
   UPar _ _ a     -> hasHole a
   _              -> False
 
+-- the domain of an abstraction over x checked against a product with the
+-- domain a: as written, or, when it is not written, a written back
+fillDomain :: Cx -> Name -> Exp -> Val -> Res Exp
+fillDomain cx x d a
+  | d /= Hole = fillT cx d
+  -- with names only first; only then may a definition with no name here
+  -- be written as its body
+  | Just q <- quoteWith sc { scUnfold = False } a = Right q
+  | Just q <- quoteWith sc a = Right q
+  | otherwise = failWith ("the domain of the abstraction over " ++ binderName x ++ " cannot be written here: "
+                          ++ "no name for  " ++ take 300 (quoteBlame cx a)
+                          ++ "\n  give it as  \\ (" ++ binderName x ++ " : A) -> ..")
+ where sc = scopeOf cx
+
 -- fill in checking mode
 fillC :: Cx -> Exp -> Val -> Res Exp
 fillC cx e t0
   | not (hasHole e) = Right e
   | otherwise = case (e, t) of
       (_, VCPi cs a) -> fillC (addCs cx cs) e a
-      (Lam x b, VPi a f) -> let (cx', v) = extVar cx x a in fmap (Lam x) (fillC cx' b (capp f v))
+      -- a domain not written is the domain of the product, written here
+      (Lam x d b, VPi a f) -> do
+        d' <- fillDomain cx x d a
+        let (cx', v) = extVar cx x a
+        fmap (Lam x d') (fillC cx' b (capp f v))
       (LLam x b, VLPi f) -> let (cx', l) = extLvl cx x in fmap (LLam x) (fillC cx' b (lcapp f l))
       (Pi x a b, VU _) -> do a' <- fillC cx a t
                              b' <- fillC (fst (extVar cx x (ev cx a'))) b t
@@ -2429,7 +2497,7 @@ fillC cx e t0
        Right n | n > 0 -> fillSplitI i n bs
        Right _ | k /= 0 -> let e0 = Split i 0 bs on in if hasHole e0 then fillC cx e0 t0 else Right e0
        Right _ -> case d of
-        VSum st _ [] cs r -> fmap (\bs' -> Split i 0 bs' OnData) (mapM (fillBranch st [ (c, tel) | (c, tel, _) <- cs ] r f) bs)
+        VSum st _ [] cs r -> fmap (\bs' -> Split i 0 bs' OnData) (mapM (fillBranch st [ (c, tel) | (c, tel, _) <- cs ] r (VLam dom f)) bs)
         VSum{} -> Right (Split i 0 bs OnData)
         _ -> case bs of
           [(c, (xs, rs, b))] | Just (cx', el) <- recordBranch cx d xs ->
@@ -2450,7 +2518,8 @@ fillC cx e t0
       (Refl a, VId ta _ _) -> fmap Refl (fillC cx a ta)
       (Let us b, _) -> do (us', cx') <- fillLocal cx us
                           fmap (Let us') (fillC cx' b t)
-      _ | isApp e -> fmap fst (fillSpine cx e (Just t))
+      _ | isApp e, not (spineHoles e) -> fmap fst (fillApp cx e)
+        | isApp e -> fmap fst (fillSpine cx e (Just t))
         | otherwise -> fmap fst (fillI cx e)
  where
   t = force cx t0
@@ -2466,7 +2535,7 @@ fillC cx e t0
       rs' <- annotate (sumDef st) c tel rs
       (cx', vs) <- openTel cx xs tel r
       cx'' <- recCx cx' st c tel r f vs rs'
-      body' <- fillC cx'' body (capp f (VCon c vs))
+      body' <- fillC cx'' body (app f (VCon c vs))
       Right (c, (xs, rs', body'))
   -- the positions of the recursive fields, from the data type: an omitted
   -- list stays empty; a given one has one name per recursive field
@@ -2517,6 +2586,46 @@ isVar e = case e of
   Var _ -> True
   _     -> False
 
+-- an application with a hidden argument of its own (not only inside its
+-- arguments)
+spineHoles :: Exp -> Bool
+spineHoles e = case e of
+  App _ Hole -> True
+  App f _ -> spineHoles f
+  LApp f _ -> spineHoles f
+  _ -> False
+
+-- An application with holes only inside its arguments (in the domain of
+-- an abstraction, say): nothing to match; each argument is filled against
+-- its domain, and an argument without holes is left as it is.
+fillApp :: Cx -> Exp -> Res (Exp, Val)
+fillApp cx e0 = do
+  (e', t) <- go e0
+  Right (e', dis t)
+ where
+  -- the type unforced (names survive, for writing solutions back), its
+  -- constraint products discharged (no definition unfolds to one)
+  dis t = case whnfFolded t of
+    VCPi cs a | all (validCstr (cxTh cx)) cs -> dis a
+    _ -> t
+  go e = case e of
+    App f a -> do
+      (f', tf) <- go f
+      case pi' tf of
+        VPi dom cl -> do a' <- fillC cx a dom
+                         Right (App f' a', capp cl (ev cx a'))
+        t' -> failWith ("not a function: " ++ pretty f ++ "\n  it has type " ++ showV cx t')
+    LApp f l -> do
+      (f', tf) <- go f
+      case pi' tf of
+        VLPi cl -> Right (LApp f' l, lcapp cl (evalLv (cxEnv cx) l))
+        t' -> failWith ("not level-polymorphic: " ++ pretty f ++ "\n  it has type " ++ showV cx t')
+    _ -> fillI cx e
+  -- constraint products are discharged along the way
+  pi' t = case force cx t of
+    VCPi cs a | all (validCstr (cxTh cx)) cs -> pi' a
+    t' -> t'
+
 isApp :: Exp -> Bool
 isApp e = case e of
   App _ _  -> True
@@ -2552,7 +2661,8 @@ fillI :: Cx -> Exp -> Res (Exp, Val)
 fillI cx e
   | not (hasHole e) = do t <- inferD cx e; Right (e, t)
   | otherwise = case e of
-      _ | isApp e -> fillSpine cx e Nothing
+      _ | isApp e, not (spineHoles e) -> fillApp cx e
+        | isApp e -> fillSpine cx e Nothing
       Pi{}   -> retype (fillT cx e)
       Sig{}  -> retype (fillT cx e)
       Id a x y -> do
@@ -2603,13 +2713,15 @@ fillI cx e
       IdJ a x c d y p -> do
         (a', _) <- fillI cx a
         let va = ev cx a'
-            vx = ev cx x
         x' <- fillC cx x va
+        let vx = ev cx x'
         c' <- case c of
-          Lam z (Lam q body) -> do
+          Lam z dz (Lam q dq body) -> do
+            dz' <- if dz == Hole then Right a' else fillT cx dz
             let (cx1, vz) = extVar cx z va
-                (cx2, _)  = extVar cx1 q (VId va vx vz)
-            fmap (Lam z . Lam q) (fillT cx2 body)
+            dq' <- if dq == Hole then Right (Id a' x' (Var z)) else fillT cx1 dq
+            let (cx2, _)  = extVar cx1 q (VId va vx vz)
+            fmap (Lam z dz' . Lam q dq') (fillT cx2 body)
           _ -> fmap fst (fillI cx c)
         let vc = ev cx c'
         d' <- fillC cx d (app (app vc vx) (VRefl vx))
@@ -2625,6 +2737,8 @@ fillI cx e
                       fs' <- fillInst cx (modEnv md) (modUnits md) [ (Just x, a) | (x, a) <- fs ]
                       retype (Right (SegT m' [ (x, a) | (Just x, a) <- fs' ]))
       New m -> do m' <- fillM cx m; retype (Right (New m'))
+      -- an abstraction is checked, never inferred (the core says so)
+      Lam{} -> retype (Right e)
       _ -> failWith ("cannot infer the hidden arguments in  " ++ pretty e
                      ++ "\n  (give a type, or the arguments as {e})")
  where
@@ -2710,9 +2824,9 @@ fillGroupE cx us = (us', cx1, map (snd . snd) res)
   res = [ (u, fill u) | u <- us ]
   fill u = case u of
     UDef i x a b ->
-      let ta = inCtx ("in the type of " ++ x) (fillT cx1 a)
+      let ta = inCtx ("in the type of " ++ x) (fillT (quiet cx1) a)
           a' = either (const (unfilledHoles a)) id ta
-          cxb = if isDataDef u then cx1 { cxDataFill = [i] } else cx1
+          cxb = if isDataDef u then (quiet cx1) { cxDataFill = [i] } else quiet cx1
           tb = inCtx ("in the definition of " ++ x) (fillC cxb b (ev cx1 a'))
       in (UDef i x a' (dataShape b (either (const (unfilledHoles b)) id tb)), [ m | Left m <- [ta] ] ++ [ m | Left m <- [tb] ])
     _ -> (u, [])
@@ -2725,7 +2839,7 @@ fillGroupE cx us = (us', cx1, map (snd . snd) res)
 -- a field solved by the data type itself is then found, not looped on
 dataShape :: Exp -> Exp -> Exp
 dataShape b fb = case b of
-  Lam x b'  -> Lam x (dataShape b' (case fb of { Lam _ c -> c; _ -> b' }))
+  Lam x a b' -> Lam x (case fb of { Lam _ a' _ -> a'; _ -> a }) (dataShape b' (case fb of { Lam _ _ c -> c; _ -> b' }))
   LLam x b' -> LLam x (dataShape b' (case fb of { LLam _ c -> c; _ -> b' }))
   -- lazily: the shape is seen without forcing the filling
   Sum i ix cs -> Sum i (case fb of { Sum _ ix' _ -> ix'; _ -> ix }) (case fb of { Sum _ _ cs' -> cs'; _ -> cs })
@@ -2830,11 +2944,12 @@ fillSpine cx e mexp = do
       Left _
         -- a lambda whose domain is known: infer its body, and match the
         -- codomain (a solution mentioning the bound variable will not quote)
-        | Lam z body <- x, VPi a cl <- pi' dom, not (hasPlaceholder a)
+        | Lam z dz body <- x, VPi a cl <- pi' dom, not (hasPlaceholder a)
+        , Right dz' <- fillDomain cx z dz a
         , let (cxz, vz) = extVar cx z a
         , Right (body', tb) <- fillI cxz body -> do
             let sols1 = match cxz (capp cl vz) tb sols
-                x' = Lam z body'
+                x' = Lam z dz' body'
             (s, pre, rt) <- pass1 known (capp f (ev cx x')) as (i + 1) sols1
             Right (s, (i, Just (Left x')) : pre, rt)
       -- A successful fill is reusable only with a known domain. Test that
@@ -2949,8 +3064,8 @@ match cx p0 t0 sols0 = go (cxK cx) p0 t0 sols0
       , progressed t t' || progressed p p' -> go k p' t' sols
       -- otherwise one head step, as in conversion: the blocking definition,
       -- or the later of two (never inside, never a locked one)
-      | primHead p, t' <- whnf (cxLocks cx) t, progressed t t' -> go k p t' sols
-      | primHead t, p' <- whnf (cxLocks cx) p, progressed p p' -> go k p' t sols
+      | primHead p, t' <- force cx t, progressed t t' -> go k p t' sols
+      | primHead t, p' <- force cx p, progressed p p' -> go k p' t sols
       | otherwise -> sols
   notPair v = case whnfFolded v of
     VPair{} -> False
@@ -3127,24 +3242,14 @@ freeNamesE e0 = go [] e0
   go bs e = case e of
     Var x        -> [ x | x `notElem` bs ]
     U l          -> lv bs l
-    App a b      -> go bs a ++ go bs b
-    Lam x b      -> go (x : bs) b
+    Lam x a b    -> go bs a ++ go (x : bs) b
     Pi x a b     -> go bs a ++ go (x : bs) b
     Sig x a b    -> go bs a ++ go (x : bs) b
     Let us b     -> let bs' = [ unitName u | u <- us ] ++ bs
                     in concat [ go bs' a ++ go bs' t | UDef _ _ a t <- us ] ++ go bs' b
     Sum _ ix cs -> tel bs ix ++ concat [ tel bs t ++ concatMap (go (map fst t ++ bs)) es | (_, t, es) <- cs ]
-    Con _ as     -> concatMap (go bs) as
     Split _ _ br _ -> concat [ go (xs ++ recNames rs ++ bs) b | (_, (xs, rs, b)) <- br ]
-    Pair a b     -> go bs a ++ go bs b
-    Fst a        -> go bs a
-    Snd a        -> go bs a
-    Proj a _     -> go bs a
-    ProjU a _    -> go bs a
     Mem m as _ a -> me bs m ++ concatMap (arg bs) as ++ go bs a
-    Id a x y     -> go bs a ++ go bs x ++ go bs y
-    Refl a       -> go bs a
-    IdJ a x c d y p -> concatMap (go bs) [a, x, c, d, y, p]
     LPi x a      -> go (x : bs) a
     LLam x a     -> go (x : bs) a
     LApp a l     -> go bs a ++ lv bs l
@@ -3152,7 +3257,7 @@ freeNamesE e0 = go [] e0
     Acc m _      -> me bs m
     SegT m fs    -> me bs m ++ concat [ arg bs a | (_, a) <- fs ]
     New m        -> me bs m
-    Hole         -> []
+    _            -> concatMap (go bs) (subExps e)
   tel _ [] = []
   tel bs ((x, a) : t) = go bs a ++ tel (x : bs) t
   lv bs l = case l of
@@ -3181,6 +3286,7 @@ quoteBlame cx v0 = go (scopeOf cx) v0
       [] -> showV cx v
   kids v = case v of
     VApp f a -> [f, a]
+    VLam a _ -> [a]
     VInst m r -> [ lookupDyn r x | x <- termParams (modUnits m) ]
     VPi a _ -> [a]
     VSig a _ -> [a]
@@ -3254,12 +3360,12 @@ quoteWith sc v0 = case v0 of
     -- redex with a lambda head)
     (hd@(VRef{}), as) -> case quoteWith sc { scUnfold = False } hd of
       Just h -> foldl App h <$> mapM q as
-      Nothing | scUnfold sc -> quoteWith sc (whnf Set.empty v0)
+      Nothing | scUnfold sc -> quoteWith sc (whnfC False (const True) v0)
               | otherwise -> Nothing
     _ -> App <$> q f <*> q a
   VPi a f -> binder (\x b -> Pi x <$> q a <*> b) f
   VSig a f -> binder (\x b -> Sig x <$> q a <*> b) f
-  VLam f -> binder (\x b -> Lam x <$> b) f
+  VLam a f -> binder (\x b -> Lam x <$> q a <*> b) f
   VId a x y -> Id <$> q a <*> q x <*> q y
   VRefl a -> Refl <$> q a
   VCon c as -> Con c <$> mapM q as
@@ -3380,7 +3486,7 @@ quoteWith sc v0 = case v0 of
     _ -> Nothing
    where
     canonicalRecs fid items = walk (unf (lookupVal r fid)) items
-    unf = whnf Set.empty
+    unf = whnfC False (const True)
     walk _ [] = True
     walk v (it : rest) = case it of
       ["v", x] -> walk (unf (app v (lookupDyn r x))) rest

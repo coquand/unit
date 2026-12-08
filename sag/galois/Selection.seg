@@ -1,0 +1,154 @@
+-- Selecting a basis from a spanning family, over a discrete field.
+-- Informal proof.  R is a ring with 1 /= 0 in which every element is 0 or
+-- a unit.  Let v_1 .. v_N span R^(n+1), with coefficients c(x).
+--  (pivot) e_0 = sum_j c_j v_j, so sum_j c_j v_j0 = 1; not all v_j0 are 0
+--      (else 1 = 0), so some v_p0 is a unit, v_p0 w = 1.
+--  (reduce) v'_j = v_j - v_j0 w v_p has coordinate 0 equal to 0; its lower
+--      coordinates L_j span R^n: for y, with x = (0, y),
+--      sum c_j L_j = y - (sum c_j v_j0) w (v_p)_lower = y.
+--  (recurse) Select s' with L_s' a basis of R^n; then (v_p, v_s') is a
+--      basis of R^(n+1):
+--      spanning: x = (x_0 - S) w v_p + sum_i d_i v_s'i, where d = coordinates
+--        of the lower part of x - x_0 w v_p and S = sum_i d_i v_s'i,0;
+--      independence: if d0 v_p + sum d_i v_s'i = 0, the lower parts give
+--        sum d_i L_s'i = 0, so d = 0, and then d0 v_p0 = 0, so d0 = 0.
+level l ; open Base ; open Prelude[l] ; open Paths[l] ; open FinChoice[l] ;
+module A7 = Alg73[l] ;
+
+data Or (P Q : U l) : U l = left (p : P) | right (q : Q) ;
+
+module Over (Rg : A7.CRing) (dec : (a : Rg.R) -> Or (Id Rg.R a Rg.z) (A7.RA[Rg].unit a)) (nontrivial : Id Rg.R Rg.o Rg.z -> Empty) {
+ open Rg ;
+ module RA = A7.RA[Rg] ;
+ module V = Vandermonde[l].Over[Rg] ;
+ module MR = V.MR ; module FR = V.FR ;
+ sum (n : Nat) (f : Fin n -> R) : R = V.sum n f ;
+ -- combinations of a family of vectors
+ comb (n N : Nat) (v : Fin N -> V.Vec n) (c : Fin N -> R) (k : Fin n) : R = sum N (\ j -> mul (c j) (v j k)) ;
+ Spans (n N : Nat) (v : Fin N -> V.Vec n) : U l =
+  (coord : V.Vec n -> Fin N -> R) * ((x : V.Vec n) (k : Fin n) -> Id R (comb n N v (coord x) k) (x k)) ;
+ Independent (n : Nat) (u : Fin n -> V.Vec n) : U l =
+  (d : V.Vec n) -> ((k : Fin n) -> Id R (comb n n u d k) z) -> (i : Fin n) -> Id R (d i) z ;
+ Select (n N : Nat) (v : Fin N -> V.Vec n) : U l =
+  (s : Fin n -> Fin N) * Spans n n (\ i -> v (s i)) * Independent n (\ i -> v (s i)) ;
+ -- finite search
+ Found (N : Nat) (f : Fin N -> R) : U l = Or ((p : Fin N) * RA.unit (f p)) ((j : Fin N) -> Id R (f j) z) ;
+ found-rest (N : Nat) (f : Fin (suc N) -> R) (h : Id R (f none) z) : Found N (\ j -> f (some j)) -> Found (suc N) f = split {
+  left q -> left (some q.1,q.2) ;
+  right a -> right (combine N (\ j -> Id R (f j) z) h a) } ;
+ found-cons (N : Nat) (f : Fin (suc N) -> R) (rest : Found N (\ j -> f (some j))) : Or (Id R (f none) z) (RA.unit (f none)) -> Found (suc N) f = split {
+  left h -> found-rest N f h rest ;
+  right u -> left (none,u) } ;
+ find : (N : Nat) (f : Fin N -> R) -> Found N f = split {
+  zero -> \ f -> right (\ j -> absurd _ j) ;
+  suc N | r -> \ f -> found-cons N f (r (\ j -> f (some j))) (dec (f none)) } ;
+ -- ring identities used below
+ lin-sub (n : Nat) (d a b : Fin n -> R) (t : R) :
+  Id R (sum n (\ i -> mul (d i) (V.sub (a i) (mul (b i) t)))) (V.sub (sum n (\ i -> mul (d i) (a i))) (mul (sum n (\ i -> mul (d i) (b i))) t)) =
+  transH (MR.sum-ext n (\ i -> mul (d i) (V.sub (a i) (mul (b i) t))) (\ i -> V.sub (mul (d i) (a i)) (mul t (mul (d i) (b i))))
+    (\ i -> transH (V.dist-sub (d i) (a i) (mul (b i) t))
+      (apH (V.sub (mul (d i) (a i))) (transH (mulA (d i) (b i) t) (mulC (mul (d i) (b i)) t)))))
+   (transH (symH (MR.sum-sub n (\ i -> mul (d i) (a i)) (\ i -> mul t (mul (d i) (b i)))))
+    (apH (V.sub (sum n (\ i -> mul (d i) (a i)))) (transH (symH (MR.sum-sm t n (\ i -> mul (d i) (b i))))
+      (mulC t (sum n (\ i -> mul (d i) (b i))))))) ;
+ neg-mul (a b : R) : Id R (mul (neg a) b) (neg (mul a b)) =
+  transH (mulC (neg a) b) (transH (MR.sm-neg b a) (apH neg (mulC b a))) ;
+ neg-sub (a b : R) : Id R (neg (V.sub a b)) (V.sub b a) = MR.neg-sub a b ;
+ -- (a - b) t + (b t + s) = a t + s
+ rejoin (a b t s : R) : Id R (add (mul (V.sub a b) t) (add (mul b t) s)) (add (mul a t) s) = calc R {
+  add (mul (V.sub a b) t) (add (mul b t) s) =< addA (mul (V.sub a b) t) (mul b t) s > add (add (mul (V.sub a b) t) (mul b t)) s
+   =< apH (\ u -> add u s) (symH (RA.rdist (V.sub a b) b t)) > add (mul (add (V.sub a b) b) t) s
+   =< apH (\ u -> add (mul u t) s) (symH (V.sub-add a b)) > add (mul a t) s } ;
+ -- u = s + t*  where  s = u - t: sum of a difference and the subtrahend
+ split-sum (u t : R) : Id R u (add t (V.sub u t)) =
+  transH (V.sub-add u t) (addC (V.sub u t) t) ;
+
+ module Step (n N : Nat) (v : Fin N -> V.Vec (suc n)) (sp : Spans (suc n) N v)
+  (p : Fin N) (w : R) (pw : Id R (mul (v p none) w) o) {
+  wp (k : Fin (suc n)) : R = mul w (v p k) ;
+  wp-none : Id R (wp none) o = transH (mulC w (v p none)) pw ;
+  reduced (j : Fin N) (k : Fin (suc n)) : R = V.sub (v j k) (mul (v j none) (wp k)) ;
+  reduced-none (j : Fin N) : Id R (reduced j none) z =
+   transH (apH (\ u -> V.sub (v j none) (mul (v j none) u)) wp-none) (transH (apH (V.sub (v j none)) (mulO (v j none))) (V.sub-self (v j none))) ;
+  lower (j : Fin N) : V.Vec n = \ i -> reduced j (some i) ;
+  -- the coefficients of a lower vector y: those of (0, y)
+  lift (y : V.Vec n) : V.Vec (suc n) = V.cons n z y ;
+  lower-coord (y : V.Vec n) : Fin N -> R = sp.1 (lift y) ;
+  first (y : V.Vec n) : Id R (sum N (\ j -> mul (lower-coord y j) (v j none))) z = sp.2 (lift y) none ;
+  apH2' {a a' b b' : R} (q : Id R a a') (q' : Id R b b') : Id R (V.sub a b) (V.sub a' b') = V.apH2 V.sub q q' ;
+  lower-spans : Spans n N lower = (lower-coord,\ y i ->
+   transH (lin-sub N (lower-coord y) (\ j -> v j (some i)) (\ j -> v j none) (wp (some i)))
+    (transH (apH2' (sp.2 (lift y) (some i)) (transH (apH (\ u -> mul u (wp (some i))) (first y)) (transH (mulC z (wp (some i))) (RA.mul-zero (wp (some i))))))
+     (transH (apH (add (y i)) (MR.mneg-z)) (addZ (y i))))) ;
+  module Up (s' : Fin n -> Fin N) (spans' : Spans n n (\ i -> lower (s' i))) (indep' : Independent n (\ i -> lower (s' i))) {
+   s : Fin (suc n) -> Fin N = combine n (\ i -> Fin N) p s' ;
+   -- the lower coordinates of x - x_0 w v_p
+   rest (x : V.Vec (suc n)) : V.Vec n = \ i -> V.sub (x (some i)) (mul (x none) (wp (some i))) ;
+   d (x : V.Vec (suc n)) : V.Vec n = spans'.1 (rest x) ;
+   S (x : V.Vec (suc n)) : R = sum n (\ i -> mul (d x i) (v (s' i) none)) ;
+   coord (x : V.Vec (suc n)) : V.Vec (suc n) = V.cons n (mul (V.sub (x none) (S x)) w) (d x) ;
+   apH2 (f : R -> R -> R) {a a' b b' : R} (q : Id R a a') (q' : Id R b b') : Id R (f a b) (f a' b') = V.apH2 f q q' ;
+   -- sum_i d_i v_s'i k = S (w v_p k) + sum_i d_i v'_s'i k
+   expand (x : V.Vec (suc n)) (k : Fin (suc n)) :
+    Id R (sum n (\ i -> mul (d x i) (v (s' i) k))) (add (mul (S x) (wp k)) (sum n (\ i -> mul (d x i) (reduced (s' i) k)))) =
+    transH (split-sum (sum n (\ i -> mul (d x i) (v (s' i) k))) (mul (S x) (wp k)))
+     (apH (add (mul (S x) (wp k))) (symH (lin-sub n (d x) (\ i -> v (s' i) k) (\ i -> v (s' i) none) (wp k)))) ;
+   reduced-sum-none (x : V.Vec (suc n)) : Id R (sum n (\ i -> mul (d x i) (reduced (s' i) none))) z =
+    transH (MR.sum-ext n (\ i -> mul (d x i) (reduced (s' i) none)) (\ i -> z)
+      (\ i -> transH (apH (mul (d x i)) (reduced-none (s' i))) (RA.mul-zero (d x i)))) (FR.sum-zero n) ;
+   total (x : V.Vec (suc n)) (k : Fin (suc n)) :
+    Id R (comb (suc n) (suc n) (\ i -> v (s i)) (coord x) k) (add (mul (x none) (wp k)) (sum n (\ i -> mul (d x i) (reduced (s' i) k)))) =
+    transH (apH2 add (symH (mulA (V.sub (x none) (S x)) w (v p k))) (expand x k))
+     (rejoin (x none) (S x) (wp k) (sum n (\ i -> mul (d x i) (reduced (s' i) k)))) ;
+   at : (x : V.Vec (suc n)) (k : Fin (suc n)) -> Id R (comb (suc n) (suc n) (\ i -> v (s i)) (coord x) k) (x k) = \ x -> split {
+    none -> transH (total x none) (transH (apH2 add (transH (apH (mul (x none)) wp-none) (mulO (x none))) (reduced-sum-none x)) (addZ (x none))) ;
+    some k -> transH (total x (some k)) (transH (apH (add (mul (x none) (wp (some k)))) (spans'.2 (rest x) k))
+     (transH (addC (mul (x none) (wp (some k))) (rest x k)) (symH (V.sub-add (x (some k)) (mul (x none) (wp (some k))))))) } ;
+   spans : Spans (suc n) (suc n) (\ i -> v (s i)) = (coord,at) ;
+   -- independence
+   module Indep (e : V.Vec (suc n)) (h : (k : Fin (suc n)) -> Id R (comb (suc n) (suc n) (\ i -> v (s i)) e k) z) {
+    e' : V.Vec n = \ i -> e (some i) ;
+    T : R = sum n (\ i -> mul (e' i) (v (s' i) none)) ;
+    -- e0 v_p0 + T = 0, so T = -(e0 v_p0)
+    T-neg : Id R T (neg (mul (e none) (v p none))) = MR.mneg-uniq (mul (e none) (v p none)) T (h none) ;
+    low (k : Fin n) : Id R (comb n n (\ i -> lower (s' i)) e' k) z = calc R {
+     comb n n (\ i -> lower (s' i)) e' k
+     =< lin-sub n e' (\ i -> v (s' i) (some k)) (\ i -> v (s' i) none) (wp (some k)) >
+      V.sub (sum n (\ i -> mul (e' i) (v (s' i) (some k)))) (mul T (wp (some k)))
+     =< apH2' (MR.mneg-uniq (mul (e none) (v p (some k))) (sum n (\ i -> mul (e' i) (v (s' i) (some k)))) (h (some k)))
+       (apH (\ u -> mul u (wp (some k))) T-neg) >
+      V.sub (neg (mul (e none) (v p (some k)))) (mul (neg (mul (e none) (v p none))) (wp (some k)))
+     =< apH (V.sub (neg (mul (e none) (v p (some k))))) (transH (neg-mul (mul (e none) (v p none)) (wp (some k)))
+       (apH neg (transH (symH (mulA (e none) (v p none) (wp (some k))))
+        (apH (mul (e none)) (transH (mulA (v p none) w (v p (some k))) (transH (apH (\ u -> mul u (v p (some k))) pw) (RA.ol (v p (some k))))))))) >
+      V.sub (neg (mul (e none) (v p (some k)))) (neg (mul (e none) (v p (some k))))
+     =< V.sub-self (neg (mul (e none) (v p (some k)))) > z } ;
+    lower-zero : (i : Fin n) -> Id R (e' i) z = indep' e' low ;
+    T-zero : Id R T z = transH (MR.sum-ext n (\ i -> mul (e' i) (v (s' i) none)) (\ i -> z)
+     (\ i -> transH (apH (\ u -> mul u (v (s' i) none)) (lower-zero i)) (transH (mulC z (v (s' i) none)) (RA.mul-zero (v (s' i) none))))) (FR.sum-zero n) ;
+    head : Id R (e none) z = V.unit-cancel (v p none) w (e none) pw
+     (transH (mulC (v p none) (e none)) (transH (symH (addZ (mul (e none) (v p none)))) (transH (apH (add (mul (e none) (v p none))) (symH T-zero)) (h none)))) ;
+    all : (i : Fin (suc n)) -> Id R (e i) z = split { none -> head ; some i -> lower-zero i } ;
+   } ;
+   indep : Independent (suc n) (\ i -> v (s i)) = \ e h -> Indep[e,h].all ;
+   result : Select (suc n) N v = (s,spans,indep) ;
+  } ;
+ } ;
+ -- the unit vector e_0
+ e0 (n : Nat) : V.Vec (suc n) = V.cons n o (\ i -> z) ;
+ module Pivot (n N : Nat) (v : Fin N -> V.Vec (suc n)) (sp : Spans (suc n) N v) {
+  c : Fin N -> R = sp.1 (e0 n) ;
+  one : Id R (sum N (\ j -> mul (c j) (v j none))) o = sp.2 (e0 n) none ;
+  none-zero (a : (j : Fin N) -> Id R (v j none) z) : Empty = nontrivial (transH (symH one)
+   (transH (MR.sum-ext N (\ j -> mul (c j) (v j none)) (\ j -> z) (\ j -> transH (apH (mul (c j)) (a j)) (RA.mul-zero (c j)))) (FR.sum-zero N))) ;
+ } ;
+ select-at (n N : Nat) (v : Fin N -> V.Vec (suc n)) (sp : Spans (suc n) N v)
+  (rec : (v' : Fin N -> V.Vec n) -> Spans n N v' -> Select n N v') : Found N (\ j -> v j none) -> Select (suc n) N v = split {
+  left q -> Step[n,N,v,sp,q.1,q.2.1,q.2.2].Up[(rec Step[n,N,v,sp,q.1,q.2.1,q.2.2].lower Step[n,N,v,sp,q.1,q.2.1,q.2.2].lower-spans).1,
+    (rec Step[n,N,v,sp,q.1,q.2.1,q.2.2].lower Step[n,N,v,sp,q.1,q.2.1,q.2.2].lower-spans).2.1,
+    (rec Step[n,N,v,sp,q.1,q.2.1,q.2.2].lower Step[n,N,v,sp,q.1,q.2.1,q.2.2].lower-spans).2.2].result ;
+  right a -> absurd _ (Pivot[n,N,v,sp].none-zero a) } ;
+ select : (n N : Nat) (v : Fin N -> V.Vec n) -> Spans n N v -> Select n N v = split {
+  zero -> \ N v sp -> (\ i -> absurd (Fin N) i,(\ x i -> absurd R i,\ x k -> absurd _ k),\ d h i -> absurd _ i) ;
+  suc n | r -> \ N v sp -> select-at n N v sp (r N) (find N (\ j -> v j none)) } ;
+} ;

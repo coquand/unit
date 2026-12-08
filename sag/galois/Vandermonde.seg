@@ -1,0 +1,241 @@
+-- Polynomials as coefficient vectors, and the Vandermonde matrix.
+-- Informal proof.
+--  A vector p : Fin n -> R is the polynomial sum_i p_i Y^i; ev p t is its
+--  value, and Horner: ev (p0, p') t = p0 + t ev p' t.
+--  (division) For p with n+1 coefficients and a in R there is q with n
+--      coefficients and  p(t) = (t - a) q(t) + p(a):  q = (p'(a), q'),
+--      where q' divides p' (induction, the identity
+--      p0 + t((t-a)E + v) = (t-a)(v + tE) + (p0 + a v)).
+--  (recover) If q = 0 and p(a) = 0 then p = 0: p' = 0 by induction, and
+--      p0 = p(a) - a p'(a) = 0.
+--  (vanish) If p has n coefficients and vanishes at n points whose
+--      differences are units, then p = 0: divide by Y - a_0; the quotient
+--      vanishes at the others (cancel the unit a_k - a_0), so is 0.
+--  (square) If M N = 1 where N_ik = (r_k)^i and the r_k are separated, then
+--      N M = 1: each row of N M - 1 is a polynomial vanishing at every r_k,
+--      since (N M - 1) N = N (M N) - N = 0.
+--  (product) The coefficients of prod_j (Y - b_j), with
+--      (Y - a)(p0 + Y p') = -a p0 + Y (p0 + (Y - a) p').
+level l ; open Base ; open Prelude[l] ; open Paths[l] ; open FinChoice[l] ;
+module A7 = Alg73[l] ;
+
+data Dec (A : U l) : U l = yes (a : A) | no (k : A -> Empty) ;
+dec-some (n : Nat) (a b : Fin n) : Dec (Id (Fin n) a b) -> Dec (Id (Fin (suc n)) (some a) (some b)) = split {
+ yes p -> yes (apH (\ x -> some x) p) ;
+ no k -> no (\ p -> k (FinSums[l].some-inj (Fin n) a b p)) } ;
+dec-fin : (n : Nat) (a b : Fin n) -> Dec (Id (Fin n) a b) = split {
+ zero -> \ a b -> absurd _ a ;
+ suc n | r -> split {
+  none -> split { none -> yes (refl none) ; some b -> no (FinSums[l].none-some (Fin n) b) } ;
+  some a -> split { none -> no (FinSums[l].some-none (Fin n) a) ;
+   some b -> dec-some n a b (r a b) } } } ;
+
+module Over (Rg : A7.CRing) {
+ open Rg ;
+ module RA = A7.RA[Rg] ;
+ Reg : A7.Mod[Rg] = A7.Reg[Rg].reg ;
+ module MR = A7.MA[Rg,Reg] ;
+ module FR = FinSums[l].Over[Rg,Reg] ;
+ sum (n : Nat) (f : Fin n -> R) : R = MR.sumM n f ;
+ sub (a b : R) : R = add a (neg b) ;
+ sub-add (t a : R) : Id R t (add (sub t a) a) = calc R {
+  t =< symH (addZ t) > add t z
+   =< apH (add t) (symH (transH (addC (neg a) a) (addN a))) > add t (add (neg a) a)
+   =< addA t (neg a) a > add (sub t a) a } ;
+ sub-self (a : R) : Id R (sub a a) z = addN a ;
+ apH2 (f : R -> R -> R) {a a' b b' : R} (p : Id R a a') (q : Id R b b') : Id R (f a b) (f a' b') =
+  transH (apH (\ u -> f u b) p) (apH (f a') q) ;
+ dist-sub (c a b : R) : Id R (mul c (sub a b)) (sub (mul c a) (mul c b)) =
+  transH (dist c a (neg b)) (apH (add (mul c a)) (MR.sm-neg c b)) ;
+ Vec (n : Nat) : U l = Fin n -> R ;
+ cons (n : Nat) (v : R) (w : Vec n) : Vec (suc n) = FinChoice[l].combine n (\ i -> R) v w ;
+ -- powers and values
+ pv : (n : Nat) -> Fin n -> R -> R = split {
+  zero -> \ i t -> absurd R i ;
+  suc n | r -> split { none -> \ t -> o ; some i -> \ t -> mul t (r i t) } } ;
+ ev (n : Nat) (p : Vec n) (t : R) : R = sum n (\ i -> mul (p i) (pv n i t)) ;
+ horner (n : Nat) (p : Vec (suc n)) (t : R) :
+  Id R (ev (suc n) p t) (add (p none) (mul t (ev n (\ i -> p (some i)) t))) =
+  transH (apH (\ u -> add u (sum n (\ i -> mul (p (some i)) (mul t (pv n i t))))) (mulO (p none)))
+   (apH (add (p none)) (transH (MR.sum-ext n (\ i -> mul (p (some i)) (mul t (pv n i t))) (\ i -> mul t (mul (p (some i)) (pv n i t)))
+      (\ i -> RA.mul-swap (p (some i)) t (pv n i t)))
+     (symH (MR.sum-sm t n (\ i -> mul (p (some i)) (pv n i t)))))) ;
+ ev-zero (n : Nat) (p : Vec n) (h : (i : Fin n) -> Id R (p i) z) (t : R) : Id R (ev n p t) z =
+  transH (MR.sum-ext n (\ i -> mul (p i) (pv n i t)) (\ i -> z)
+    (\ i -> transH (apH (\ u -> mul u (pv n i t)) (h i)) (transH (mulC z (pv n i t)) (RA.mul-zero (pv n i t)))))
+   (FR.sum-zero n) ;
+ -- (division)
+ rearr (p x y w : R) : Id R (add p (add x (add y w))) (add (add y x) (add p w)) = calc R {
+  add p (add x (add y w)) =< apH (add p) (FR.left-swap x y w) > add p (add y (add x w))
+   =< FR.left-swap p y (add x w) > add y (add p (add x w))
+   =< apH (add y) (FR.left-swap p x w) > add y (add x (add p w))
+   =< addA y x (add p w) > add (add y x) (add p w) } ;
+ div-step (p0 t a v e : R) :
+  Id R (add p0 (mul t (add (mul (sub t a) e) v))) (add (mul (sub t a) (add v (mul t e))) (add p0 (mul a v))) = calc R {
+  add p0 (mul t (add (mul (sub t a) e) v))
+   =< apH (add p0) (dist t (mul (sub t a) e) v) > add p0 (add (mul t (mul (sub t a) e)) (mul t v))
+   =< apH (\ u -> add p0 (add u (mul t v))) (RA.mul-swap t (sub t a) e) > add p0 (add (mul (sub t a) (mul t e)) (mul t v))
+   =< apH (\ u -> add p0 (add (mul (sub t a) (mul t e)) (mul u v))) (sub-add t a) >
+    add p0 (add (mul (sub t a) (mul t e)) (mul (add (sub t a) a) v))
+   =< apH (\ u -> add p0 (add (mul (sub t a) (mul t e)) u)) (RA.rdist (sub t a) a v) >
+    add p0 (add (mul (sub t a) (mul t e)) (add (mul (sub t a) v) (mul a v)))
+   =< rearr p0 (mul (sub t a) (mul t e)) (mul (sub t a) v) (mul a v) >
+    add (add (mul (sub t a) v) (mul (sub t a) (mul t e))) (add p0 (mul a v))
+   =< apH (\ u -> add u (add p0 (mul a v))) (symH (dist (sub t a) v (mul t e))) >
+    add (mul (sub t a) (add v (mul t e))) (add p0 (mul a v)) } ;
+ div : (n : Nat) -> Vec (suc n) -> R -> Vec n = split {
+  zero -> \ p a i -> absurd R i ;
+  suc m | r -> \ p a -> cons m (ev (suc m) (\ i -> p (some i)) a) (r (\ i -> p (some i)) a) } ;
+ div-eq : (n : Nat) (p : Vec (suc n)) (a t : R) ->
+  Id R (ev (suc n) p t) (add (mul (sub t a) (ev n (div n p a) t)) (ev (suc n) p a)) = split {
+  zero -> \ p a t -> calc R {
+   ev (suc zero) p t =< horner zero p t > add (p none) (mul t z)
+    =< apH (add (p none)) (RA.mul-zero t) > add (p none) z
+    =< symH (RA.zl (add (p none) z)) > add z (add (p none) z)
+    =< apH (\ u -> add u (add (p none) z)) (symH (RA.mul-zero (sub t a))) > add (mul (sub t a) z) (add (p none) z)
+    =< apH (\ u -> add (mul (sub t a) z) (add (p none) u)) (symH (RA.mul-zero a)) > add (mul (sub t a) z) (add (p none) (mul a z))
+    =< apH (add (mul (sub t a) z)) (symH (horner zero p a)) > add (mul (sub t a) z) (ev (suc zero) p a) } ;
+  suc m | r -> \ p a t -> calc R {
+   ev (suc (suc m)) p t =< horner (suc m) p t > add (p none) (mul t (ev (suc m) (\ i -> p (some i)) t))
+    =< apH (\ u -> add (p none) (mul t u)) (r (\ i -> p (some i)) a t) >
+     add (p none) (mul t (add (mul (sub t a) (ev m (div m (\ i -> p (some i)) a) t)) (ev (suc m) (\ i -> p (some i)) a)))
+    =< div-step (p none) t a (ev (suc m) (\ i -> p (some i)) a) (ev m (div m (\ i -> p (some i)) a) t) >
+     add (mul (sub t a) (add (ev (suc m) (\ i -> p (some i)) a) (mul t (ev m (div m (\ i -> p (some i)) a) t))))
+      (add (p none) (mul a (ev (suc m) (\ i -> p (some i)) a)))
+    =< symH (apH2 (\ u w -> add (mul (sub t a) u) w) (horner m (div (suc m) p a) t) (horner (suc m) p a)) >
+     add (mul (sub t a) (ev (suc m) (div (suc m) p a) t)) (ev (suc (suc m)) p a) } } ;
+ -- (recover)
+ recover : (n : Nat) (p : Vec (suc n)) (a : R) -> ((i : Fin n) -> Id R (div n p a i) z) ->
+  Id R (ev (suc n) p a) z -> (i : Fin (suc n)) -> Id R (p i) z = split {
+  zero -> \ p a hq hv -> split {
+   none -> transH (symH (transH (apH (add (p none)) (RA.mul-zero a)) (addZ (p none)))) (transH (symH (horner zero p a)) hv) ;
+   some j -> absurd _ j } ;
+  suc m | r -> \ p a hq hv -> split {
+   none -> calc R {
+    p none =< symH (addZ (p none)) > add (p none) z
+     =< apH (add (p none)) (symH (transH (apH (mul a) (hq none)) (RA.mul-zero a))) > add (p none) (mul a (ev (suc m) (\ i -> p (some i)) a))
+     =< symH (horner (suc m) p a) > ev (suc (suc m)) p a
+     =< hv > z } ;
+   some i -> r (\ j -> p (some j)) a (\ j -> hq (some j)) (hq none) i } } ;
+ -- (vanish)
+ unit-cancel (u y e : R) (hu : Id R (mul u y) o) (h : Id R (mul u e) z) : Id R e z =
+  MR.unit-kill u y hu e h ;
+ Separated (n : Nat) (a : Vec n) : U l = (j k : Fin n) -> (Id (Fin n) j k -> Empty) -> RA.unit (sub (a j) (a k)) ;
+ vanish : (n : Nat) (p : Vec n) (a : Vec n) -> Separated n a -> ((k : Fin n) -> Id R (ev n p (a k)) z) ->
+  (i : Fin n) -> Id R (p i) z = split {
+  zero -> \ p a sep h i -> absurd _ i ;
+  suc m | r -> \ p a sep h -> recover m p (a none)
+   (r (div m p (a none)) (\ k -> a (some k))
+     (\ j k ne -> sep (some j) (some k) (\ q -> ne (FinSums[l].some-inj (Fin m) j k q)))
+     (\ k -> unit-cancel (sub (a (some k)) (a none)) (sep (some k) none (FinSums[l].some-none (Fin m) k)).1
+       (ev m (div m p (a none)) (a (some k))) (sep (some k) none (FinSums[l].some-none (Fin m) k)).2
+       (transH (symH (addZ (mul (sub (a (some k)) (a none)) (ev m (div m p (a none)) (a (some k))))))
+        (transH (apH (add (mul (sub (a (some k)) (a none)) (ev m (div m p (a none)) (a (some k))))) (symH (h none)))
+         (transH (symH (div-eq m p (a none) (a (some k)))) (h (some k)))))))
+   (h none) } ;
+ -- the identity matrix
+ kron : (n : Nat) -> Fin n -> Fin n -> R = split {
+  zero -> \ i j -> z ;
+  suc n | r -> split { none -> split { none -> o ; some j -> z } ; some i -> split { none -> z ; some j -> r i j } } } ;
+ kron-r : (n : Nat) (v : Vec n) (j : Fin n) -> Id R (sum n (\ i -> mul (v i) (kron n i j))) (v j) = split {
+  zero -> \ v j -> absurd _ j ;
+  suc n | r -> \ v -> split {
+   none -> transH (apH2 add (mulO (v none)) (transH (MR.sum-ext n (\ i -> mul (v (some i)) z) (\ i -> z) (\ i -> RA.mul-zero (v (some i)))) (FR.sum-zero n)))
+    (addZ (v none)) ;
+   some j -> transH (apH2 add (RA.mul-zero (v none)) (r (\ i -> v (some i)) j)) (RA.zl (v (some j))) } } ;
+ kron-l : (n : Nat) (w : Vec n) (i : Fin n) -> Id R (sum n (\ j -> mul (kron n i j) (w j))) (w i) = split {
+  zero -> \ w i -> absurd _ i ;
+  suc n | r -> \ w -> split {
+   none -> transH (apH2 add (RA.ol (w none)) (transH (MR.sum-ext n (\ j -> mul z (w (some j))) (\ j -> z)
+      (\ j -> transH (mulC z (w (some j))) (RA.mul-zero (w (some j))))) (FR.sum-zero n)))
+    (addZ (w none)) ;
+   some i -> transH (apH2 add (transH (mulC z (w none)) (RA.mul-zero (w none))) (r (\ j -> w (some j)) i)) (RA.zl (w (some i))) } } ;
+ kron-diag : (n : Nat) (i : Fin n) -> Id R (kron n i i) o = split {
+  zero -> \ i -> absurd _ i ;
+  suc n | r -> split { none -> refl o ; some i -> r i } } ;
+ kron-off : (n : Nat) (i j : Fin n) -> (Id (Fin n) i j -> Empty) -> Id R (kron n i j) z = split {
+  zero -> \ i -> absurd _ i ;
+  suc n | r -> split {
+   none -> split { none -> \ ne -> absurd _ (ne (refl none)) ; some j -> \ ne -> refl z } ;
+   some i -> split { none -> \ ne -> refl z ; some j -> \ ne -> r i j (\ q -> ne (apH (\ x -> some x) q)) } } } ;
+ -- (square)
+ module Square (n : Nat) (M : Fin n -> Fin n -> R) (r : Vec n) (sep : Separated n r)
+  (mn : (h k : Fin n) -> Id R (sum n (\ i -> mul (M h i) (pv n i (r k)))) (kron n h k)) {
+  D (i j : Fin n) : R = sum n (\ k -> mul (pv n i (r k)) (M k j)) ;
+  row (i : Fin n) : Vec n = \ j -> sub (D i j) (kron n i j) ;
+  DN (i k' : Fin n) : Id R (sum n (\ j -> mul (D i j) (pv n j (r k')))) (pv n i (r k')) = calc R {
+   sum n (\ j -> mul (D i j) (pv n j (r k')))
+   =< MR.sum-ext n (\ j -> mul (D i j) (pv n j (r k'))) (\ j -> sum n (\ k -> mul (pv n i (r k)) (mul (M k j) (pv n j (r k')))))
+     (\ j -> transH (mulC (D i j) (pv n j (r k')))
+       (transH (MR.sum-sm (pv n j (r k')) n (\ k -> mul (pv n i (r k)) (M k j)))
+        (MR.sum-ext n (\ k -> mul (pv n j (r k')) (mul (pv n i (r k)) (M k j))) (\ k -> mul (pv n i (r k)) (mul (M k j) (pv n j (r k'))))
+          (\ k -> transH (RA.mul-swap (pv n j (r k')) (pv n i (r k)) (M k j)) (apH (mul (pv n i (r k))) (mulC (pv n j (r k')) (M k j))))))) >
+    sum n (\ j -> sum n (\ k -> mul (pv n i (r k)) (mul (M k j) (pv n j (r k')))))
+   =< FR.sum-swap n n (\ j k -> mul (pv n i (r k)) (mul (M k j) (pv n j (r k')))) >
+    sum n (\ k -> sum n (\ j -> mul (pv n i (r k)) (mul (M k j) (pv n j (r k')))))
+   =< MR.sum-ext n (\ k -> sum n (\ j -> mul (pv n i (r k)) (mul (M k j) (pv n j (r k'))))) (\ k -> mul (pv n i (r k)) (kron n k k'))
+     (\ k -> transH (symH (MR.sum-sm (pv n i (r k)) n (\ j -> mul (M k j) (pv n j (r k'))))) (apH (mul (pv n i (r k))) (mn k k'))) >
+    sum n (\ k -> mul (pv n i (r k)) (kron n k k'))
+   =< kron-r n (\ k -> pv n i (r k)) k' > pv n i (r k') } ;
+  row-vanish (i k' : Fin n) : Id R (ev n (row i) (r k')) z = calc R {
+   ev n (row i) (r k')
+   =< MR.sum-ext n (\ j -> mul (row i j) (pv n j (r k'))) (\ j -> sub (mul (D i j) (pv n j (r k'))) (mul (kron n i j) (pv n j (r k'))))
+     (\ j -> transH (mulC (row i j) (pv n j (r k'))) (transH (dist-sub (pv n j (r k')) (D i j) (kron n i j))
+       (apH2 sub (mulC (pv n j (r k')) (D i j)) (mulC (pv n j (r k')) (kron n i j))))) >
+    sum n (\ j -> sub (mul (D i j) (pv n j (r k'))) (mul (kron n i j) (pv n j (r k'))))
+   =< symH (MR.sum-sub n (\ j -> mul (D i j) (pv n j (r k'))) (\ j -> mul (kron n i j) (pv n j (r k')))) >
+    sub (sum n (\ j -> mul (D i j) (pv n j (r k')))) (sum n (\ j -> mul (kron n i j) (pv n j (r k'))))
+   =< apH2 sub (DN i k') (kron-l n (\ j -> pv n j (r k')) i) > sub (pv n i (r k')) (pv n i (r k'))
+   =< sub-self (pv n i (r k')) > z } ;
+  nm (i j : Fin n) : Id R (D i j) (kron n i j) =
+   transH (symH (addZ (D i j))) (transH (apH (add (D i j)) (symH (transH (addC (neg (kron n i j)) (kron n i j)) (addN (kron n i j)))))
+    (transH (addA (D i j) (neg (kron n i j)) (kron n i j))
+     (transH (apH (\ u -> add u (kron n i j)) (vanish n (row i) r sep (row-vanish i) j)) (RA.zl (kron n i j))))) ;
+ } ;
+ -- (product)
+ prod : (m : Nat) -> Vec m -> R = split { zero -> \ f -> o ; suc m | r -> \ f -> mul (f none) (r (\ j -> f (some j))) } ;
+ prod-zero : (m : Nat) (f : Vec m) (j : Fin m) -> Id R (f j) z -> Id R (prod m f) z = split {
+  zero -> \ f j -> absurd _ j ;
+  suc m | r -> \ f -> split {
+   none -> \ h -> transH (apH (\ u -> mul u (prod m (\ j -> f (some j)))) h)
+    (transH (mulC z (prod m (\ j -> f (some j)))) (RA.mul-zero (prod m (\ j -> f (some j))))) ;
+   some j -> \ h -> transH (apH (mul (f none)) (r (\ i -> f (some i)) j h)) (RA.mul-zero (f none)) } } ;
+ prod-unit : (m : Nat) (f : Vec m) -> RA.unit (prod m f) -> (j : Fin m) -> RA.unit (f j) = split {
+  zero -> \ f u j -> absurd _ j ;
+  suc m | r -> \ f u -> split {
+   none -> (mul (prod m (\ j -> f (some j))) u.1,transH (mulA (f none) (prod m (\ j -> f (some j))) u.1) u.2) ;
+   some j -> r (\ i -> f (some i)) (mul (f none) u.1,RA.unit-r (f none) (prod m (\ i -> f (some i))) u.1 u.2) j } } ;
+ addc (m : Nat) (c : R) (w : Vec (suc m)) : Vec (suc m) = cons m (add c (w none)) (\ i -> w (some i)) ;
+ ev-addc (m : Nat) (c : R) (w : Vec (suc m)) (t : R) : Id R (ev (suc m) (addc m c w) t) (add c (ev (suc m) w t)) =
+  transH (horner m (addc m c w) t) (transH (symH (addA c (w none) (mul t (ev m (\ i -> w (some i)) t))))
+   (apH (add c) (symH (horner m w t)))) ;
+ linmul : (n : Nat) -> Vec n -> R -> Vec (suc n) = split {
+  zero -> \ p a i -> z ;
+  suc m | r -> \ p a -> cons (suc m) (mul (neg a) (p none)) (addc m (p none) (r (\ i -> p (some i)) a)) } ;
+ ev-linmul : (n : Nat) (p : Vec n) (a t : R) -> Id R (ev (suc n) (linmul n p a) t) (mul (sub t a) (ev n p t)) = split {
+  zero -> \ p a t -> transH (horner zero (linmul zero p a) t) (transH (apH (add z) (RA.mul-zero t))
+   (transH (addZ z) (symH (RA.mul-zero (sub t a))))) ;
+  suc m | r -> \ p a t -> calc R {
+   ev (suc (suc m)) (linmul (suc m) p a) t
+   =< horner (suc m) (linmul (suc m) p a) t > add (mul (neg a) (p none)) (mul t (ev (suc m) (addc m (p none) (linmul m (\ i -> p (some i)) a)) t))
+   =< apH (\ u -> add (mul (neg a) (p none)) (mul t u)) (transH (ev-addc m (p none) (linmul m (\ i -> p (some i)) a) t)
+     (apH (add (p none)) (r (\ i -> p (some i)) a t))) >
+    add (mul (neg a) (p none)) (mul t (add (p none) (mul (sub t a) (ev m (\ i -> p (some i)) t))))
+   =< apH (add (mul (neg a) (p none))) (dist t (p none) (mul (sub t a) (ev m (\ i -> p (some i)) t))) >
+    add (mul (neg a) (p none)) (add (mul t (p none)) (mul t (mul (sub t a) (ev m (\ i -> p (some i)) t))))
+   =< addA (mul (neg a) (p none)) (mul t (p none)) (mul t (mul (sub t a) (ev m (\ i -> p (some i)) t))) >
+    add (add (mul (neg a) (p none)) (mul t (p none))) (mul t (mul (sub t a) (ev m (\ i -> p (some i)) t)))
+   =< apH2 add (transH (addC (mul (neg a) (p none)) (mul t (p none))) (symH (RA.rdist t (neg a) (p none))))
+     (RA.mul-swap t (sub t a) (ev m (\ i -> p (some i)) t)) >
+    add (mul (sub t a) (p none)) (mul (sub t a) (mul t (ev m (\ i -> p (some i)) t)))
+   =< symH (dist (sub t a) (p none) (mul t (ev m (\ i -> p (some i)) t))) >
+    mul (sub t a) (add (p none) (mul t (ev m (\ i -> p (some i)) t)))
+   =< apH (mul (sub t a)) (symH (horner m p t)) > mul (sub t a) (ev (suc m) p t) } } ;
+ poly : (m : Nat) -> Vec m -> Vec (suc m) = split {
+  zero -> \ b i -> o ;
+  suc m | r -> \ b -> linmul (suc m) (r (\ j -> b (some j))) (b none) } ;
+ ev-poly : (m : Nat) (b : Vec m) (t : R) -> Id R (ev (suc m) (poly m b) t) (prod m (\ j -> sub t (b j))) = split {
+  zero -> \ b t -> transH (horner zero (poly zero b) t) (transH (apH (add o) (RA.mul-zero t)) (addZ o)) ;
+  suc m | r -> \ b t -> transH (ev-linmul (suc m) (poly m (\ j -> b (some j))) (b none) t)
+   (apH (mul (sub t (b none))) (r (\ j -> b (some j)) t)) } ;
+} ;

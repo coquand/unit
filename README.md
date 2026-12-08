@@ -73,6 +73,10 @@ The projector proof uses [admissible fixed-point induction](https://github.com/c
 The [étale note](doc/etale-gabber.pdf), [root-topology proof](doc/gabber-h2.pdf), and [checked development](sag/etale-gabber) give an internal proof of Gabber's theorem for étale stack gerbes over affine spectra in synthetic algebraic geometry: the sheafifications are constructed, and [Hilbert 90 reduces the étale case to the root topology](sag/etale-gabber/EtaleStacks.seg).
 The [new gluing argument](doc/gabber-recollement.pdf) uses elementary weak cancellation and an explicit clutching correction, avoiding general effectiveness, Bass cancellation, and reduction to noetherian rings; the complete Unit check covers 425 modules.
 
+### Serre's nonvanishing theorem for the 2-sphere
+
+The [note](doc/serre-s2.pdf) and [checked development](sag/serre-cups) prove that for every N there is a k > N and a k-dimensional loop of S² that is not trivial. S² is not a higher inductive type: only its universal property is assumed (a map out of S² is a point together with a 2-dimensional loop). The fibre of the Hopf map is shown to satisfy the corresponding universal property of S³, which has a non-trivial 2p-dimensional loop for every prime p, and this loop is carried down to S². The argument follows [V. Huhnin's proof in Cubical Agda](https://github.com/olympichek/cubical-serre). The development assumes univalence and replacement; the theorem is [`serre-S2`](sag/serre-cups/HopfS2.seg), and `./segc sag/serre-cups all` checks 146 modules in about 5 s.
+
 ### The book *Symmetry*
 
 [`symmetry/`](symmetry) formalises chapters 1–8 of [*Symmetry*](https://github.com/UniMath/SymmetryBook) (Bezem, Buchholtz, Cagne, Dundas, Grayson), following the book's [Rocq formalisation](https://github.com/UniMath/SymmetryBook/tree/cdc1dc873dda4ddc0373ca8696be7a299a1ca4cf/Formalization) as a blueprint. It covers univalent foundations and the circle, concrete groups as pointed connected groupoids, actions, Burnside's lemma and the orbit–stabilizer theorem, Cayley's theorem, Lagrange's theorem, categories with the Rezk completion, the equivalence between concrete and abstract groups with their homomorphisms and actions, heaps, and semidirect and wreath products. [Per-chapter indexes](symmetry/README.md) map the book's numbered items to declarations and list what is still open. The development assumes univalence and replacement. The three entry points have 11714, 2215 and 1270 declarations, including the imported libraries, and check in about 4 s, 0.5 s and 0.2 s on an Apple M4 Pro: `cd symmetry && python3 check.py --universe-tests`. On the same machine, the book's Rocq formalisation of chapters 2–8 builds in about 340 s with Rocq 9.1 and Coq-HoTT 9.1, one file at a time, against about 5 s for the corresponding Unit files:
@@ -334,6 +338,9 @@ for an internal proof that étale algebras are locally monic standard étale.
   [`postnikov-presentation.pdf`](doc/postnikov-presentation.pdf),
   [`finite-truncation.pdf`](doc/finite-truncation.pdf), and
   [`pi3-s2-postnikov.pdf`](doc/pi3-s2-postnikov.pdf) for π₃(S²) = ℤ.
+- [`serre-s2.pdf`](doc/serre-s2.pdf): Serre's nonvanishing theorem for
+  the 2-sphere, from the universal property of S²: the mathematical
+  argument, then what is represented in Unit.
 - [`pi3-s2.pdf`](doc/pi3-s2.pdf): π₃(S²) = ℤ by a Postnikov universal
   property: the main ideas of the formal proof, in the same form as
   `pi4-s3.pdf`.
