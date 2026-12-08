@@ -2286,6 +2286,23 @@ data Event = Event { evLabel :: String, evResult :: Res [String] }
 checkUnits :: Cx -> [Unit] -> (Cx, [Event])
 checkUnits cx us = let (cx', evs, _) = checkUnitsF cx us in (cx', evs)
 
+-- A whole program.  Inside a segment a loop among the constraints is
+-- harmless: the segment can only be used where its constraints hold.  At
+-- top level nothing discharges them, and with a loop every declaration
+-- after it would check (Id N zero (suc zero) by refl zero).  So a loop in
+-- the top-level constraints is a failure of the program, reported by one
+-- more event, which no selection (--only) leaves out.
+checkProgram :: [Unit] -> (Cx, [Event])
+checkProgram us =
+  let (cx', evs) = checkUnits (programCx us) us
+  in (cx', evs ++ [ Event loopLabel (Left loopMsg) | thLoop (cxTh cx') ])
+  where
+    loopMsg = "the top-level constraints have a loop: every declaration would check\n"
+           ++ "  (a loop is allowed only among the constraints of a segment)"
+
+loopLabel :: String
+loopLabel = "top-level constraints"
+
 -- the same, also returning the units with their hidden arguments filled:
 -- a segment is built from its FILLED units, since its instances evaluate them
 checkUnitsF :: Cx -> [Unit] -> (Cx, [Event], [Unit])

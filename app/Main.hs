@@ -289,7 +289,7 @@ runFile f o
   (us, mods) <- case loaded of
     Left msg -> do putStrLn msg; exitFailure
     Right (us, _, files) -> return (us, files)
-  let (_, evs0) = checkUnits (programCx us) us
+  let (_, evs0) = checkProgram us
   tl <- secsSince t0
   if oVerbose o then printf "  (parse, resolve: %.3f s)\n" tl else return ()
   setDiagnostics o
@@ -314,7 +314,7 @@ runFile f o
       if bad > 0 then exitFailure else putStrLn "OK"
     else do
       let noSel = null (oOnly o) && null (oOnlyTop o)
-          selected e = noSel || any (\m -> inModule m e) (oOnly o) || any (\m -> inModuleTop m e) (oOnlyTop o)
+          selected e = noSel || evLabel e == loopLabel || any (\m -> inModule m e) (oOnly o) || any (\m -> inModuleTop m e) (oOnlyTop o)
       (c, n) <- runEvents o total (filter selected evs0)
       if oUnfolds o then do
           m <- readIORef total
@@ -346,7 +346,7 @@ repl f o = do
         case r of
           Left msg -> do putStrLn msg; writeIORef st Nothing
           Right (us, mods) -> do
-            let (_, evs) = checkUnits (programCx us) us
+            let (_, evs) = checkProgram us
             writeIORef st (Just (evs, mods))
             printf "loaded %s: %d modules (%.2f s)\n" f (length mods) dt
       run ms = do
@@ -482,7 +482,7 @@ serve f dir o = do
           src <- readFile (dirOf' f ++ x ++ ".seg")
           length src `seq` return (x, src))
         old <- readIORef st
-        let (_, evs) = checkUnits (programCx us) us
+        let (_, evs) = checkProgram us
             toks = Map.fromList [ (x, tokens src) | (x, src) <- texts ]
             nested = Map.fromList [ (x, importsIn src) | (x, src) <- texts ]
             -- the main file's key leaves out its import lines: adding or
