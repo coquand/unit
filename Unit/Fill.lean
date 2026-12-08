@@ -594,6 +594,14 @@ def fillT (fuel : Nat) (cx : Cx) (e : Exp) : Res Exp :=
     | .letE g b => do
       let (g', cx') ← fillLocal fuel cx g
       (fillT fuel cx' b).map (.letE g')
+    -- a segment type is a type even when it is large (a free parameter not
+    -- in a universe), as in checkType: fill its module and arguments
+    -- without inferring its type
+    | .segT m fs => do
+      let m' ← fillM fuel cx m
+      let md ← checkModHead fuel cx m'
+      let fs' ← fillInst fuel cx md.env (itemUnits md) (fs.map fun (x, a) => (some x, a))
+      pure (.segT m' (fs'.filterMap fun (x, a) => x.map (·, a)))
     | _ => (fillI fuel cx e).map (·.1)
 termination_by structural fuel
 
