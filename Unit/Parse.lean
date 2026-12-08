@@ -49,15 +49,17 @@ def kindIs (stx : Syntax) (n : Name) : Bool := stx.getKind == n
 /-- An equational chain  calc A { a0 =< p1 > a1 .. }, desugared to idJ
 right nested (as SegParse.calcChain). -/
 def calcChain (a x : R) (steps : List (R × R)) : R :=
-  let motive (x0 : R) := R.lam ["%w", "%r"] (.idT a x0 (.var "%w"))
+  -- the motive of J at the base point b:  \ (w : A) (r : Id A b w) -> Id A x0 w
+  let motive (b x0 : R) := R.lam [("%w", some a), ("%r", some (.idT a b (.var "%w")))]
+    (.idT a x0 (.var "%w"))
   let rec go (x0 : R) : List (R × R) → R
     | [] => .hole
     | [(p, _)] => p
     | (p, y) :: rest =>
       let lastPt := (rest.getLast?.map (·.2)).getD .hole
-      .idJ a y (motive x0) p lastPt (go y rest)
+      .idJ a y (motive y x0) p lastPt (go y rest)
   match steps with
-  | [(p, y)] => .idJ a x (motive x) (.refl x) y p
+  | [(p, y)] => .idJ a x (motive x x) (.refl x) y p
   | _ => go x steps
 
 /-- the depth of a syntax tree: a leaf has depth 0, a node one more than its deepest
@@ -163,7 +165,13 @@ def convE : Nat → Syntax → CM R
       match es with
       | [e] => pure e
       | _ => pure (.tuple es)
-    else if k == ``Grammar.eLam then pure (.lam (ids 1) (← a 3))
+    else if k == ``Grammar.eLam then
+      let bs ← stx[1].getArgs.toList.mapM fun b => do
+        if kindIs b ``Grammar.lbTyped then
+          let t ← convE n b[3]
+          pure (b[1].getArgs.toList.map fun x => (identStr x, some t))
+        else pure [(identStr b[0], none)]
+      pure (.lam bs.flatten (← a 3))
     else if k == ``Grammar.eLLam then pure (.llam (ids 1) (← a 3))
     else if k == ``Grammar.eLPi then pure (.lpi (ids 1) (← a 3))
     else if k == ``Grammar.eCPi then pure (.cpi (← stx[1].getSepArgs.toList.mapM (convCs n)) (← a 3))

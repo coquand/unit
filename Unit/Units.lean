@@ -16,6 +16,7 @@ failed or overran.
 
 * `Event`: a labelled, lazily computed result.
 * `checkUnitsF`: check units, giving the context, the events and the filled units.
+* `checkProgram`: check a whole program; a loop among the top-level constraints fails.
 * `runDirective`: run `#normal`, `#type`, `#conv` and `#fails`.
 * `checkUnits`: the entry point, giving the context and the events.
 -/
@@ -171,5 +172,20 @@ end
 def checkUnits (cx : Cx) (us : List Decl) : Cx × List Event :=
   let (cx', evs, _) := checkUnitsF defaultFuel cx us
   (cx', evs)
+
+/-- the label of the event for a loop among the top-level constraints -/
+def loopLabel : String := "top-level constraints"
+
+/-- A whole program. Inside a segment a loop among the constraints is
+harmless: the segment can only be used where its constraints hold. At top
+level nothing discharges them, and with a loop every declaration after it
+would check (`Id N zero (suc zero)` by `refl zero`). So a loop in the
+top-level constraints is a failure of the program, reported by one more
+event, which no selection (`--only`) leaves out. -/
+def checkProgram (us : List Decl) : Cx × List Event :=
+  let (cx', evs) := checkUnits (programCx us) us
+  let loopMsg := "the top-level constraints have a loop: every declaration would check\n" ++
+    "  (a loop is allowed only among the constraints of a segment)"
+  (cx', if cx'.th.loop then evs ++ [⟨loopLabel, Thunk.pure (.error loopMsg)⟩] else evs)
 
 end Unit

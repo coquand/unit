@@ -18,7 +18,7 @@ open Unit.Kernel
 /-- `level a ; A : U a ; f (x : A) : A = \x -> x` -/
 def exProg : List Decl :=
   [.lvl "a", .par "A" "A" (.U (.var "a")),
-   .defn "f" "f" (.pi "x" (.var "A") (.var "A")) (.lam "x" (.var "x"))]
+   .defn "f" "f" (.pi "x" (.var "A") (.var "A")) (.lam "x" (.var "A") (.var "x"))]
 
 /-- its reading: the empty data type, a level, a hypothesis and a definition -/
 theorem exProg_tr : TrProgram exProg

@@ -41,7 +41,7 @@ def hasHole (e : Exp) : Bool :=
   | .projU .. => true
   | .mem _ _ _ a => hasHole a
   | .app a b => hasHole a || hasHole b
-  | .lam _ b => hasHole b
+  | .lam _ a b => hasHole a || hasHole b
   | .pi _ a b => hasHole a || hasHole b
   | .letE (.mk ⟨us⟩ _) b => unitsHole us || hasHole b
   | .sum _ ix cs => telHole ix || labelsHole cs
@@ -118,6 +118,14 @@ def unitHole : Decl → Bool
   | _ => false
 end
 
+/-- an application with a hidden argument of its own (not only inside its
+arguments) -/
+def spineHoles : Exp → Bool
+  | .app _ .hole => true
+  | .app f _ => spineHoles f
+  | .lapp f _ => spineHoles f
+  | _ => false
+
 /-- whether a term is an application (to a term or a level) -/
 def isApp : Exp → Bool
   | .app .. | .lapp .. => true
@@ -136,7 +144,8 @@ def isHoleArg : Arg → Bool
 /-- a data body filled keeps the shape of the unfilled one -/
 def dataShape (b fb : Exp) : Exp :=
   match b with
-  | .lam x b' => .lam x (dataShape b' (match fb with | .lam _ c => c | _ => b'))
+  | .lam x a b' => .lam x (match fb with | .lam _ a' _ => a' | _ => a)
+      (dataShape b' (match fb with | .lam _ _ c => c | _ => b'))
   | .llam x b' => .llam x (dataShape b' (match fb with | .llam _ c => c | _ => b'))
   | .sum i ix cs => match fb with
     | .sum _ ix' cs' => .sum i ix' cs'
@@ -377,9 +386,11 @@ def fillC (fuel : Nat) (cx : Cx) (e : Exp) (t0 : Val) : Res Exp :=
       go fuel as tel r
     match e, t with
     | _, .cpi cs a => fillC fuel (cx.addCs cs) e a
-    | .lam x b, .pi a y bb r =>
+    -- a domain not written is the domain of the product, written here
+    | .lam x d b, .pi a y bb r => do
+      let d' ← fillDomain fuel cx x d a
       let (cx', v) := cx.extVar x a
-      (fillC fuel cx' b (capp fuel y bb r v)).map (.lam x)
+      (fillC fuel cx' b (capp fuel y bb r v)).map (.lam x d')
     | .llam x b, .lpi y bb r =>
       let (cx', l) := cx.extLvl x
       (fillC fuel cx' b (lcapp fuel y bb r l)).map (.llam x)
@@ -417,7 +428,7 @@ def fillC (fuel : Nat) (cx : Cx) (e : Exp) (t0 : Val) : Res Exp :=
         else
           match d with
           | .sum st _ [] cs rs => do
-            let bs' ← bs.mapM (fillBranch fuel cx st (cs.map fun l => (l.c, l.tel)) rs (y, bb, r))
+            let bs' ← bs.mapM (fillBranch fuel cx st (cs.map fun l => (l.c, l.tel)) rs (.lam dom y bb r))
             pure (.split i 0 bs' .data)
           | .sum .. => pure (.split i 0 bs .data)
           | _ =>
@@ -463,7 +474,8 @@ def fillDefault (fuel : Nat) (cx : Cx) (e : Exp) (t : Val) : Res Exp :=
   match fuel with
   | 0 => failWith "out of fuel"
   | fuel + 1 =>
-    if isApp e then (fillSpine fuel cx e (some t)).map (·.1)
+    if isApp e && !spineHoles e then (fillApp fuel cx e).map (·.1)
+    else if isApp e then (fillSpine fuel cx e (some t)).map (·.1)
     else (fillI fuel cx e).map (·.1)
 termination_by structural fuel
 
@@ -489,7 +501,7 @@ termination_by structural fuel
 
 /-- fill a branch of a split on a data type (without indices), in the context of its fields and recursive results -/
 def fillBranch (fuel : Nat) (cx : Cx) (st : String) (cs : List (String × List (String × Exp))) (r : Env)
-    (f : String × Exp × Env) (b : Branch) : Res Branch :=
+    (f : Val) (b : Branch) : Res Branch :=
   match fuel with
   | 0 => failWith "out of fuel"
   | fuel + 1 =>
@@ -501,7 +513,7 @@ def fillBranch (fuel : Nat) (cx : Cx) (st : String) (cs : List (String × List (
         let rs' ← annotate (sumDef st) c tel rs
         let (cx', vs) ← openTel cx xs tel r
         let cx'' ← recCx fuel cx' st c tel r f vs rs'
-        let body' ← fillC fuel cx'' body (capp fuel f.1 f.2.1 f.2.2 (.con c vs))
+        let body' ← fillC fuel cx'' body (vapp fuel f (.con c vs))
         pure (.mk c xs rs' body')
 termination_by structural fuel
 
@@ -598,9 +610,12 @@ def fillI (fuel : Nat) (cx : Cx) (e : Exp) : Res (Exp × Val) :=
       let e' ← r
       let t ← inferD fuel cx e'
       pure (e', t)
+    if isApp e && !spineHoles e then fillApp fuel cx e else
     if isApp e then fillSpine fuel cx e none else
     match e with
     | .pi .. => retype (fillT fuel cx e)
+    -- an abstraction is checked, never inferred (the core says so)
+    | .lam .. => retype (pure e)
     | .sig .. => retype (fillT fuel cx e)
     | .idT a x y => do
       let (a', _) ← fillI fuel cx a
@@ -660,17 +675,20 @@ def fillI (fuel : Nat) (cx : Cx) (e : Exp) : Res (Exp × Val) :=
     | .idJ a x c d y p => do
       let (a', _) ← fillI fuel cx a
       let va := cx.ev a'
-      let vx := cx.ev x
       let x' ← fillC fuel cx x va
+      let vx := cx.ev x'
       let c' ← match c with
-        | .lam z (.lam q body) =>
+        | .lam z dz (.lam q dq body) => do
+          let dz' ← if isHoleExp dz then pure a' else fillT fuel cx dz
           let (cx1, vz) := cx.extVar z va
+          let dq' ← if isHoleExp dq then pure (Exp.idT a' x' (.var z)) else fillT fuel cx1 dq
           let (cx2, _) := cx1.extVar q (.idT va vx vz)
-          (fillT fuel cx2 body).map fun b => .lam z (.lam q b)
-        | .lam z body =>
+          (fillT fuel cx2 body).map fun b => .lam z dz' (.lam q dq' b)
+        | .lam z dz body => do
           -- a motive with one binder (see checkMotive)
+          let dz' ← if isHoleExp dz then pure a' else fillT fuel cx dz
           let (cx1, _) := cx.extVar z va
-          (fillI fuel cx1 body).map fun (b, _) => .lam z b
+          (fillI fuel cx1 body).map fun (b, _) => .lam z dz' b
         | _ => (fillI fuel cx c).map (·.1)
       let vc := cx.ev c'
       let d' ← fillC fuel cx d (vapp fuel (vapp fuel vc vx) (.refl vx))
@@ -801,6 +819,73 @@ def fillGroupE (fuel : Nat) (cx : Cx) (us : List Decl) : List Decl × Cx × List
     return (us', cxF, errs.toList)
 termination_by structural fuel
 
+/-- the domain of an abstraction over `x` checked against a product with the
+domain `a`: as written, or, when it is not written, `a` written back (with
+names only first; only then may a definition with no name here be written as
+its body) -/
+def fillDomain (fuel : Nat) (cx : Cx) (x : String) (d : Exp) (a : Val) : Res Exp :=
+  match fuel with
+  | 0 => failWith "out of fuel"
+  | fuel + 1 =>
+    if !isHoleExp d then fillT fuel cx d else
+    let sc := scopeOf cx
+    match quoteWith fuel { sc with unfold := false } a with
+    | some q => pure q
+    | none => match quoteWith fuel sc a with
+      | some q => pure q
+      | none => failWith ("the domain of the abstraction over " ++ binderName x
+          ++ " cannot be written here: no name for  " ++ ((quoteBlame cx a).take 300).toString
+          ++ "\n  give it as  \\ (" ++ binderName x ++ " : A) -> ..")
+termination_by structural fuel
+
+/-- An application with holes only inside its arguments (in the domain of an
+abstraction, say): nothing to match; each argument is filled against its
+domain, and an argument without holes is left as it is. -/
+def fillApp (fuel : Nat) (cx : Cx) (e0 : Exp) : Res (Exp × Val) :=
+  match fuel with
+  | 0 => failWith "out of fuel"
+  | fuel + 1 => do
+    -- constraint products are discharged along the way
+    let pi' := fun (t : Val) =>
+      let rec go (fuel : Nat) (t : Val) : Val :=
+        match fuel with
+        | 0 => .err "out of fuel"
+        | fuel + 1 =>
+          match cx.force t with
+          | .cpi cs a => if cs.all cx.th.validCstr then go fuel a else .cpi cs a
+          | t' => t'
+      go fuel t
+    let rec spine (fuel : Nat) (e : Exp) : Res (Exp × Val) :=
+      match fuel with
+      | 0 => failWith "out of fuel"
+      | fuel + 1 =>
+        match e with
+        | .app f a => do
+          let (f', tf) ← spine fuel f
+          match pi' tf with
+          | .pi dom y b r => do
+            let a' ← fillC fuel cx a dom
+            pure (.app f' a', capp fuel y b r (cx.ev a'))
+          | t' => failWith ("not a function: " ++ pretty f ++ "\n  it has type " ++ cx.showV t')
+        | .lapp f l => do
+          let (f', tf) ← spine fuel f
+          match pi' tf with
+          | .lpi y b r => pure (.lapp f' l, lcapp fuel y b r (evalLv cx.env l))
+          | t' => failWith ("not level-polymorphic: " ++ pretty f ++ "\n  it has type " ++ cx.showV t')
+        | _ => fillI fuel cx e
+    let (e', t) ← spine fuel e0
+    -- the type unforced (names survive, for writing solutions back), its
+    -- constraint products discharged (no definition unfolds to one)
+    let rec dis (fuel : Nat) (t : Val) : Val :=
+      match fuel with
+      | 0 => t
+      | fuel + 1 =>
+        match whnfFolded fuel t with
+        | .cpi cs a => if cs.all cx.th.validCstr then dis fuel a else t
+        | _ => t
+    pure (e', dis fuel t)
+termination_by structural fuel
+
 /-- An application spine with holes.  Pass 1 walks the head's type with the
 holes as rigid placeholders and matches; the solutions are quoted; pass 2
 rebuilds the spine and fills the arguments that could not be inferred. -/
@@ -855,13 +940,16 @@ def fillSpine (fuel : Nat) (cx : Cx) (e : Exp) (mexp : Option Val) : Res (Exp ×
             | .error _ =>
               let lamCase : Option (Res (Sols × List (Nat × PreE) × Val)) :=
                 match x, pi' dom with
-                | .lam z body, .pi a zx zb zr =>
+                | .lam z dz body, .pi a zx zb zr =>
                   if hasPlaceholder fuel a then none else
+                  match fillDomain fuel cx z dz a with
+                  | .error _ => none
+                  | .ok dz' =>
                   let (cxz, vz) := cx.extVar z a
                   match fillI fuel cxz body with
                   | .ok (body', tb) => some do
                     let sols1 := matchV fuel cxz (capp fuel zx zb zr vz) tb sols
-                    let x' := Exp.lam z body'
+                    let x' := Exp.lam z dz' body'
                     let (s, pre, rt) ← pass1 fuel known (capp fuel y b r (cx.ev x')) as' (i + 1) sols1
                     pure (s, (i, .tm x') :: pre, rt)
                   | .error _ => none

@@ -124,8 +124,9 @@ inductive Exp where
   | var (x : String)
   /-- application -/
   | app (a b : Exp)
-  /-- lambda abstraction `\ x -> b` -/
-  | lam (x : String) (b : Exp)
+  /-- typed abstraction `\ (x : a) -> b`; in `\ x -> b` the domain is a hole,
+  which the filling pass writes -/
+  | lam (x : String) (a b : Exp)
   /-- the dependent product `(x : a) -> b` -/
   | pi (x : String) (a b : Exp)
   /-- a let: a group of units scoping over a body -/
@@ -437,7 +438,7 @@ def renameVars (ren : List (String × String)) (e : Exp) : Exp :=
   match e with
   | .var x => .var ((ren.lookup x).getD x)
   | .app a b => .app (renameVars ren a) (renameVars ren b)
-  | .lam x b => .lam x (renameVars ren b)
+  | .lam x a b => .lam x (renameVars ren a) (renameVars ren b)
   | .pi x a b => .pi x (renameVars ren a) (renameVars ren b)
   | .letE (.mk ⟨us⟩ _) b => .letE (mkGrp (renameUnits ren us)) (renameVars ren b)
   | .sum i ix cs => .sum i (renameTel ren ix) (renameLabels ren cs)
@@ -526,7 +527,7 @@ def unfilledHoles (e : Exp) : Exp :=
   match e with
   | .hole => .unfilled
   | .app a b => .app (unfilledHoles a) (unfilledHoles b)
-  | .lam x b => .lam x (unfilledHoles b)
+  | .lam x a b => .lam x (unfilledHoles a) (unfilledHoles b)
   | .pi x a b => .pi x (unfilledHoles a) (unfilledHoles b)
   | .letE (.mk ⟨us⟩ _) b => .letE (mkGrp (unfilledUnits us)) (unfilledHoles b)
   | .sum i ix cs => .sum i (unfilledTel ix) (unfilledLabels cs)

@@ -96,7 +96,7 @@ def whnfC (fuel : Nat) (c : Bool) (u : String → Bool) (v : Val) : Val :=
             | a'@(.con ..) => if overBudget f' then .app f' a' else whnfC fuel c u (vapp fuel f' a')
             | a' => if (recordFields a').isSome && !overBudget f' then whnfC fuel c u (vapp fuel f' a')
               else .app f' a'
-      | .lam x b r => whnfC fuel c u (capp fuel x b r a)
+      | .lam _ x b r => whnfC fuel c u (capp fuel x b r a)
       | f' => .app f' a
     | .fst p =>
       match whnfC fuel c u p with
@@ -229,7 +229,7 @@ def eqVal (fuel : Nat) (u v : Val) : Bool :=
     | .vvar x _ _, .vvar y _ _ => x == y
     | .ref u r, .ref u' r' => defId u == defId u' && eqEnvs fuel r r'
     | .app a b, .app a' b' => eqVal fuel a a' && eqVal fuel b b'
-    | .lam x _ r, .lam y _ r' => x == y && hasCodeId x && eqEnvs fuel r r'
+    | .lam _ x _ r, .lam _ y _ r' => x == y && hasCodeId x && eqEnvs fuel r r'
     | .pi a x _ r, .pi b y _ r' => eqVal fuel a b && x == y && hasCodeId x && eqEnvs fuel r r'
     | .sig a x _ r, .sig b y _ r' => eqVal fuel a b && x == y && hasCodeId x && eqEnvs fuel r r'
     | .con c as, .con d bs => c == d && eqVals fuel as bs
@@ -505,7 +505,7 @@ def rb (fuel : Nat) (full : Bool) (s : Locks) (k : Int) (v0 : Val) : Exp :=
       .var (qualName (defId u) ++ (if d.isEmpty then "" else
         "[" ++ ", ".intercalate (d.map fun v => prettyAt 8 (go v)) ++ "]"))
     | .app a b => .app (go a) (go b)
-    | .lam x b r => .lam (nm k) (rb fuel full s (k + 1) (capp fuel x b r (.gen k)))
+    | .lam a x b r => .lam (nm k) (rb fuel full s k a) (rb fuel full s (k + 1) (capp fuel x b r (.gen k)))
     | .pi a x b r => .pi (nm k) (go a) (rb fuel full s (k + 1) (capp fuel x b r (.gen k)))
     | .con c vs => .con c (vs.map go)
     | .sum t .. => .var (shortId t)

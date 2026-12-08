@@ -270,10 +270,10 @@ def runFile (env : Environment) (f : String) (o : Opt) : IO UInt32 := do
   match ← loadProgram env f o with
   | .error msg => IO.println msg; return 1
   | .ok us =>
-    let (_, evs0) := checkUnits (programCx us) us
+    let (_, evs0) := checkProgram us
     let noSel := o.only.isEmpty && o.onlyTop.isEmpty
     let selected := fun (e : Event) =>
-      noSel || o.only.any (inModule · e) || o.onlyTop.any (inModuleTop · e)
+      noSel || e.label == loopLabel || o.only.any (inModule · e) || o.onlyTop.any (inModuleTop · e)
     let (c, n) ← runEvents o (evs0.filter selected)
     let tt ← IO.monoMsNow
     let sel := if noSel then "" else

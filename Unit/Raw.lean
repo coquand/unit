@@ -33,8 +33,9 @@ inductive R where
   | app (a b : R)
   /-- level application `a @l` -/
   | lapp (a l : R)
-  /-- lambda abstraction `\ x1 .. xn -> b` -/
-  | lam (xs : List String) (b : R)
+  /-- abstraction `\ x (y z : A) -> b`: a binder without its type gets it
+  from the filling pass -/
+  | lam (xs : List (String × Option R)) (b : R)
   /-- the dependent product `(tel) -> b` -/
   | pi (tel : List TItem) (b : R)
   /-- the non-dependent function type `a -> b` -/

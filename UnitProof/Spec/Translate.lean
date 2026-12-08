@@ -199,7 +199,7 @@ def trCs (sc : Scope) (c : Cs) : Option Kernel.Cstr := do
 
 /-- the abstractions around a term, and its body -/
 def stripLams : Exp → List String × Exp
-  | .lam x b => let (xs, e) := stripLams b; (x :: xs, e)
+  | .lam x _ b => let (xs, e) := stripLams b; (x :: xs, e)
   | e => ([], e)
 
 /-- the domains of `n` products, with their names, and the codomain -/
@@ -278,8 +278,10 @@ inductive TrE : Tab → Scope → Ctx → Exp → Tm → Prop where
   | var : sc.find? x = some i → TrE tb sc Γ (.var x) (.ref i [])
   /-- application -/
   | app : TrE tb sc Γ a t → TrE tb sc Γ b u → TrE tb sc Γ (.app a b) (.app t u)
-  /-- abstraction, binding a hypothesis of some type `A` -/
-  | lam : TrE tb (sc.bind x) (.hyp A :: Γ) b t → TrE tb sc Γ (.lam x b) (.lam t)
+  /-- abstraction, binding a hypothesis of some type `A`. The kernel's
+  abstraction is untyped: the written domain `d` is not translated (the
+  checker checks that it is convertible to the domain of the product). -/
+  | lam : TrE tb (sc.bind x) (.hyp A :: Γ) b t → TrE tb sc Γ (.lam x d b) (.lam t)
   /-- product -/
   | pi : TrE tb sc Γ a A → TrE tb (sc.bind x) (.hyp A :: Γ) b B →
       TrE tb sc Γ (.pi x a b) (.pi A B)

@@ -76,8 +76,8 @@ inductive Val where
   | lvl (l : Lvl)
   /-- a neutral application -/
   | app (f a : Val)
-  /-- a lambda: the closure of its body -/
-  | lam (x : String) (b : Exp) (r : Env)
+  /-- a function: its domain and the closure of its body -/
+  | lam (a : Val) (x : String) (b : Exp) (r : Env)
   /-- a Pi type: its domain and the closure of its codomain -/
   | pi (a : Val) (x : String) (b : Exp) (r : Env)
   /-- a constructor applied to its arguments -/

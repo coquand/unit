@@ -11,7 +11,7 @@ The input is the rendering of Unit/Lexer.lean: identifiers are «x», the
 keywords ⟪kw⟫.  Precedences follow the recursive descent parser of
 SegParse.hs:
 
-  0   expr     \ xs -> e,  <xs> e,  [xs] e,  [cs] e,  (tel) -> B,  (tel) * B,
+  0   expr     \ bs -> e,  <xs> e,  [xs] e,  [cs] e,  (tel) -> B,  (tel) * B,
                A -> B,  A * B
   10  exprJ    a \/ b
   20  expr1    application,  e @l,  e {a}
@@ -37,6 +37,8 @@ declare_syntax_cat seg_expr
 declare_syntax_cat seg_cs
 /-- telescope groups:  `(x y : A)`,  `{x y : A}`,  `(a < b, b <= c)`. -/
 declare_syntax_cat seg_tel
+/-- binders of an abstraction:  `x`  or  `(x y : A)`. -/
+declare_syntax_cat seg_lbind
 /-- arguments of an instance  `M[..]`:  positional or named  `x := e`. -/
 declare_syntax_cat seg_arg
 /-- branches of a `split`:  `c xs | rs -> body`. -/
@@ -70,9 +72,15 @@ syntax (name := telCs) atomic("(" sepBy1(seg_cs, ", ") ")") : seg_tel
 /-- a telescope group of hidden variables  `{x y : A}`. -/
 syntax (name := telHid) atomic("{" ident+ " : " seg_expr "}") : seg_tel
 
+-- binders of an abstraction
+/-- a binder without its type (the filling pass writes it)  `x`. -/
+syntax (name := lbVar) ident : seg_lbind
+/-- binders with their type  `(x y : A)`. -/
+syntax (name := lbTyped) "(" ident+ " : " seg_expr ")" : seg_lbind
+
 -- expressions
-/-- a lambda  `\ x y -> e`. -/
-syntax:0 (name := eLam) "⟪λ⟫" ident+ " -> " seg_expr:0 : seg_expr
+/-- an abstraction  `\ x (y z : A) -> e`. -/
+syntax:0 (name := eLam) "⟪λ⟫" seg_lbind+ " -> " seg_expr:0 : seg_expr
 /-- a level lambda  `<a b> e`. -/
 syntax:0 (name := eLLam) "<" ident+ ">" seg_expr:0 : seg_expr
 /-- a level product  `[a b] A`. -/

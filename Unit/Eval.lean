@@ -99,7 +99,7 @@ def memberUnit (us : List Decl) (x : String) : Option Decl := us.find? (·.name 
 def isDataDef : Decl → Bool
   | .defn _ _ _ b =>
     let rec go : Exp → Bool
-      | .lam _ e => go e
+      | .lam _ _ e => go e
       | .llam _ e => go e
       | .sum .. => true
       | _ => false
@@ -115,7 +115,7 @@ def isNewDef : Decl → Bool
       | .lv (.var y) => xs.contains y
       | _ => false
     let rec go (xs : List String) : Exp → Bool
-      | .lam x e => go (x :: xs) e
+      | .lam x _ e => go (x :: xs) e
       | .llam x e => go (x :: xs) e
       | .new (.app (.var _) as) => !xs.isEmpty && as.all (bound xs)
       | _ => false
@@ -156,7 +156,7 @@ def recIdxBind (t : String) (is : List Val) (r : Env) : Env :=
 arguments:  \ys. rec es (x ys) -/
 def recLam (t c : String) (j : Int) (n : Nat) (es : List Exp) (x : String) : Exp :=
   let ys := (List.range n).map fun i => recArg t c j (i + 1)
-  ys.foldr (fun y b => .lam y b)
+  ys.foldr (fun y b => .lam y .hole b)
     (.app (es.foldl (fun a e => .app a e) (.var (recSelf t c j)))
           (ys.foldl (fun a y => .app a (.var y)) (.var x)))
 
@@ -443,7 +443,7 @@ def eval (fuel : Nat) (r : Env) (e : Exp) : Val :=
   | .U l => .U (evalLv r l)
   | .var x => lookupVal fuel r x
   | .app a b => vapp fuel (eval fuel r a) (eval fuel r b)
-  | .lam x b => .lam x b r
+  | .lam x a b => .lam (eval fuel r a) x b r
   | .pi x a b => .pi (eval fuel r a) x b r
   | .letE g b => eval fuel (mkGroup fuel r g) b
   | .sum t ix cs => .sum t (dynVals r) ix cs r
@@ -509,7 +509,7 @@ decreasing_by all_goals eval_decreasing
 body of a branch spends fuel) -/
 def vapp (fuel : Nat) (f v : Val) : Val :=
   match f with
-  | .lam x b r => capp fuel x b r v
+  | .lam _ x b r => capp fuel x b r v
   | .split t d k is bs r on =>
     if (is.length : Int) < k then .split t d k (is ++ [v]) bs r on
     else if overBudget f then .app f v

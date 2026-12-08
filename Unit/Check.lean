@@ -42,7 +42,7 @@ def freeGo (bs : List String) (e : Exp) : List String :=
   | .var x => if bs.contains x then [] else [x]
   | .U l => freeLv bs l
   | .app a b => freeGo bs a ++ freeGo bs b
-  | .lam x b => freeGo (x :: bs) b
+  | .lam x a b => freeGo bs a ++ freeGo (x :: bs) b
   | .pi x a b => freeGo bs a ++ freeGo (x :: bs) b
   | .sig x a b => freeGo bs a ++ freeGo (x :: bs) b
   | .letE (.mk ⟨us⟩ _) b =>
@@ -176,10 +176,10 @@ def motiveLam (cx : Cx) (k : Nat) (t : Val) : Option Val :=
   let rec lams : Nat → Exp → Option Exp
     | 0, e => some e
     | m + 1, e => match e with
-      | .pi x _ e' => (lams m e').map (.lam x)
+      | .pi x a e' => (lams m e').map (.lam x a)
       | _ => none
   match cx.force t with
-  | .pi _ z b r => (lams k b).map fun b' => .lam z b' r
+  | .pi a z b r => (lams k b).map fun b' => .lam a z b' r
   | _ => none
 
 /-- the first binder of t whose type is an indexed family whose labels
@@ -347,7 +347,7 @@ def recordBranch (fuel : Nat) (cx : Cx) (d : Val) (xs : List String) : Option (C
 
 /-- the recursive results of a branch, as variables of their types -/
 def recCx (fuel : Nat) (cx0 : Cx) (t c : String) (tel : List (String × Exp)) (r : Env)
-    (f : String × Exp × Env) (vs : List Val) (rs : List RecR) : Res Cx :=
+    (f : Val) (vs : List Val) (rs : List RecR) : Res Cx :=
   let fieldEnv := fun (j : Nat) => (((tel.zip vs).take j)).foldl (fun e ((z, _), v) => .var e z v) r
   rs.foldlM (fun cx (rr : RecR) =>
     match rr with
@@ -356,8 +356,8 @@ def recCx (fuel : Nat) (cx0 : Cx) (t c : String) (tel : List (String × Exp)) (r
       else
         let jn := j.toNat
         let vj := vs.getD jn default
-        let ty := if n == 0 then capp fuel f.1 f.2.1 f.2.2 vj
-          else eval fuel (.var (.var (fieldEnv jn) (recFld t c j) vj) (recMot t c j) (.lam f.1 f.2.1 f.2.2))
+        let ty := if n == 0 then vapp fuel f vj
+          else eval fuel (.var (.var (fieldEnv jn) (recFld t c j) vj) (recMot t c j) f)
                  (recTyExp t c j 0 (tel.getD jn ("", .hole)).2)
         pure (cx.extVar y ty).1) cx0
 
@@ -462,7 +462,10 @@ def checkW (fuel : Nat) (cx : Cx) (e : Exp) (t0 : Val) : Res Unit :=
   | fuel + 1 =>
     let t := cx.force t0
     match e, t with
-    | .lam x b, .pi a y bb r =>
+    -- an abstraction is typed: its domain is a type, the domain of the
+    -- product it is checked against
+    | .lam x d b, .pi a y bb r => do
+      checkDomain fuel cx x d a
       let (cx', v) := cx.extVar x a
       check fuel cx' b (capp fuel y bb r v)
     | .llam x b, .lpi y bb r =>
@@ -507,7 +510,7 @@ def checkW (fuel : Nat) (cx : Cx) (e : Exp) (t0 : Val) : Res Unit :=
         else if k > 0 then failWith "split: annotated with indices, but not on an indexed family (internal)"
         else
           match d with
-          | .sum st _ [] cs rs => checkSplit fuel cx st bs (cs.map fun l => (l.c, l.tel)) rs (y, bb, r)
+          | .sum st _ [] cs rs => checkSplit fuel cx st bs (cs.map fun l => (l.c, l.tel)) rs (.lam dom y bb r)
           | .sum .. => failWith ("split: " ++ " ".intercalate (bs.map Branch.c)
               ++ " are not the constructors of the indexed family " ++ cx.showV dom)
           | d =>
@@ -755,20 +758,38 @@ def checkSegT (fuel : Nat) (cx : Cx) (m : MExp) (fs : List (String × Arg)) : Re
     let vs ← go fuel md.env (itemUnits md)
     pure (md, vs)
 
+/-- the domain `d` written in an abstraction  `\ (x : d) -> ..`  is a type, and
+it is the domain `a` of the product the abstraction is checked against -/
+def checkDomain (fuel : Nat) (cx : Cx) (x : String) (d : Exp) (a : Val) : Res Unit :=
+  match fuel with
+  | 0 => failWith "out of fuel"
+  | fuel + 1 => do
+    inCtx ("in the domain of the abstraction over " ++ binderName x) (checkType fuel cx d)
+    -- with the locks, then without them: a domain written back as the body
+    -- of a definition locked here is still that definition (a lock is a
+    -- strategy)
+    if conv fuel cx.cc (cx.ev d) a || conv fuel { cx.cc with s := {} } (cx.ev d) a then pure ()
+    else failWith ("the abstraction over " ++ binderName x ++ " has the domain  " ++ pretty d
+      ++ "\n  but the product it is checked against has the domain  " ++ cx.showV a
+      ++ "\n  (no constant unfolded; they are not convertible)")
+
 /-- the motive of J:  (z : A) -> Id A a z -> type -/
 def checkMotive (fuel : Nat) (cx : Cx) (c : Exp) (va vx : Val) : Res Unit :=
   match fuel with
   | 0 => failWith "out of fuel"
   | fuel + 1 =>
     match c with
-    | .lam z (.lam q body) =>
+    | .lam z dz (.lam q dq body) => do
+      checkDomain fuel cx z dz va
       let (cx1, vz) := cx.extVar z va
+      checkDomain fuel cx1 q dq (.idT va vx vz)
       let (cx2, _) := cx1.extVar q (.idT va vx vz)
       checkType fuel cx2 body
-    | .lam z body => do
+    | .lam z dz body => do
       -- a motive with one binder,  \ z -> body  with body a family over the
       -- paths (eta-equal to  \ z q -> body q ): bind z, then the type of body
       -- must be  (q : Id A x z) -> U _
+      checkDomain fuel cx z dz va
       let (cx1, vz) := cx.extVar z va
       let t ← inferD fuel cx1 body
       match cx1.force t with
@@ -846,7 +867,8 @@ def checkTargets (fuel : Nat) (cx0 : Cx) (c : String) (tel ix : List (String × 
 /-- every branch is for a constructor of the data type, and every
 constructor has its branch -/
 def checkSplit (fuel : Nat) (cx : Cx) (t : String) (bs : List Branch) (cs : List (String × List (String × Exp)))
-    (r : Env) (f : String × Exp × Env) : Res Unit :=
+    (r : Env) (f : Val) : Res Unit :=
+  -- (f: the motive, a function on the data type)
   match fuel with
   | 0 => failWith "out of fuel"
   | fuel + 1 =>
@@ -859,7 +881,7 @@ def checkSplit (fuel : Nat) (cx : Cx) (t : String) (bs : List Branch) (cs : List
         | some (xs, rs, body) => do
           let (cx', vs) ← openTel cx xs tel r
           let cx'' ← recCx fuel cx' t c tel r f vs rs
-          match check fuel cx'' body (capp fuel f.1 f.2.1 f.2.2 (.con c vs)) with
+          match check fuel cx'' body (vapp fuel f (.con c vs)) with
           | .error msg => failWith ("in the branch  " ++ c ++ "  of the split:\n" ++ msg)
           | .ok () => pure ()
 

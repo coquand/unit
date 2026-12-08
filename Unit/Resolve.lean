@@ -231,7 +231,7 @@ def piB (bs : List Bind) (b : Exp) : Exp :=
 /-- the abstraction over a list of binders (constraints bind nothing) -/
 def lamB (bs : List Bind) (b : Exp) : Exp :=
   bs.foldr (fun bd e => match bd with
-    | .var x _ => .lam x e
+    | .var x a => .lam x a e
     | .lvl x => .llam x e
     | .cs _ => e) b
 
@@ -638,6 +638,21 @@ def isModExp (rs : RS) (r : R) : Bool :=
 termination_by 4 * SizeOf.sizeOf r + 1
 decreasing_by all_goals size_decr
 
+/-- an abstraction: each domain in the scope of the binders before it; a
+domain not written is a hole, which the filling pass writes -/
+def resLam (rs : RS) (xs : List (String × Option R)) (b : R) : Rz Exp :=
+  match xs with
+  | [] => resE rs b
+  | (x, none) :: rest => do
+    let b' ← resLam (rs.bind [(x, SInfo.var)]) rest b
+    pure (.lam x .hole b')
+  | (x, some a) :: rest => do
+    let a' ← resE rs a
+    let b' ← resLam (rs.bind [(x, SInfo.var)]) rest b
+    pure (.lam x a' b')
+termination_by 4 * (SizeOf.sizeOf xs + SizeOf.sizeOf b) + 2
+decreasing_by all_goals size_decr
+
 /-- resolves an expression without inserting holes at its head -/
 def resE0 (rs : RS) (r : R) : Rz Exp :=
   let asType := fun (mi : ModInfo) (e : Exp) =>
@@ -673,9 +688,7 @@ def resE0 (rs : RS) (r : R) : Rz Exp :=
   | .U l => (resLv rs l).map .U
   | .app a b => do pure (.app (← resE rs a) (← resE rs b))
   | .lapp a l => do pure (.lapp (← resE rs a) (← resLv rs l))
-  | .lam xs b => do
-    let b' ← resE (rs.bind (xs.map (·, SInfo.var))) b
-    pure (xs.foldr Exp.lam b')
+  | .lam xs b => resLam rs xs b
   | .llam xs b => do
     let b' ← resE (rs.bind (xs.map (·, SInfo.lvl))) b
     pure (xs.foldr Exp.llam b')
@@ -866,7 +879,7 @@ def resDef' (rs : RS) (local_ : Bool) (u : RUnit) : Rz Decl :=
             let tg' ← resE rsC tg
             targetIdx x i bs k c tg'
       pure (Label.mk c tel' es)
-    pure (.defn i x (piB bs ty') (lamB bs ((ix.map (·.1)).foldr Exp.lam (.sum i ix ls'))))
+    pure (.defn i x (piB bs ty') (lamB bs (ix.foldr (fun (y, a) e => Exp.lam y a e) (.sum i ix ls'))))
   | _ => throw "not a definition"
 termination_by 4 * SizeOf.sizeOf u
 decreasing_by all_goals size_decr
@@ -1130,7 +1143,7 @@ decreasing_by all_goals size_decr
 def numE (pre : String) (n : Nat) (e : Exp) : Nat × Exp :=
   match e with
   | .app a b => let (n1, a') := numE pre n a; let (n2, b') := numE pre n1 b; (n2, .app a' b')
-  | .lam x b => let (n', b') := numE pre n b; (n', .lam x b')
+  | .lam x a b => let (n1, a') := numE pre n a; let (n2, b') := numE pre n1 b; (n2, .lam x a' b')
   | .pi x a b => let (n1, a') := numE pre n a; let (n2, b') := numE pre n1 b; (n2, .pi x a' b')
   | .sig x a b => let (n1, a') := numE pre n a; let (n2, b') := numE pre n1 b; (n2, .sig x a' b')
   | .letE (.mk us idx) b =>
@@ -1217,7 +1230,7 @@ end
 def mapExpD (e : Exp) (f : (x : Exp) → SizeOf.sizeOf x < SizeOf.sizeOf e → Exp) : Exp :=
   match e, f with
   | .app a b, f => .app (f a (by simp; omega)) (f b (by simp; omega))
-  | .lam x b, f => .lam x (f b (by simp; omega))
+  | .lam x a b, f => .lam x (f a (by simp; omega)) (f b (by simp; omega))
   | .pi x a b, f => .pi x (f a (by simp; omega)) (f b (by simp; omega))
   | .sig x a b, f => .sig x (f a (by simp; omega)) (f b (by simp; omega))
   | .pair a b, f => .pair (f a (by simp; omega)) (f b (by simp; omega))
@@ -1270,7 +1283,7 @@ decreasing_by all_goals size_decr
 /-- names the splits and sums of a definition body, following its lambdas, branches and lets -/
 def pathE (i : String) (p : List (List String)) (e : Exp) : Exp :=
   match e with
-  | .lam x b => .lam x (pathE i (p ++ [["v", x]]) b)
+  | .lam x a b => .lam x a (pathE i (p ++ [["v", x]]) b)
   | .llam x b => .llam x (pathE i (p ++ [["l", x]]) b)
   | .split _ k bs on =>
     .split (pathId i p) k (bs.attach.map fun ⟨Branch.mk c xs rs b, _hm⟩ =>
@@ -1291,7 +1304,7 @@ end
 def subExpsS (e : Exp) : List Exp :=
   match e with
   | .app a b => [a, b]
-  | .lam _ b => [b]
+  | .lam _ a b => [a, b]
   | .pi _ a b => [a, b]
   | .sig _ a b => [a, b]
   | .pair a b => [a, b]
@@ -1393,7 +1406,7 @@ decreasing_by all_goals size_decr
 /-- the misplaced splits and data types in canonical position, where they are allowed -/
 def srCanon (i : String) (e : Exp) : List String :=
   match e with
-  | .lam _ b => srCanon i b
+  | .lam _ a b => srOther i a ++ srCanon i b
   | .llam _ b => srCanon i b
   | .split _ _ bs _ => bs.attach.flatMap fun ⟨Branch.mk _ _ _ b, _hm⟩ => srCanon i b
   | .sum _ ix cs => ix.attach.flatMap (fun ⟨(_, t), _hm⟩ => srOther i t)
@@ -1473,7 +1486,7 @@ decreasing_by all_goals size_decr
 /-- the names in an expression that shadow a name in scope -/
 def shExpr (w : String) (sc : SSet) (e : Exp) : List String :=
   match e with
-  | .lam x b => shBinds w sc [x] fun sc' => shExpr w sc' b
+  | .lam x a b => shExpr w sc a ++ shBinds w sc [x] fun sc' => shExpr w sc' b
   | .pi x a b => shExpr w sc a ++ shBinds w sc [x] fun sc' => shExpr w sc' b
   | .sig x a b => shExpr w sc a ++ shBinds w sc [x] fun sc' => shExpr w sc' b
   | .lpi x a => shBinds w sc [x] fun sc' => shExpr w (sc'.insert ("%" ++ x)) a
@@ -1556,10 +1569,11 @@ def bGo (pre : String) (ren : Ren) (n : Nat) (e : Exp) : Nat × Exp :=
     let (n1, a') := bGo pre ren n a
     let (n2, b') := bGo pre ren n1 b
     (n2, .app a' b')
-  | .lam x b =>
-    let (x', ren', n1) := bBind pre ren n x
-    let (n2, b') := bGo pre ren' n1 b
-    (n2, .lam x' b')
+  | .lam x a b =>
+    let (n1, a') := bGo pre ren n a
+    let (x', ren', n2) := bBind pre ren n1 x
+    let (n3, b') := bGo pre ren' n2 b
+    (n3, .lam x' a' b')
   | .pi x a b =>
     let (n1, a') := bGo pre ren n a
     let (x', ren', n2) := bBind pre ren n1 x
@@ -1716,7 +1730,7 @@ decreasing_by all_goals size_decr
 def tSubExps (e : Exp) : List Exp :=
   match e with
   | .app a b => [a, b]
-  | .lam _ b => [b]
+  | .lam _ a b => [a, b]
   | .pi _ a b => [a, b]
   | .letE (.mk us _) b => us.toList.flatMap (fun u => match u with
       | .defn _ _ a t => [a, t]
@@ -1853,7 +1867,7 @@ end
 
 /-- the number of indices and the constructors of a data type definition (a sum under its lambdas) -/
 def dataBody : Exp → Option (Nat × List Label)
-  | .lam _ b => dataBody b
+  | .lam _ _ b => dataBody b
   | .llam _ b => dataBody b
   | .sum _ ix cs => some (ix.length, cs)
   | _ => none
@@ -1861,7 +1875,7 @@ def dataBody : Exp → Option (Nat × List Label)
 /-- the parameters of a data type definition: its lambdas before the `k` index lambdas -/
 def dataParams (k : Nat) (e0 : Exp) : List (String ⊕ String) :=
   let rec go (e : Exp) : List (String ⊕ String) := match e with
-    | .lam x b => .inl x :: go b
+    | .lam x _ b => .inl x :: go b
     | .llam x b => .inr x :: go b
     | _ => []
   let all' := go e0

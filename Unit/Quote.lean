@@ -333,7 +333,7 @@ def quoteWith (fuel : Nat) (sc : QScope) (v0 : Val) : Option Exp :=
       | _ => do pure (.app (← q f) (← q a))
     | .pi a x b r => binder (fun y bo => do pure (.pi y (← q a) (← bo))) x b r
     | .sig a x b r => binder (fun y bo => do pure (.sig y (← q a) (← bo))) x b r
-    | .lam x b r => binder (fun y bo => bo.map (.lam y)) x b r
+    | .lam a x b r => binder (fun y bo => do pure (.lam y (← q a) (← bo))) x b r
     | .idT a x y => do pure (.idT (← q a) (← q x) (← q y))
     | .refl a => (q a).map .refl
     | .con c as => (as.mapM q).map (.con c)
@@ -376,6 +376,7 @@ def quoteBlame (cx : Cx) (v0 : Val) : String :=
   let kids := fun (v : Val) => match v with
     | .app f a => [f, a]
     | .inst m r => (termParams m.units).map (lookupDyn r)
+    | .lam a .. => [a]
     | .pi a .. => [a]
     | .sig a .. => [a]
     | .idT a x y => [a, x, y]
