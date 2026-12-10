@@ -236,6 +236,13 @@ The proofs are written first as informal arguments (`NOTE-1-2.txt`,
 
 ## Documents (`doc/`)
 
+- [`lfm.pdf`](doc/lfm.pdf): *Notation, Computation and the Representation
+  of Proof: the emergence of a language for formal mathematics, 1971–1987*.
+  How the language in which dependent type theories are now formulated
+  emerged, independently of logical strength: a pure calculus with explicit
+  contexts, a small set of typing rules, conversion defined as computation on
+  expressions, and substitution and subject reduction obtained as
+  metatheorems.
 - [`novikov.pdf`](doc/novikov.pdf): Novikov's consistency proof, with
   letters and constants: regular sequents, Novikov's proof of the rule of
   inference with his operators, and the variant of Coquand's appendix,
