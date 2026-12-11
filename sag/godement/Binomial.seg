@@ -1,0 +1,119 @@
+-- Binomial.seg: Godement §8.4 Theorem 3, the binomial theorem.
+--
+-- In a ring K, for x y = y x and n >= 0,
+--   (x + y)^n = sum_(k = 0..n) C(n, k) x^k y^(n - k),
+-- with C(n+1, k+1) = C(n, k) + C(n, k+1) (Pascal; §5 Theorem 10 counts
+-- subsets). Proof by induction on n: (x + y)^(n+1) = S(n) x + S(n) y; in
+-- S(n) x the k-th term becomes C(n, k) x^(k+1) y^(n-k), in S(n) y it
+-- becomes C(n, k) x^k y^(n-k+1); shifting the second sum by one and
+-- adding with Pascal's rule gives S(n+1).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ; open FinNat[l] ; open Rings[l] ;
+
+binom : Nat -> Nat -> Nat = split {
+  zero -> split { zero -> suc zero ; suc k -> zero } ;
+  suc n | r -> split { zero -> suc zero ; suc k -> plus (r k) (r (suc k)) } } ;
+plus-ap2-zero (a b : Nat) (p : Id Nat a zero) (q : Id Nat b zero) : Id Nat (plus a b) zero =
+  transH (apH (plus a) q) p ;
+binom-above : (n k : Nat) -> Lt n k -> Id Nat (binom n k) zero = split {
+  zero -> split { zero -> \ h -> efq (not-suc-le-zero zero h) ; suc k -> \ h -> refl zero } ;
+  suc n | r -> split {
+    zero -> \ h -> efq (not-suc-le-zero (suc n) h) ;
+    suc k -> \ h -> plus-ap2-zero (binom n k) (binom n (suc k)) (r k (le-pred (suc n) k h)) (r (suc k) (le-step (suc n) k (le-pred (suc n) k h))) } } ;
+monus : Nat -> Nat -> Nat = split {
+  zero -> \ k -> zero ;
+  suc n | r -> split { zero -> suc n ; suc k -> r k } } ;
+monus-zero : (n : Nat) -> Id Nat (monus n zero) n = split { zero -> refl zero ; suc n -> refl (suc n) } ;
+binom-zero : (n : Nat) -> Id Nat (binom n zero) (suc zero) = split { zero -> refl (suc zero) ; suc n -> refl (suc zero) } ;
+z0 : Nat = zero ;
+monus-suc : (n k : Nat) -> Lt k n -> Id Nat (monus n k) (suc (monus n (suc k))) = split {
+  zero -> \ k h -> efq (not-suc-le-zero k h) ;
+  suc n | r -> split {
+    zero -> \ h -> apH (\ j -> suc j) (symH (monus-zero n)) ;
+    suc k -> \ h -> r k (le-pred (suc k) n h) } } ;
+
+module Binomial (K : Ring) {
+  open K ;
+  module L = RL[K] ;
+  sum (f : Nat -> R) : Nat -> R = split { zero -> zero ; suc n | r -> add r (f n) } ;
+  nsm (n : Nat) (a : R) : R = Order[l].Powers[L.additive].pow a n ;
+  rpow (a : R) : Nat -> R = split { zero -> one ; suc n | r -> mul r a } ;
+
+  sum-ext (f g : Nat -> R) : (n : Nat) -> ((k : Nat) -> Lt k n -> Id R (f k) (g k)) -> Id R (sum f n) (sum g n) = split {
+    zero -> \ h -> refl zero ;
+    suc n | r -> \ h -> L.add-ap2 _ _ _ _ (r (\ k lt -> h k (le-step (suc k) n lt))) (h n (le-refl (suc n))) } ;
+  sum-add (f g : Nat -> R) : (n : Nat) -> Id R (sum (\ k -> add (f k) (g k)) n) (add (sum f n) (sum g n)) = split {
+    zero -> symH (add-zero zero) ;
+    suc n | r -> transH (apH (\ t -> add t (add (f n) (g n))) r) (L.swap-mid (sum f n) (sum g n) (f n) (g n)) } ;
+  sum-mul (f : Nat -> R) (c : R) : (n : Nat) -> Id R (mul (sum f n) c) (sum (\ k -> mul (f k) c) n) = split {
+    zero -> L.zero-mul c ;
+    suc n | r -> transH (distrib-r (sum f n) (f n) c) (apH (\ t -> add t (mul (f n) c)) r) } ;
+  -- sum f (n+1) = f 0 + sum (f o suc) n
+  sum-shift (f : Nat -> R) : (n : Nat) -> Id R (sum f (suc n)) (add (f z0) (sum (\ k -> f (suc k)) n)) = split {
+    zero -> transH (L.zero-add (f z0)) (symH (add-zero (f z0))) ;
+    suc n | r -> transH (apH (\ t -> add t (f (suc n))) r) (add-assoc (f z0) (sum (\ k -> f (suc k)) n) (f (suc n))) } ;
+  -- a + (b + c) = b + (a + c)
+  left-comm (a b d : R) : Id R (add a (add b d)) (add b (add a d)) = calc R {
+    add a (add b d) =< symH (add-assoc a b d) > add (add a b) d
+      =< apH (\ w -> add w d) (add-comm a b) > add (add b a) d
+      =< add-assoc b a d > add b (add a d) } ;
+  nsm-plus (a : R) (m n : Nat) : Id R (nsm (plus m n) a) (add (nsm m a) (nsm n a)) = Order[l].Powers[L.additive].pow-add a m n ;
+  nsm-mul (a c : R) : (n : Nat) -> Id R (mul (nsm n a) c) (nsm n (mul a c)) = split {
+    zero -> L.zero-mul c ;
+    suc n | r -> transH (distrib-r (nsm n a) a c) (apH (\ t -> add t (mul a c)) r) } ;
+  nsm-one (a : R) : Id R (nsm (suc z0) a) a = L.zero-add a ;
+  nsm-ap (n : Nat) (a b : R) (p : Id R a b) : Id R (nsm n a) (nsm n b) = apH (nsm n) p ;
+  -- y^j x = x y^j when x y = y x
+  pow-comm (x y : R) (c : Id R (mul y x) (mul x y)) : (j : Nat) -> Id R (mul (rpow y j) x) (mul x (rpow y j)) = split {
+    zero -> transH (one-mul x) (symH (mul-one x)) ;
+    suc j | r -> calc R {
+      mul (mul (rpow y j) y) x =< mul-assoc (rpow y j) y x > mul (rpow y j) (mul y x)
+        =< apH (mul (rpow y j)) c > mul (rpow y j) (mul x y)
+        =< symH (mul-assoc (rpow y j) x y) > mul (mul (rpow y j) x) y
+        =< apH (\ t -> mul t y) r > mul (mul x (rpow y j)) y
+        =< mul-assoc x (rpow y j) y > mul x (mul (rpow y j) y) } } ;
+
+  module Theorem3 (x y : R) (c : Id R (mul x y) (mul y x)) {
+    t (n k : Nat) : R = nsm (binom n k) (mul (rpow x k) (rpow y (monus n k))) ;
+    S (n : Nat) : R = sum (t n) (suc n) ;
+    A (n k : Nat) : R = nsm (binom n k) (mul (rpow x (suc k)) (rpow y (monus n k))) ;
+    B (n k : Nat) : R = nsm (binom n k) (mul (rpow x k) (rpow y (suc (monus n k)))) ;
+    Cc (n k : Nat) : R = nsm (binom n (suc k)) (mul (rpow x (suc k)) (rpow y (monus n k))) ;
+    times-x (n : Nat) : Id R (mul (S n) x) (sum (A n) (suc n)) =
+      transH (sum-mul (t n) x (suc n)) (sum-ext _ _ (suc n) (\ k lt -> transH (nsm-mul _ x (binom n k)) (nsm-ap (binom n k) _ _ (calc R {
+        mul (mul (rpow x k) (rpow y (monus n k))) x =< mul-assoc (rpow x k) (rpow y (monus n k)) x > mul (rpow x k) (mul (rpow y (monus n k)) x)
+          =< apH (mul (rpow x k)) (pow-comm x y (symH c) (monus n k)) > mul (rpow x k) (mul x (rpow y (monus n k)))
+          =< symH (mul-assoc (rpow x k) x (rpow y (monus n k))) > mul (rpow x (suc k)) (rpow y (monus n k)) })))) ;
+    times-y (n : Nat) : Id R (mul (S n) y) (sum (B n) (suc n)) =
+      transH (sum-mul (t n) y (suc n)) (sum-ext _ _ (suc n) (\ k lt -> transH (nsm-mul _ y (binom n k))
+        (nsm-ap (binom n k) _ _ (mul-assoc (rpow x k) (rpow y (monus n k)) y)))) ;
+    first (n : Nat) : Id R (B n z0) (rpow y (suc n)) =
+      transH (apH (\ w -> nsm w (mul one (rpow y (suc (monus n z0))))) (binom-zero n))
+        (transH (nsm-one (mul one (rpow y (suc (monus n z0))))) (transH (one-mul (rpow y (suc (monus n z0)))) (apH (\ j -> rpow y (suc j)) (monus-zero n)))) ;
+    first' (n : Nat) : Id R (t (suc n) z0) (rpow y (suc n)) = transH (nsm-one _) (one-mul (rpow y (suc n))) ;
+    -- the shifted terms of S(n+1)
+    pascal (n k : Nat) : Id R (t (suc n) (suc k)) (add (A n k) (Cc n k)) =
+      nsm-plus (mul (rpow x (suc k)) (rpow y (monus n k))) (binom n k) (binom n (suc k)) ;
+    c-last (n : Nat) : Id R (sum (Cc n) (suc n)) (sum (Cc n) n) =
+      transH (apH (\ w -> add (sum (Cc n) n) (nsm w (mul (rpow x (suc n)) (rpow y (monus n n))))) (binom-above n (suc n) (le-refl (suc n))))
+        (add-zero (sum (Cc n) n)) ;
+    c-b (n : Nat) : Id R (sum (Cc n) n) (sum (\ k -> B n (suc k)) n) =
+      sum-ext _ _ n (\ k lt -> nsm-ap (binom n (suc k)) _ _ (apH (\ j -> mul (rpow x (suc k)) (rpow y j)) (monus-suc n k lt))) ;
+    step (n : Nat) (ih : Id R (rpow (add x y) n) (S n)) : Id R (rpow (add x y) (suc n)) (S (suc n)) = calc R {
+      mul (rpow (add x y) n) (add x y) =< apH (\ w -> mul w (add x y)) ih > mul (S n) (add x y)
+        =< distrib-l (S n) x y > add (mul (S n) x) (mul (S n) y)
+        =< L.add-ap2 _ _ _ _ (times-x n) (transH (times-y n) (sum-shift (B n) n))
+        > add (sum (A n) (suc n)) (add (B n z0) (sum (\ k -> B n (suc k)) n))
+        =< L.add-ap2 _ _ _ _ (refl (sum (A n) (suc n))) (L.add-ap2 _ _ _ _ (first n) (symH (transH (c-last n) (c-b n))))
+        > add (sum (A n) (suc n)) (add (rpow y (suc n)) (sum (Cc n) (suc n)))
+        =< left-comm (sum (A n) (suc n)) (rpow y (suc n)) (sum (Cc n) (suc n))
+        > add (rpow y (suc n)) (add (sum (A n) (suc n)) (sum (Cc n) (suc n)))
+        =< L.add-ap2 _ _ _ _ (symH (first' n))
+             (symH (transH (sum-ext _ _ (suc n) (\ k lt -> pascal n k)) (sum-add (A n) (Cc n) (suc n))))
+        > add (t (suc n) z0) (sum (\ k -> t (suc n) (suc k)) (suc n))
+        =< symH (sum-shift (t (suc n)) (suc n)) > S (suc n) } ;
+    theorem : (n : Nat) -> Id R (rpow (add x y) n) (S n) = split {
+      zero -> symH (transH (L.zero-add (t z0 z0)) (transH (nsm-one _) (one-mul one))) ;
+      suc n | r -> step n r } ;
+  } ;
+} ;

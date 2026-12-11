@@ -1,0 +1,80 @@
+-- Discrete.seg: types with decidable equality, and transpositions.
+--
+-- A type X is discrete when x = y is decidable for all x, y. A discrete
+-- type is a set (Hedberg). Sums of discrete types are discrete.
+--
+-- The transposition (a b) of a discrete type X (Godement §7.5) sends a to
+-- b, b to a and every other x to itself. It is defined by cases on the two
+-- decisions x = a and x = b; it is an involution, hence a bijection.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ;
+
+DecEq (X : U l) : U l = (x y : X) -> Dec (Id X x y) ;
+
+-- the decisions that say yes
+is-yes (P : U l) : Dec P -> U l = split { inl p -> Top ; inr n -> Empty } ;
+yes-prop (P : U l) : (u : Dec P) -> isProp (is-yes P u) = split {
+  inl p -> \ s t -> isTop s t ; inr n -> isProp-Empty } ;
+yes-refl (X : U l) (x : X) : (u : Dec (Id X x x)) -> is-yes (Id X x x) u = split {
+  inl p -> tt ; inr n -> efq (n (refl x)) } ;
+yes-eq (X : U l) (x y : X) : (u : Dec (Id X x y)) -> is-yes (Id X x y) u -> Id X x y = split {
+  inl p -> \ t -> p ; inr n -> \ e -> efq e } ;
+discrete-set (X : U l) (d : DecEq X) : isSet X = \ x y ->
+  Hedberg[X, x, \ z -> is-yes (Id X x z) (d x z), \ z -> yes-prop (Id X x z) (d x z),
+    yes-refl X x (d x x), \ z -> yes-eq X x z (d x z)].hedberg y ;
+
+------------------------------------------------------------------------
+-- sums
+
+module Sum (A B : U l) {
+  from-inl (a0 : A) : Plus A B -> A = split { inl a -> a ; inr b -> a0 } ;
+  from-inr (b0 : B) : Plus A B -> B = split { inl a -> b0 ; inr b -> b } ;
+  is-inl : Plus A B -> U l = split { inl a -> Top ; inr b -> Empty } ;
+  inl-inj (a a' : A) (p : Id (Plus A B) (inl a) (inl a')) : Id A a a' = apH (from-inl a) p ;
+  inr-inj (b b' : B) (p : Id (Plus A B) (inr b) (inr b')) : Id B b b' = apH (from-inr b) p ;
+  inl-inr (a : A) (b : B) (p : Id (Plus A B) (inl a) (inr b)) : Empty = substH is-inl p tt ;
+
+  dec-inl (a a' : A) : Dec (Id A a a') -> Dec (Id (Plus A B) (inl a) (inl a')) = split {
+    inl p -> inl (apH (\ t -> inl t) p) ; inr n -> inr (\ q -> n (inl-inj a a' q)) } ;
+  dec-inr (b b' : B) : Dec (Id B b b') -> Dec (Id (Plus A B) (inr b) (inr b')) = split {
+    inl p -> inl (apH (\ t -> inr t) p) ; inr n -> inr (\ q -> n (inr-inj b b' q)) } ;
+  discrete (dA : DecEq A) (dB : DecEq B) : DecEq (Plus A B) = split {
+    inl a -> split { inl a' -> dec-inl a a' (dA a a') ; inr b' -> inr (inl-inr a b') } ;
+    inr b -> split { inl a' -> inr (\ p -> inl-inr a' b (symH p)) ; inr b' -> dec-inr b b' (dB b b') } } ;
+} ;
+
+top-discrete : DecEq Top = \ x y -> inl (isTop x y) ;
+empty-discrete : DecEq Empty = \ x y -> efq x ;
+
+------------------------------------------------------------------------
+-- transpositions
+
+module Swap (X : U l) (d : DecEq X) (a b : X) {
+  pick (x : X) : Dec (Id X x a) -> Dec (Id X x b) -> X = split {
+    inl p -> \ e -> b ;
+    inr n -> split { inl q -> a ; inr m -> x } } ;
+  t (x : X) : X = pick x (d x a) (d x b) ;
+
+  pick-a : (u : Dec (Id X a a)) (v : Dec (Id X a b)) -> Id X (pick a u v) b = split {
+    inl p -> \ v -> refl b ; inr n -> \ v -> efq (n (refl a)) } ;
+  pick-b : (u : Dec (Id X b a)) (v : Dec (Id X b b)) -> Id X (pick b u v) a = split {
+    inl p -> \ v -> p ;
+    inr n -> split { inl q -> refl a ; inr m -> efq (m (refl b)) } } ;
+  pick-other (x : X) (na : Not (Id X x a)) (nb : Not (Id X x b))
+    : (u : Dec (Id X x a)) (v : Dec (Id X x b)) -> Id X (pick x u v) x = split {
+    inl p -> \ v -> efq (na p) ;
+    inr n -> split { inl q -> efq (nb q) ; inr m -> refl x } } ;
+
+  at-a : Id X (t a) b = pick-a (d a a) (d a b) ;
+  at-b : Id X (t b) a = pick-b (d b a) (d b b) ;
+  at-other (x : X) (na : Not (Id X x a)) (nb : Not (Id X x b)) : Id X (t x) x = pick-other x na nb (d x a) (d x b) ;
+
+  invol-at (x : X) : (u : Dec (Id X x a)) (v : Dec (Id X x b)) -> Id X (t (pick x u v)) x = split {
+    inl p -> \ v -> transH at-b (symH p) ;
+    inr n -> split {
+      inl q -> transH at-a (symH q) ;
+      inr m -> at-other x n m } } ;
+  invol (x : X) : Id X (t (t x)) x = invol-at x (d x a) (d x b) ;
+  equiv : Equiv X X = (t, qinv X X t t invol invol) ;
+  injective : Maps[l].Over[X,X,t].Injective = Maps[l].Over[X,X,t].injective-of-left t invol ;
+} ;

@@ -94,9 +94,13 @@ The [note](doc/serre-s2.pdf) and [checked development](sag/serre-cups) prove tha
 
 Unit checks each chapter's own files with its libraries trusted, as the precompiled HoTT library is for Rocq; the two developments do not prove exactly the same items. Method, line counts and caveats: [comparison by chapter](symmetry/README.md#checking-time-compared-with-rocq).
 
+### Godement's *Algebra*
+
+[`sag/godement`](sag/godement) formalises §1–§8 and §10–§19 of R. Godement's *Algebra* (the English translation of *Cours d'algèbre*): sets, maps and quotients; cardinals, with Cantor–Bernstein and the counting theorems for finite sets; groups, with Lagrange's theorem and the generation of Sₙ by adjacent transpositions; rings, ℤ/nℤ and the binomial theorem; modules, linear maps and matrices, change of basis, duality and direct sums; noetherian rings and modules; and dimension of vector spaces over a division ring. Godement's logic includes Hilbert's τ, which is incompatible with univalence: the cardinal of a set is instead its class in the quotient of the universe by equipotence, and each use of choice is made explicit. The constructive results are in a segment that assumes univalence and replacement. The results that need excluded middle, dependent choice or the axiom of choice (from which excluded middle is derived by Diaconescu's argument) are in nested segments that take these principles as parameters, so each theorem shows exactly what it depends on. Godement's "by definition" steps are tested against the checker's conversion, and his "regard as identical" is made literal with univalence. [Results by section and segment](sag/godement/README.txt) · [Design](sag/godement/DESIGN.md). `./segc sag/godement all` checks 72 modules in under 1 s.
+
 ## Developments
 
-This repository contains the checker and seventeen developments written with it:
+This repository contains the checker and eighteen developments written with it:
 
 - a formalisation of a model of univalent type theory over a base category
   with an interval, with finite posets and simplicial sets as instances
@@ -174,6 +178,10 @@ This repository contains the checker and seventeen developments written with it:
 - chapters 1–8 of the book *Symmetry* (Bezem, Buchholtz, Cagne, Dundas,
   Grayson): concrete groups, actions, abstract groups and heaps, with an
   index of the book's numbered items (`symmetry/`).
+- §1–§8 and §10–§19 of Godement's *Algebra*: sets, cardinals, groups,
+  rings, modules, matrices, duality, noetherian modules and dimension,
+  with excluded middle, dependent choice and choice as segment parameters
+  where they are needed (`sag/godement`).
 
 ### Mathematical attribution
 

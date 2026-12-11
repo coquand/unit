@@ -1,0 +1,134 @@
+-- Naturals.seg: Godement §5.5-5.6, the natural numbers and induction.
+--
+-- Godement obtains N as the set of finite cardinals and proves induction
+-- (Theorem 6) from the existence of least elements (Remark 2). Here N is
+-- the inductive type Nat of Base and induction is its eliminator; the
+-- natural numbers are identified with the finite cardinals in FiniteSets.seg
+-- (n |-> card (Fin n) is injective and preserves +, ., and powers).
+--
+-- Addition and multiplication by recursion on the second argument:
+--     m + 0 = m,  m + (n+1) = (m + n) + 1,   m 0 = 0,  m (n+1) = m n + m,
+--     m^0 = 1,  m^(n+1) = m^n m,   0! = 1,  (n+1)! = n! (n+1).
+-- n <= k means n + a = k for some (unique) a.
+--
+-- Least elements (Remark 2) for decidable properties: if P is decidable and
+-- P n holds, then P has a least element (by induction on n: the least
+-- element below n+1 is the least below n, if there is one, or n). For an
+-- arbitrary subset of N this needs excluded middle (Classical).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ;
+
+plus (m : Nat) : Nat -> Nat = split { zero -> m ; suc n | r -> suc r } ;
+times (m : Nat) : Nat -> Nat = split { zero -> zero ; suc n | r -> plus r m } ;
+power (m : Nat) : Nat -> Nat = split { zero -> suc zero ; suc n | r -> times r m } ;
+fact : Nat -> Nat = split { zero -> suc zero ; suc n | r -> times r (suc n) } ;
+
+pred : Nat -> Nat = split { zero -> zero ; suc n -> n } ;
+suc-inj (m n : Nat) (p : Id Nat (suc m) (suc n)) : Id Nat m n = apH pred p ;
+is-zero : Nat -> U l = split { zero -> Top ; suc n -> Empty } ;
+zero-suc (n : Nat) (p : Id Nat zero (suc n)) : Empty = subst Nat is-zero zero (suc n) p tt ;
+suc-zero (n : Nat) (p : Id Nat (suc n) zero) : Empty = zero-suc n (symH p) ;
+
+-- decidable equality, hence N is a set (Hedberg)
+nat-dec-suc (m n : Nat) : Dec (Id Nat m n) -> Dec (Id Nat (suc m) (suc n)) = split {
+  inl p -> inl (apH (\ k -> suc k) p) ; inr q -> inr (\ p -> q (suc-inj m n p)) } ;
+nat-dec : (m n : Nat) -> Dec (Id Nat m n) = split {
+  zero -> split { zero -> inl (refl zero) ; suc n -> inr (zero-suc n) } ;
+  suc m | r -> split {
+    zero -> inr (suc-zero m) ;
+    suc n -> nat-dec-suc m n (r n) } } ;
+
+------------------------------------------------------------------------
+-- addition
+
+zero-plus : (n : Nat) -> Id Nat (plus zero n) n = split {
+  zero -> refl zero ; suc n | r -> apH (\ k -> suc k) r } ;
+suc-plus (m : Nat) : (n : Nat) -> Id Nat (plus (suc m) n) (suc (plus m n)) = split {
+  zero -> refl (suc m) ; suc n | r -> apH (\ k -> suc k) r } ;
+plus-comm (m : Nat) : (n : Nat) -> Id Nat (plus m n) (plus n m) = split {
+  zero -> symH (zero-plus m) ;
+  suc n | r -> transH (apH (\ k -> suc k) r) (symH (suc-plus n m)) } ;
+plus-assoc (m n : Nat) : (k : Nat) -> Id Nat (plus (plus m n) k) (plus m (plus n k)) = split {
+  zero -> refl (plus m n) ; suc k | r -> apH (\ j -> suc j) r } ;
+plus-cancel : (m a b : Nat) -> Id Nat (plus m a) (plus m b) -> Id Nat a b = split {
+  zero -> \ a b p -> transH (symH (zero-plus a)) (transH p (zero-plus b)) ;
+  suc m | r -> \ a b p -> r a b (suc-inj (plus m a) (plus m b)
+                 (transH (symH (suc-plus m a)) (transH p (suc-plus m b)))) } ;
+-- a + b = 0 gives a = 0
+plus-zero-left (a : Nat) : (b : Nat) -> Id Nat (plus a b) zero -> Id Nat a zero = split {
+  zero -> \ p -> p ; suc b -> \ p -> efq (suc-zero (plus a b) p) } ;
+
+Dec-code : Nat -> Nat -> U l = split {
+  zero -> split { zero -> Top ; suc n -> Empty } ;
+  suc m | r -> split { zero -> Empty ; suc n -> r n } } ;
+dec-code-prop : (m n : Nat) -> isProp (Dec-code m n) = split {
+  zero -> split { zero -> \ u v -> isTop u v ; suc n -> isProp-Empty } ;
+  suc m | r -> split { zero -> isProp-Empty ; suc n -> r n } } ;
+dec-code-refl : (m : Nat) -> Dec-code m m = split { zero -> tt ; suc m | r -> r } ;
+dec-code-eq : (m n : Nat) -> Dec-code m n -> Id Nat m n = split {
+  zero -> split { zero -> \ c -> refl zero ; suc n -> \ c -> efq c } ;
+  suc m | r -> split { zero -> \ c -> efq c ; suc n -> \ c -> apH (\ k -> suc k) (r n c) } } ;
+
+
+------------------------------------------------------------------------
+-- the order
+
+Le (n k : Nat) : U l = (a : Nat) * Id Nat (plus n a) k ;
+le-refl (n : Nat) : Le n n = (zero, refl n) ;
+le-trans (n k m : Nat) (h : Le n k) (h' : Le k m) : Le n m =
+  (plus h.1 h'.1, transH (symH (plus-assoc n h.1 h'.1)) (transH (apH (\ j -> plus j h'.1) h.2) h'.2)) ;
+zero-le (n : Nat) : Le zero n = (n, zero-plus n) ;
+le-suc (n k : Nat) (h : Le n k) : Le (suc n) (suc k) =
+  (h.1, transH (suc-plus n h.1) (apH (\ j -> suc j) h.2)) ;
+le-pred (n k : Nat) (h : Le (suc n) (suc k)) : Le n k =
+  (h.1, suc-inj (plus n h.1) k (transH (symH (suc-plus n h.1)) h.2)) ;
+not-suc-le-zero (n : Nat) (h : Le (suc n) zero) : Empty =
+  suc-zero (plus n h.1) (transH (symH (suc-plus n h.1)) h.2) ;
+le-step (n k : Nat) (h : Le n k) : Le n (suc k) = (suc h.1, apH (\ j -> suc j) h.2) ;
+le-antisym (n k : Nat) (h : Le n k) (h' : Le k n) : Id Nat n k =
+  transH (symH (apH (plus n) (plus-zero-left h.1 h'.1
+    (plus-cancel n (plus h.1 h'.1) zero (transH (symH (plus-assoc n h.1 h'.1))
+      (transH (apH (\ j -> plus j h'.1) h.2) h'.2)))))) h.2 ;
+nat-set : isSet Nat = \ m n -> Hedberg[Nat, m, Dec-code m, dec-code-prop m, dec-code-refl m, dec-code-eq m].hedberg n ;
+le-prop (n k : Nat) : isProp (Le n k) = \ h h' ->
+  Sigma-eq Nat (\ a -> Id Nat (plus n a) k) h.1 h'.1 h.2 h'.2
+    (plus-cancel n h.1 h'.1 (transH h.2 (symH h'.2))) (nat-set (plus n h'.1) k) ;
+-- n <= k or k + 1 <= n (decidable order)
+le-dec-suc (n k : Nat) : Plus (Le n k) (Le (suc k) n) -> Plus (Le (suc n) (suc k)) (Le (suc (suc k)) (suc n)) = split {
+  inl h -> inl (le-suc n k h) ; inr h -> inr (le-suc (suc k) n h) } ;
+le-dec : (n k : Nat) -> Plus (Le n k) (Le (suc k) n) = split {
+  zero -> \ k -> inl (zero-le k) ;
+  suc n | r -> split {
+    zero -> inr (le-suc zero n (zero-le n)) ;
+    suc k -> le-dec-suc n k (r k) } } ;
+
+------------------------------------------------------------------------
+-- least elements of decidable properties (Remark 2)
+
+not-suc-le-n : (n : Nat) -> Le (suc n) n -> Empty = split {
+  zero -> \ h -> not-suc-le-zero zero h ;
+  suc n | r -> \ h -> r (le-pred (suc n) n h) } ;
+
+module Least (P : Nat -> U l) (dec : (n : Nat) -> Dec (P n)) {
+  IsLeast (n : Nat) : U l = P n * ((k : Nat) -> P k -> Le n k) ;
+  -- below n: either P k fails for every k < n, or there is a least element
+  Below (n : Nat) : U l = Plus ((k : Nat) -> P k -> Le n k) ((m : Nat) * IsLeast m) ;
+  step-le-at (n k : Nat) : (a : Nat) -> Id Nat (plus n a) k -> Not (Id Nat k n) -> Le (suc n) k = split {
+    zero -> \ e ne -> efq (ne (symH e)) ;
+    suc a -> \ e ne -> (a, transH (suc-plus n a) e) } ;
+  -- n <= k and k /= n give n + 1 <= k
+  step-le (n k : Nat) (h : Le n k) (ne : Not (Id Nat k n)) : Le (suc n) k = step-le-at n k h.1 h.2 ne ;
+  step-at (n : Nat) (none : (k : Nat) -> P k -> Le n k) : Dec (P n) -> Below (suc n) = split {
+    inl p -> inr (n, (p, none)) ;
+    inr q -> inl (\ k pk -> step-le n k (none k pk) (\ e -> q (substH P e pk))) } ;
+  step (n : Nat) : Below n -> Below (suc n) = split {
+    inl none -> step-at n none (dec n) ;
+    inr w -> inr w } ;
+  below : (n : Nat) -> Below n = split {
+    zero -> inl (\ k pk -> zero-le k) ;
+    suc n | r -> step n r } ;
+  least-of (n : Nat) (pn : P n) : Below (suc n) -> (m : Nat) * IsLeast m = split {
+    inl none -> efq (not-suc-le-n n (none n pn)) ;
+    inr w -> w } ;
+  least (n : Nat) (pn : P n) : (m : Nat) * IsLeast m = least-of n pn (below (suc n)) ;
+} ;

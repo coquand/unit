@@ -1,0 +1,132 @@
+-- Subsets.seg: Godement §5 Theorem 10. A set with n elements has
+-- binom n p subsets with p elements.
+--
+-- The subsets of Fin n are given by their characteristic maps
+-- c : Fin n -> Bool (for a finite set every subset with p elements is
+-- decidable). cnt n c counts the values true, and it is the number of
+-- elements of Pos n c = {i | c i = true} (pos-count). Sub n p is the type
+-- of c with cnt n c = p. Splitting c on its last value,
+--   Sub (n+1) q  =  Sub n q  +  {c | cnt n c + 1 = q},
+-- the second summand being empty for q = 0 and Sub n p for q = p + 1.
+-- So card (Sub n p) satisfies Pascal's rule, which defines binom.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ;
+open FinSets[l] ; open FiniteSets[l] ; open FinCount[l] ; open Binomial[l] ;
+module Tr = Truncation[l] ;
+module P1 = Paths[l+] ;
+module K = Cardinals[l] ;
+module EQ = Equivs[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+
+bool-dec : (a b : Bool) -> Dec (Id Bool a b) = split {
+  true -> split { true -> inl (refl true) ; false -> inr true-false } ;
+  false -> split { true -> inr (\ p -> true-false (symH p)) ; false -> inl (refl false) } } ;
+bool-set : isSet Bool = Discrete[l].discrete-set Bool bool-dec ;
+
+plusb : Bool -> Nat -> Nat = split { true -> \ k -> suc k ; false -> \ k -> k } ;
+cnt : (n : Nat) -> (Fin n -> Bool) -> Nat = split {
+  zero -> \ c -> zero ;
+  suc n | r -> \ c -> plusb (c (top n)) (r (\ i -> c (inl i))) } ;
+
+-- cnt n c is the number of elements of {i | c i = true}
+Pos (n : Nat) (c : Fin n -> Bool) : U l = (i : Fin n) * Id Bool (c i) true ;
+true-eq : Equiv Top (Id Bool true true) =
+  ((\ t -> refl true), qinv Top (Id Bool true true) (\ t -> refl true) (\ p -> tt)
+     (\ p -> bool-set true true (refl true) p) (\ t -> isTop tt t)) ;
+module DropFalse (k : Nat) {
+  to : Plus (Fin k) (Id Bool false true) -> Fin k = split { inl x -> x ; inr p -> efq (true-false (symH p)) } ;
+  from-to : (u : Plus (Fin k) (Id Bool false true)) -> Id (Plus (Fin k) (Id Bool false true)) (inl (to u)) u = split {
+    inl x -> refl (inl x) ; inr p -> efq (true-false (symH p)) } ;
+  equiv : Equiv (Fin k) (Plus (Fin k) (Id Bool false true)) =
+    ((\ x -> inl x), qinv (Fin k) (Plus (Fin k) (Id Bool false true)) (\ x -> inl x) to from-to (\ x -> refl x)) ;
+} ;
+fin-plusb : (b : Bool) (k : Nat) -> Equiv (Fin (plusb b k)) (Plus (Fin k) (Id Bool b true)) = split {
+  true -> \ k -> EQ.PlusMap[Fin k, Fin k, Top, Id Bool true true, idEquiv (Fin k), true-eq].equiv ;
+  false -> \ k -> DropFalse[k].equiv } ;
+pos-count : (n : Nat) (c : Fin n -> Bool) -> Equiv (Fin (cnt n c)) (Pos n c) = split {
+  zero -> \ c -> EQ.inverse (Pos zero c) Empty (sigma-empty (\ i -> Id Bool (c i) true)) ;
+  suc n | r -> \ c ->
+    EQ.compose (Fin (cnt (suc n) c)) (Plus (Fin (cnt n (\ i -> c (inl i)))) (Id Bool (c (top n)) true)) (Pos (suc n) c)
+      (fin-plusb (c (top n)) (cnt n (\ i -> c (inl i))))
+      (EQ.compose (Plus (Fin (cnt n (\ i -> c (inl i)))) (Id Bool (c (top n)) true))
+         (Plus (Pos n (\ i -> c (inl i))) ((t : Top) * Id Bool (c (inr t)) true)) (Pos (suc n) c)
+         (EQ.PlusMap[Fin (cnt n (\ i -> c (inl i))), Pos n (\ i -> c (inl i)), Id Bool (c (top n)) true,
+            (t : Top) * Id Bool (c (inr t)) true, r (\ i -> c (inl i)),
+            EQ.inverse ((t : Top) * Id Bool (c (inr t)) true) (Id Bool (c (top n)) true) SigmaTop[\ t -> Id Bool (c (inr t)) true].equiv].equiv)
+         (EQ.inverse (Pos (suc n) c) (Plus (Pos n (\ i -> c (inl i))) ((t : Top) * Id Bool (c (inr t)) true))
+            SigmaPlus[Fin n, Top, \ i -> Id Bool (c i) true].equiv)) } ;
+pos-finite (n : Nat) (c : Fin n -> Bool) : Finite (Pos n c) =
+  (cnt n c, Tr.Trunc[Equiv (Fin (cnt n c)) (Pos n c)].inc (pos-count n c)) ;
+
+-- the subsets with p elements
+Sub (n p : Nat) : U l = (c : Fin n -> Bool) * Id Nat (cnt n c) p ;
+T (n q : Nat) : U l = (c : Fin n -> Bool) * Id Nat (suc (cnt n c)) q ;
+
+module Step (n q : Nat) {
+  glue (c : Fin n -> Bool) (b : Bool) : Fin (suc n) -> Bool = split { inl i -> c i ; inr t -> b } ;
+  split-at (c : Fin n -> Bool) : (b : Bool) -> Id Nat (plusb b (cnt n c)) q -> Plus (Sub n q) (T n q) = split {
+    false -> \ e -> inl (c, e) ; true -> \ e -> inr (c, e) } ;
+  to (u : Sub (suc n) q) : Plus (Sub n q) (T n q) = split-at (\ i -> u.1 (inl i)) (u.1 (top n)) u.2 ;
+  from : Plus (Sub n q) (T n q) -> Sub (suc n) q = split {
+    inl w -> (glue w.1 false, w.2) ; inr w -> (glue w.1 true, w.2) } ;
+  to-from : (w : Plus (Sub n q) (T n q)) -> Id (Plus (Sub n q) (T n q)) (to (from w)) w = split {
+    inl w -> refl (inl w) ; inr w -> refl (inr w) } ;
+  fst-at (c : Fin n -> Bool) : (b : Bool) (e : Id Nat (plusb b (cnt n c)) q) ->
+    Id (Fin (suc n) -> Bool) (from (split-at c b e)).1 (glue c b) = split {
+    true -> \ e -> refl (glue c true) ; false -> \ e -> refl (glue c false) } ;
+  glue-top (c : Fin (suc n) -> Bool) : (t : Top) -> Id Bool (c (top n)) (c (inr t)) = split { tt -> refl (c (top n)) } ;
+  glue-eq (c : Fin (suc n) -> Bool) : (i : Fin (suc n)) -> Id Bool (glue (\ j -> c (inl j)) (c (top n)) i) (c i) = split {
+    inl j -> refl (c (inl j)) ; inr t -> glue-top c t } ;
+  from-to (u : Sub (suc n) q) : Id (Sub (suc n) q) (from (to u)) u =
+    Sigma-eq (Fin (suc n) -> Bool) (\ c -> Id Nat (cnt (suc n) c) q) (from (to u)).1 u.1 (from (to u)).2 u.2
+      (transH (fst-at (\ i -> u.1 (inl i)) (u.1 (top n)) u.2)
+         (FL.funext (Fin (suc n)) (\ i -> Bool) (glue (\ j -> u.1 (inl j)) (u.1 (top n))) u.1 (glue-eq u.1)))
+      (nat-set (cnt (suc n) u.1) q) ;
+  equiv : Equiv (Sub (suc n) q) (Plus (Sub n q) (T n q)) =
+    (to, qinv (Sub (suc n) q) (Plus (Sub n q) (T n q)) to from to-from from-to) ;
+} ;
+
+t-zero (n : Nat) : Equiv (T n zero) Empty =
+  ((\ u -> suc-zero (cnt n u.1) u.2), qinv (T n zero) Empty (\ u -> suc-zero (cnt n u.1) u.2) (\ e -> efq e)
+     (\ e -> efq e) (\ u -> efq (suc-zero (cnt n u.1) u.2))) ;
+t-suc (n p : Nat) : Equiv (T n (suc p)) (Sub n p) =
+  ((\ u -> (u.1, suc-inj (cnt n u.1) p u.2)),
+   qinv (T n (suc p)) (Sub n p) (\ u -> (u.1, suc-inj (cnt n u.1) p u.2)) (\ w -> (w.1, apH (\ k -> suc k) w.2))
+     (\ w -> Sigma-eq (Fin n -> Bool) (\ c -> Id Nat (cnt n c) p) w.1 w.1 _ w.2 (refl w.1) (nat-set (cnt n w.1) p))
+     (\ u -> Sigma-eq (Fin n -> Bool) (\ c -> Id Nat (suc (cnt n c)) (suc p)) u.1 u.1 _ u.2 (refl u.1) (nat-set (suc (cnt n u.1)) (suc p)))) ;
+sub-zero-zero : Equiv (Sub zero zero) Top =
+  ((\ u -> tt), qinv (Sub zero zero) Top (\ u -> tt) (\ t -> ((\ i -> efq i), refl zero)) (\ t -> isTop tt t)
+     (\ u -> Sigma-eq (Fin zero -> Bool) (\ c -> Id Nat zero zero) (\ i -> efq i) u.1 (refl zero) u.2
+        (FL.funext (Fin zero) (\ i -> Bool) (\ i -> efq i) u.1 (\ i -> efq i)) (nat-set zero zero))) ;
+sub-zero-suc (p : Nat) : Equiv (Sub zero (suc p)) Empty =
+  ((\ u -> zero-suc p u.2), qinv (Sub zero (suc p)) Empty (\ u -> zero-suc p u.2) (\ e -> efq e)
+     (\ e -> efq e) (\ u -> efq (zero-suc p u.2))) ;
+-- counting: a subset of Fin (n+1) with q elements is one of Fin n with q
+-- elements (last point out) or with q - 1 elements (last point in)
+step-card (n q : Nat) : Id K.Card (K.card (Sub (suc n) q)) (K.add (K.card (Sub n q)) (K.card (T n q))) =
+  P1.transH (K.card-of-equiv (Sub (suc n) q) (Plus (Sub n q) (T n q)) Step[n, q].equiv)
+    (P1.symH (K.add-card (Sub n q) (T n q))) ;
+t-card-zero (n : Nat) : Id K.Card (K.card (T n zero)) K.zero = K.card-of-equiv (T n zero) Empty (t-zero n) ;
+t-card-suc (n p : Nat) : Id K.Card (K.card (T n (suc p))) (K.card (Sub n p)) = K.card-of-equiv (T n (suc p)) (Sub n p) (t-suc n p) ;
+
+-- §5 Theorem 10
+theorem10 : (n p : Nat) -> Id K.Card (K.card (Sub n p)) (nc (binom n p)) = split {
+  zero -> split {
+    zero -> P1.transH (K.card-of-equiv (Sub zero zero) Top sub-zero-zero) (P1.symH nc-one) ;
+    suc p -> K.card-of-equiv (Sub zero (suc p)) Empty (sub-zero-suc p) } ;
+  suc n | r -> split {
+    zero -> calc K.Card {
+      K.card (Sub (suc n) zero)
+        =< step-card n zero > K.add (K.card (Sub n zero)) (K.card (T n zero))
+        =< K-add-ap2 _ _ _ _ (r zero) (t-card-zero n) > K.add (nc (binom n zero)) K.zero
+        =< add-zero-r (nc (binom n zero)) > nc (binom n zero)
+        =< Prelude[l+].ap Nat K.Card nc (binom n zero) (suc zero) (binom-zero n) > nc (suc zero) } ;
+    suc k -> calc K.Card {
+      K.card (Sub (suc n) (suc k))
+        =< step-card n (suc k) > K.add (K.card (Sub n (suc k))) (K.card (T n (suc k)))
+        =< K-add-ap2 _ _ _ _ (r (suc k)) (P1.transH (t-card-suc n k) (r k)) > K.add (nc (binom n (suc k))) (nc (binom n k))
+        =< K.add-comm (nc (binom n (suc k))) (nc (binom n k)) > K.add (nc (binom n k)) (nc (binom n (suc k)))
+        =< P1.symH (nc-plus (binom n k) (binom n (suc k))) > nc (plus (binom n k) (binom n (suc k))) } } } ;
+
+-- the subsets with p elements form a finite set with binom n p elements
+sub-finite (n p : Nat) : Finite (Sub n p) = finite-of-card (Sub n p) (binom n p) (theorem10 n p) ;

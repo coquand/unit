@@ -1,0 +1,338 @@
+-- FiniteSubsets.seg: sums along an injection; the subsets of a finite
+-- set X = {x_1, ..., x_n} of a module (Godement §11, §19).
+--
+-- 1. Sums along an injection. Let iota : I_m -> I_n be injective. Every i
+--    in I_n is iota(k) for one k, or no value of iota (Index.find, a
+--    search: equality in I_n is decidable). The extension by zero of
+--    v : I_m -> M is ext v (iota k) = v k (ext-hit), ext v i = 0 for i not
+--    a value (ext-miss); these two facts are all that is used of it.
+--    sum-along: sum_(i in I_n) ext v i = sum_(k in I_m) v k. Induction on
+--    m: for m + 1, put j = iota(m + 1); pointwise, ext v = ext (v on I_m)
+--    + (v (m + 1) at j, 0 elsewhere) (Step.at), and the second sum is
+--    v (m + 1) (sum-single). In particular sum_k xi_k a_k =
+--    sum_i xi'_i x_i when x (iota k) = a_k and xi' extends xi by zero
+--    (lc-along). For m = n this is invariance under permutations.
+-- 2. Subsets. A subset of X is c : I_n -> Bool (Subsets.seg); its number
+--    of elements is cnt n c. Godement's notions, with coefficients
+--    supported on c (zero outside c): c is free when every relation
+--    sum xi_i x_i = 0 supported on c is trivial; the span of c is the set
+--    of sum xi_i x_i with xi supported on c; c generates, and is a basis.
+--    The elements of c form the family elems c : I_(cnt n c) -> M, along
+--    the injection pos c (pos-count). Bridge: c is free iff elems c is
+--    independent, and Span c = Span (elems c) (free-iff, span-iff), by
+--    lc-along; so every result on families applies to subsets.
+--    insert c j adds j; if j is not in c it has one more element
+--    (cnt-insert).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ; open Rings[l] ; open Modules[l] ;
+open Combinations[l] ; open FinFamilies[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+module F = FinSets[l] ;
+
+dec-not (A : U l) : Dec A -> Dec (Not A) = split {
+  inl a -> inr (\ na -> na a) ; inr na -> inl na } ;
+dec-stable (A : U l) : Dec A -> Not (Not A) -> A = split {
+  inl a -> \ nn -> a ; inr na -> \ nn -> efq (nn na) } ;
+fin-one-eq : (t t' : F.Fin (suc zero)) -> Id (F.Fin (suc zero)) t t' = split {
+  inl e -> \ t' -> efq e ;
+  inr s -> split { inl e -> efq e ; inr s' -> apH (\ u -> inr u) (isTop s s') } } ;
+
+------------------------------------------------------------------------
+-- 1. sums along an injection
+
+module Index (m n : Nat) (iota : F.Fin m -> F.Fin n) (inj : F.Injective (F.Fin m) (F.Fin n) iota) {
+  Hit (i : F.Fin n) : U l = (k : F.Fin m) * Id (F.Fin n) (iota k) i ;
+  Miss (i : F.Fin n) : U l = (k : F.Fin m) -> Not (Id (F.Fin n) (iota k) i) ;
+  find-at (i : F.Fin n) : Plus (Miss i) ((k : F.Fin m) * Not (Not (Id (F.Fin n) (iota k) i))) -> Plus (Hit i) (Miss i) = split {
+    inl no -> inr no ;
+    inr w -> inl (w.1, dec-stable (Id (F.Fin n) (iota w.1) i) (F.fin-dec n (iota w.1) i) w.2) } ;
+  find (i : F.Fin n) : Plus (Hit i) (Miss i) =
+    find-at i (search m (\ k -> Not (Id (F.Fin n) (iota k) i)) (\ k -> dec-not (Id (F.Fin n) (iota k) i) (F.fin-dec n (iota k) i))) ;
+  -- to prove P i for all i: prove it at the values, and away from them
+  elim-at (P : F.Fin n -> U l) (hit : (k : F.Fin m) -> P (iota k)) (miss : (i : F.Fin n) -> Miss i -> P i) (i : F.Fin n) :
+    Plus (Hit i) (Miss i) -> P i = split {
+    inl h -> substH P h.2 (hit h.1) ;
+    inr no -> miss i no } ;
+  elim (P : F.Fin n -> U l) (hit : (k : F.Fin m) -> P (iota k)) (miss : (i : F.Fin n) -> Miss i -> P i) (i : F.Fin n) : P i =
+    elim-at P hit miss i (find i) ;
+} ;
+
+-- extension by zero along iota
+module Extend (K : Ring) (E : Module[K]) (m n : Nat) (iota : F.Fin m -> F.Fin n) (inj : F.Injective (F.Fin m) (F.Fin n) iota) {
+  module I = Index[m, n, iota, inj] ;
+  ext-at (v : F.Fin m -> E.M) (i : F.Fin n) : Plus (I.Hit i) (I.Miss i) -> E.M = split {
+    inl h -> v h.1 ; inr no -> E.vzero } ;
+  ext (v : F.Fin m -> E.M) (i : F.Fin n) : E.M = ext-at v i (I.find i) ;
+  hit-at (v : F.Fin m -> E.M) (k : F.Fin m) : (u : Plus (I.Hit (iota k)) (I.Miss (iota k))) -> Id E.M (ext-at v (iota k) u) (v k) = split {
+    inl h -> apH v (inj h.1 k h.2) ;
+    inr no -> efq (no k (refl (iota k))) } ;
+  ext-hit (v : F.Fin m -> E.M) (k : F.Fin m) : Id E.M (ext v (iota k)) (v k) = hit-at v k (I.find (iota k)) ;
+  miss-at (v : F.Fin m -> E.M) (i : F.Fin n) (no : I.Miss i) : (u : Plus (I.Hit i) (I.Miss i)) -> Id E.M (ext-at v i u) E.vzero = split {
+    inl h -> efq (no h.1 h.2) ;
+    inr no' -> refl E.vzero } ;
+  ext-miss (v : F.Fin m -> E.M) (i : F.Fin n) (no : I.Miss i) : Id E.M (ext v i) E.vzero = miss-at v i no (I.find i) ;
+} ;
+
+module Along (K : Ring) (E : Module[K]) {
+  module L = ML[K, E] ; module C = LC[K, E] ;
+  module Step (m n : Nat) (iota : F.Fin (suc m) -> F.Fin n) (inj : F.Injective (F.Fin (suc m)) (F.Fin n) iota) (v : F.Fin (suc m) -> E.M) {
+    iota0 (k : F.Fin m) : F.Fin n = iota (inl k) ;
+    inj0 : F.Injective (F.Fin m) (F.Fin n) iota0 = \ k k' e -> Discrete[l].Sum[F.Fin m, Top].inl-inj k k' (inj (inl k) (inl k') e) ;
+    j : F.Fin n = iota (F.top m) ;
+    one (t : F.Fin (suc zero)) : F.Fin n = j ;
+    one-inj : F.Injective (F.Fin (suc zero)) (F.Fin n) one = \ t t' e -> fin-one-eq t t' ;
+    module XW = Extend[K, E, suc m, n, iota, inj] ;
+    module XU = Extend[K, E, m, n, iota0, inj0] ;
+    module XD = Extend[K, E, suc zero, n, one, one-inj] ;
+    v0 (k : F.Fin m) : E.M = v (inl k) ;
+    vt (t : F.Fin (suc zero)) : E.M = v (F.top m) ;
+    -- pointwise: ext v = ext v0 + (v (m + 1) at j)
+    Split (i : F.Fin n) : U l = Id E.M (XW.ext v i) (E.vadd (XU.ext v0 i) (XD.ext vt i)) ;
+    at-inl (k : F.Fin m) : Split (iota0 k) = calc E.M {
+      XW.ext v (iota0 k) =< XW.ext-hit v (inl k) > v (inl k)
+        =< symH (E.vadd-zero (v (inl k))) > E.vadd (v (inl k)) E.vzero
+        =< C.vadd-ap2 (v (inl k)) (XU.ext v0 (iota0 k)) E.vzero (XD.ext vt (iota0 k))
+             (symH (XU.ext-hit v0 k))
+             (symH (XD.ext-miss vt (iota0 k)
+               (\ t e -> Discrete[l].Sum[F.Fin m, Top].inl-inr k tt (inj (inl k) (F.top m) (symH e))))) >
+      E.vadd (XU.ext v0 (iota0 k)) (XD.ext vt (iota0 k)) } ;
+    at-j : Split j = calc E.M {
+      XW.ext v j =< XW.ext-hit v (F.top m) > v (F.top m)
+        =< symH (transH (E.vadd-comm E.vzero (v (F.top m))) (E.vadd-zero (v (F.top m)))) > E.vadd E.vzero (v (F.top m))
+        =< C.vadd-ap2 E.vzero (XU.ext v0 j) (v (F.top m)) (XD.ext vt j)
+             (symH (XU.ext-miss v0 j (\ k e -> Discrete[l].Sum[F.Fin m, Top].inl-inr k tt (inj (inl k) (F.top m) e))))
+             (symH (XD.ext-hit vt (F.top zero))) >
+      E.vadd (XU.ext v0 j) (XD.ext vt j) } ;
+    at-top : (t : Top) -> Split (iota (inr t)) = split { tt -> at-j } ;
+    at-hit : (k : F.Fin (suc m)) -> Split (iota k) = split {
+      inl k -> at-inl k ;
+      inr t -> at-top t } ;
+    at-miss (i : F.Fin n) (no : XW.I.Miss i) : Split i = calc E.M {
+      XW.ext v i =< XW.ext-miss v i no > E.vzero
+        =< symH (E.vadd-zero E.vzero) > E.vadd E.vzero E.vzero
+        =< C.vadd-ap2 E.vzero (XU.ext v0 i) E.vzero (XD.ext vt i)
+             (symH (XU.ext-miss v0 i (\ k -> no (inl k))))
+             (symH (XD.ext-miss vt i (\ t -> no (F.top m)))) >
+      E.vadd (XU.ext v0 i) (XD.ext vt i) } ;
+    at (i : F.Fin n) : Split i = XW.I.elim Split at-hit at-miss i ;
+    sum-d : Id E.M (L.sum n (XD.ext vt)) (v (F.top m)) =
+      transH (L.sum-single n j (XD.ext vt) (\ i ne -> XD.ext-miss vt i (\ t e -> ne (symH e))))
+        (XD.ext-hit vt (F.top zero)) ;
+  } ;
+  sum-along : (m n : Nat) (iota : F.Fin m -> F.Fin n) (inj : F.Injective (F.Fin m) (F.Fin n) iota) (v : F.Fin m -> E.M) ->
+    Id E.M (L.sum n (Extend[K, E, m, n, iota, inj].ext v)) (L.sum m v) = split {
+    zero -> \ n iota inj v ->
+      transH (L.sum-ext n (Extend[K, E, zero, n, iota, inj].ext v) (\ i -> E.vzero)
+               (\ i -> Extend[K, E, zero, n, iota, inj].ext-miss v i (\ k e -> efq k)))
+        (L.sum-zero n) ;
+    suc m | r -> \ n iota inj v -> calc E.M {
+      L.sum n (Step[m, n, iota, inj, v].XW.ext v)
+        =< L.sum-ext n (Step[m, n, iota, inj, v].XW.ext v)
+             (\ i -> E.vadd (Step[m, n, iota, inj, v].XU.ext Step[m, n, iota, inj, v].v0 i) (Step[m, n, iota, inj, v].XD.ext Step[m, n, iota, inj, v].vt i))
+             Step[m, n, iota, inj, v].at >
+      L.sum n (\ i -> E.vadd (Step[m, n, iota, inj, v].XU.ext Step[m, n, iota, inj, v].v0 i) (Step[m, n, iota, inj, v].XD.ext Step[m, n, iota, inj, v].vt i))
+        =< L.sum-add n (Step[m, n, iota, inj, v].XU.ext Step[m, n, iota, inj, v].v0) (Step[m, n, iota, inj, v].XD.ext Step[m, n, iota, inj, v].vt) >
+      E.vadd (L.sum n (Step[m, n, iota, inj, v].XU.ext Step[m, n, iota, inj, v].v0)) (L.sum n (Step[m, n, iota, inj, v].XD.ext Step[m, n, iota, inj, v].vt))
+        =< C.vadd-ap2 _ _ _ _ (r n Step[m, n, iota, inj, v].iota0 Step[m, n, iota, inj, v].inj0 Step[m, n, iota, inj, v].v0)
+             Step[m, n, iota, inj, v].sum-d >
+      L.sum (suc m) v } } ;
+  -- sum_k xi_k a_k = sum_i xi'_i x_i, xi' the extension of xi by zero
+  module Lc (m n : Nat) (iota : F.Fin m -> F.Fin n) (inj : F.Injective (F.Fin m) (F.Fin n) iota) (x : F.Fin n -> E.M) {
+    module XK = Extend[K, self K, m, n, iota, inj] ;
+    module XE = Extend[K, E, m, n, iota, inj] ;
+    term (xi : F.Fin m -> K.R) (i : F.Fin n) : Id E.M (E.smul (XK.ext xi i) (x i)) (XE.ext (\ k -> E.smul (xi k) (x (iota k))) i) =
+      XK.I.elim (\ i1 -> Id E.M (E.smul (XK.ext xi i1) (x i1)) (XE.ext (\ k -> E.smul (xi k) (x (iota k))) i1))
+        (\ k -> transH (apH (\ t -> E.smul t (x (iota k))) (XK.ext-hit xi k))
+                  (symH (XE.ext-hit (\ k1 -> E.smul (xi k1) (x (iota k1))) k)))
+        (\ i1 no -> transH (transH (apH (\ t -> E.smul t (x i1)) (XK.ext-miss xi i1 no)) (L.zero-smul (x i1)))
+                      (symH (XE.ext-miss (\ k1 -> E.smul (xi k1) (x (iota k1))) i1 no)))
+        i ;
+    lc-along (xi : F.Fin m -> K.R) : Id E.M (C.lc n (XK.ext xi) x) (C.lc m xi (\ k -> x (iota k))) =
+      transH (L.sum-ext n (\ i -> E.smul (XK.ext xi i) (x i)) (XE.ext (\ k -> E.smul (xi k) (x (iota k)))) (term xi))
+        (sum-along m n iota inj (\ k -> E.smul (xi k) (x (iota k)))) ;
+  } ;
+} ;
+
+------------------------------------------------------------------------
+-- 2. the subsets of a finite set X = {x_1, ..., x_n}
+
+-- adding j to c
+insert-at (n : Nat) (c : F.Fin n -> Bool) (j i : F.Fin n) : Dec (Id (F.Fin n) i j) -> Bool = split {
+  inl e -> true ; inr ne -> c i } ;
+insert (n : Nat) (c : F.Fin n -> Bool) (j i : F.Fin n) : Bool = insert-at n c j i (F.fin-dec n i j) ;
+insert-j-at (n : Nat) (c : F.Fin n -> Bool) (j : F.Fin n) : (d : Dec (Id (F.Fin n) j j)) -> Id Bool (insert-at n c j j d) true = split {
+  inl e -> refl true ; inr ne -> efq (ne (refl j)) } ;
+insert-j (n : Nat) (c : F.Fin n -> Bool) (j : F.Fin n) : Id Bool (insert n c j j) true = insert-j-at n c j (F.fin-dec n j j) ;
+insert-other-at (n : Nat) (c : F.Fin n -> Bool) (j i : F.Fin n) (ne : Not (Id (F.Fin n) i j)) :
+  (d : Dec (Id (F.Fin n) i j)) -> Id Bool (insert-at n c j i d) (c i) = split {
+  inl e -> efq (ne e) ; inr ne' -> refl (c i) } ;
+insert-other (n : Nat) (c : F.Fin n -> Bool) (j i : F.Fin n) (ne : Not (Id (F.Fin n) i j)) : Id Bool (insert n c j i) (c i) =
+  insert-other-at n c j i ne (F.fin-dec n i j) ;
+
+-- counting
+plusb-suc : (b : Bool) (k : Nat) -> Id Nat (Subsets[l].plusb b (suc k)) (suc (Subsets[l].plusb b k)) = split {
+  true -> \ k -> refl (suc (suc k)) ; false -> \ k -> refl (suc k) } ;
+plusb-le : (b : Bool) (k n : Nat) -> Le k n -> Le (Subsets[l].plusb b k) (suc n) = split {
+  true -> \ k n h -> le-suc k n h ; false -> \ k n h -> le-step k n h } ;
+cnt-le : (n : Nat) (c : F.Fin n -> Bool) -> Le (Subsets[l].cnt n c) n = split {
+  zero -> \ c -> le-refl zero ;
+  suc n | r -> \ c -> plusb-le (c (F.top n)) (Subsets[l].cnt n (\ i -> c (inl i))) n (r (\ i -> c (inl i))) } ;
+cnt-ext (n : Nat) (c d : F.Fin n -> Bool) (h : (i : F.Fin n) -> Id Bool (c i) (d i)) : Id Nat (Subsets[l].cnt n c) (Subsets[l].cnt n d) =
+  apH (Subsets[l].cnt n) (Axioms[l].FunExtLemmas[fe @l].funext (F.Fin n) (\ i -> Bool) c d h) ;
+-- adding j not in c adds one element
+module CntInsert (n : Nat) (c : F.Fin (suc n) -> Bool) (r : (c0 : F.Fin n -> Bool) (j0 : F.Fin n) -> Id Bool (c0 j0) false ->
+    Id Nat (Subsets[l].cnt n (insert n c0 j0)) (suc (Subsets[l].cnt n c0))) {
+  rest-top (i : F.Fin n) : Id Bool (insert (suc n) c (F.top n) (inl i)) (c (inl i)) =
+    insert-other (suc n) c (F.top n) (inl i) (\ e -> Discrete[l].Sum[F.Fin n, Top].inl-inr i tt e) ;
+  at-top (nj : Id Bool (c (F.top n)) false) : Id Nat (Subsets[l].cnt (suc n) (insert (suc n) c (F.top n))) (suc (Subsets[l].cnt (suc n) c)) =
+    calc Nat {
+      Subsets[l].cnt (suc n) (insert (suc n) c (F.top n))
+        =< apH (\ b -> Subsets[l].plusb b (Subsets[l].cnt n (\ i -> insert (suc n) c (F.top n) (inl i)))) (insert-j (suc n) c (F.top n)) >
+      suc (Subsets[l].cnt n (\ i -> insert (suc n) c (F.top n) (inl i)))
+        =< apH (\ k -> suc k) (cnt-ext n (\ i -> insert (suc n) c (F.top n) (inl i)) (\ i -> c (inl i)) rest-top) >
+      suc (Subsets[l].cnt n (\ i -> c (inl i)))
+        =< apH (\ b -> suc (Subsets[l].plusb b (Subsets[l].cnt n (\ i -> c (inl i))))) (symH nj) >
+      suc (Subsets[l].cnt (suc n) c) } ;
+  module Inl (j : F.Fin n) {
+    top-same : Id Bool (insert (suc n) c (inl j) (F.top n)) (c (F.top n)) =
+      insert-other (suc n) c (inl j) (F.top n) (\ e -> Discrete[l].Sum[F.Fin n, Top].inl-inr j tt (symH e)) ;
+    rest-same-at (i : F.Fin n) : Dec (Id (F.Fin n) i j) -> Id Bool (insert (suc n) c (inl j) (inl i)) (insert n (\ i1 -> c (inl i1)) j i) = split {
+      inl e -> substH (\ i1 -> Id Bool (insert (suc n) c (inl j) (inl i1)) (insert n (\ i2 -> c (inl i2)) j i1)) (symH e)
+                 (transH (insert-j (suc n) c (inl j)) (symH (insert-j n (\ i2 -> c (inl i2)) j))) ;
+      inr ne -> transH (insert-other (suc n) c (inl j) (inl i) (\ e -> ne (Discrete[l].Sum[F.Fin n, Top].inl-inj i j e)))
+                  (symH (insert-other n (\ i2 -> c (inl i2)) j i ne)) } ;
+    rest-same (i : F.Fin n) : Id Bool (insert (suc n) c (inl j) (inl i)) (insert n (\ i1 -> c (inl i1)) j i) =
+      rest-same-at i (F.fin-dec n i j) ;
+    step (nj : Id Bool (c (inl j)) false) : Id Nat (Subsets[l].cnt (suc n) (insert (suc n) c (inl j))) (suc (Subsets[l].cnt (suc n) c)) =
+      calc Nat {
+        Subsets[l].cnt (suc n) (insert (suc n) c (inl j))
+          =< apH (\ b -> Subsets[l].plusb b (Subsets[l].cnt n (\ i -> insert (suc n) c (inl j) (inl i)))) top-same >
+        Subsets[l].plusb (c (F.top n)) (Subsets[l].cnt n (\ i -> insert (suc n) c (inl j) (inl i)))
+          =< apH (Subsets[l].plusb (c (F.top n))) (cnt-ext n (\ i -> insert (suc n) c (inl j) (inl i)) (insert n (\ i1 -> c (inl i1)) j) rest-same) >
+        Subsets[l].plusb (c (F.top n)) (Subsets[l].cnt n (insert n (\ i1 -> c (inl i1)) j))
+          =< apH (Subsets[l].plusb (c (F.top n))) (r (\ i1 -> c (inl i1)) j nj) >
+        Subsets[l].plusb (c (F.top n)) (suc (Subsets[l].cnt n (\ i1 -> c (inl i1))))
+          =< plusb-suc (c (F.top n)) (Subsets[l].cnt n (\ i1 -> c (inl i1))) >
+        suc (Subsets[l].cnt (suc n) c) } ;
+  } ;
+  at-top-t : (t : Top) -> Id Bool (c (inr t)) false -> Id Nat (Subsets[l].cnt (suc n) (insert (suc n) c (inr t))) (suc (Subsets[l].cnt (suc n) c)) = split {
+    tt -> at-top } ;
+} ;
+cnt-insert : (n : Nat) (c : F.Fin n -> Bool) (j : F.Fin n) -> Id Bool (c j) false ->
+  Id Nat (Subsets[l].cnt n (insert n c j)) (suc (Subsets[l].cnt n c)) = split {
+  zero -> \ c j -> efq j ;
+  suc n | r -> \ c -> split {
+    inl j -> CntInsert[n, c, r].Inl[j].step ;
+    inr t -> CntInsert[n, c, r].at-top-t t } } ;
+
+module Of (K : Ring) (E : Module[K]) (n : Nat) (x : F.Fin n -> E.M) {
+  module L = ML[K, E] ; module C = LC[K, E] ; module SM = Sets[l].Over[E.M] ;
+  In (c : F.Fin n -> Bool) (i : F.Fin n) : U l = Id Bool (c i) true ;
+  Incl (c d : F.Fin n -> Bool) : U l = (i : F.Fin n) -> In c i -> In d i ;
+  -- coefficients zero outside c
+  Supported (c : F.Fin n -> Bool) (xi : F.Fin n -> K.R) : U l = (i : F.Fin n) -> Not (In c i) -> Id K.R (xi i) K.zero ;
+  Free (c : F.Fin n -> Bool) : U l =
+    (xi : F.Fin n -> K.R) -> Supported c xi -> Id E.M (C.lc n xi x) E.vzero -> (i : F.Fin n) -> Id K.R (xi i) K.zero ;
+  Comb (c : F.Fin n -> Bool) (y : E.M) : U l = (xi : F.Fin n -> K.R) * (Supported c xi * Id E.M (C.lc n xi x) y) ;
+  Span (c : F.Fin n -> Bool) : Sets[l].Subset E.M = \ y -> (Inhabited (Comb c y), Tr.Trunc[Comb c y].proposition) ;
+  Generates (c : F.Fin n -> Bool) : U l = (y : E.M) -> SM.Mem (Span c) y ;
+  Basis (c : F.Fin n -> Bool) : U l = Free c * Generates c ;
+  size (c : F.Fin n -> Bool) : Nat = Subsets[l].cnt n c ;
+  -- accessors of a combination
+  coef (c : F.Fin n -> Bool) (y : E.M) (w : Comb c y) : F.Fin n -> K.R = w.1 ;
+  supported (c : F.Fin n -> Bool) (y : E.M) (w : Comb c y) : Supported c (coef c y w) = w.2.1 ;
+  value (c : F.Fin n -> Bool) (y : E.M) (w : Comb c y) : Id E.M (C.lc n (coef c y w) x) y = w.2.2 ;
+
+  -- the elements of c, as a family
+  module Elements (c : F.Fin n -> Bool) {
+    m : Nat = size c ;
+    e : Equiv (F.Fin m) (Subsets[l].Pos n c) = Subsets[l].pos-count n c ;
+    pos (k : F.Fin m) : F.Fin n = (e.1 k).1 ;
+    pos-in (k : F.Fin m) : In c (pos k) = (e.1 k).2 ;
+    pos-inj : F.Injective (F.Fin m) (F.Fin n) pos = \ k k' p ->
+      F.equiv-injective (F.Fin m) (Subsets[l].Pos n c) e k k'
+        (Sigma-eq (F.Fin n) (In c) (e.1 k).1 (e.1 k').1 (e.1 k).2 (e.1 k').2 p (Subsets[l].bool-set (c (e.1 k').1) true)) ;
+    -- an element of c is pos k
+    pos-onto (i : F.Fin n) (h : In c i) : Id (F.Fin n) (pos (e.2.sec (i, h))) i = apH (\ u -> u.1) (e.2.sec-eq (i, h)) ;
+    elems (k : F.Fin m) : E.M = x (pos k) ;
+    module A = Along[K, E].Lc[m, n, pos, pos-inj, x] ;
+    module XK = A.XK ;
+    out (i : F.Fin n) (no : XK.I.Miss i) : Not (In c i) = \ h -> no (e.2.sec (i, h)) (pos-onto i h) ;
+    ext-supported (zeta : F.Fin m -> K.R) : Supported c (XK.ext zeta) =
+      XK.I.elim (\ i -> Not (In c i) -> Id K.R (XK.ext zeta i) K.zero)
+        (\ k ni -> efq (ni (pos-in k)))
+        (\ i no ni -> XK.ext-miss zeta i no) ;
+    -- a coefficient supported on c is the extension of its restriction
+    restrict-ext (xi : F.Fin n -> K.R) (s : Supported c xi) (i : F.Fin n) : Id K.R (xi i) (XK.ext (\ k -> xi (pos k)) i) =
+      XK.I.elim (\ i1 -> Id K.R (xi i1) (XK.ext (\ k -> xi (pos k)) i1))
+        (\ k -> symH (XK.ext-hit (\ k1 -> xi (pos k1)) k))
+        (\ i1 no -> transH (s i1 (out i1 no)) (symH (XK.ext-miss (\ k1 -> xi (pos k1)) i1 no)))
+        i ;
+    ext-zero (zeta : F.Fin m -> K.R) (z : (k : F.Fin m) -> Id K.R (zeta k) K.zero) (i : F.Fin n) : Id K.R (XK.ext zeta i) K.zero =
+      XK.I.elim (\ i1 -> Id K.R (XK.ext zeta i1) K.zero)
+        (\ k -> transH (XK.ext-hit zeta k) (z k))
+        (\ i1 no -> XK.ext-miss zeta i1 no)
+        i ;
+    lc-restrict (xi : F.Fin n -> K.R) (s : Supported c xi) : Id E.M (C.lc m (\ k -> xi (pos k)) elems) (C.lc n xi x) =
+      transH (symH (A.lc-along (\ k -> xi (pos k)))) (C.lc-ext n (XK.ext (\ k -> xi (pos k))) xi x (\ i -> symH (restrict-ext xi s i))) ;
+    -- the bridge
+    independent (f : Free c) : C.Independent m elems = \ zeta z k ->
+      transH (symH (XK.ext-hit zeta k)) (f (XK.ext zeta) (ext-supported zeta) (transH (A.lc-along zeta) z) (pos k)) ;
+    free (ind : C.Independent m elems) : Free c = \ xi s z i ->
+      transH (restrict-ext xi s i) (ext-zero (\ k -> xi (pos k)) (ind (\ k -> xi (pos k)) (transH (lc-restrict xi s) z)) i) ;
+    free-iff : Iff (Free c) (C.Independent m elems) = (independent, free) ;
+    span-iff (y : E.M) : Iff (SM.Mem (Span c) y) (SM.Mem (C.Span m elems) y) =
+      (TC.map (Comb c y) (C.Expr m elems y) (\ w -> ((\ k -> coef c y w (pos k)), transH (lc-restrict (coef c y w) (supported c y w)) (value c y w))),
+       TC.map (C.Expr m elems y) (Comb c y) (\ v -> (XK.ext v.1, (ext-supported v.1, transH (A.lc-along v.1) v.2)))) ;
+  } ;
+  -- the span of c is a submodule containing c
+  span-sub (c : F.Fin n -> Bool) : L.IsSubmodule (Span c) =
+    ((Elements[c].span-iff E.vzero).2 (C.span-sub (size c) Elements[c].elems).1,
+     \ a b y z u v -> (Elements[c].span-iff (L.comb a b y z)).2
+       ((C.span-sub (size c) Elements[c].elems).2 a b y z ((Elements[c].span-iff y).1 u) ((Elements[c].span-iff z).1 v))) ;
+  span-contains (c : F.Fin n -> Bool) (j : F.Fin n) (h : In c j) : SM.Mem (Span c) (x j) =
+    (Elements[c].span-iff (x j)).2
+      (substH (\ i -> SM.Mem (C.Span (size c) Elements[c].elems) (x i)) (Elements[c].pos-onto j h)
+        (C.span-contains (size c) Elements[c].elems (Elements[c].e.2.sec (j, h)))) ;
+  -- sum_i xi_i x_i = sum_i xi'_i x_i + xi_j x_j, xi' = xi with xi_j replaced by 0
+  drop-at (xi : F.Fin n -> K.R) (j i : F.Fin n) : Dec (Id (F.Fin n) i j) -> K.R = split {
+    inl e -> K.zero ; inr ne -> xi i } ;
+  drop (xi : F.Fin n -> K.R) (j i : F.Fin n) : K.R = drop-at xi j i (F.fin-dec n i j) ;
+  term-at (xi : F.Fin n -> K.R) (j i : F.Fin n) : Dec (Id (F.Fin n) i j) -> E.M = split {
+    inl e -> E.smul (xi j) (x j) ; inr ne -> E.vzero } ;
+  piece-at (xi : F.Fin n -> K.R) (j i : F.Fin n) : (d : Dec (Id (F.Fin n) i j)) ->
+    Id E.M (E.smul (xi i) (x i)) (E.vadd (E.smul (drop-at xi j i d) (x i)) (term-at xi j i d)) = split {
+    inl e -> calc E.M {
+      E.smul (xi i) (x i) =< apH (\ t -> E.smul (xi t) (x t)) e > E.smul (xi j) (x j)
+        =< symH (transH (E.vadd-comm E.vzero (E.smul (xi j) (x j))) (E.vadd-zero (E.smul (xi j) (x j)))) > E.vadd E.vzero (E.smul (xi j) (x j))
+        =< apH (\ t -> E.vadd t (E.smul (xi j) (x j))) (symH (L.zero-smul (x i))) > E.vadd (E.smul K.zero (x i)) (E.smul (xi j) (x j)) } ;
+    inr ne -> symH (E.vadd-zero (E.smul (xi i) (x i))) } ;
+  term-j-at (xi : F.Fin n -> K.R) (j : F.Fin n) : (d : Dec (Id (F.Fin n) j j)) -> Id E.M (term-at xi j j d) (E.smul (xi j) (x j)) = split {
+    inl e -> refl (E.smul (xi j) (x j)) ; inr ne -> efq (ne (refl j)) } ;
+  term-other-at (xi : F.Fin n -> K.R) (j i : F.Fin n) (ne : Not (Id (F.Fin n) i j)) : (d : Dec (Id (F.Fin n) i j)) -> Id E.M (term-at xi j i d) E.vzero = split {
+    inl e -> efq (ne e) ; inr ne' -> refl E.vzero } ;
+  lc-split (xi : F.Fin n -> K.R) (j : F.Fin n) : Id E.M (C.lc n xi x) (E.vadd (C.lc n (drop xi j) x) (E.smul (xi j) (x j))) = calc E.M {
+    C.lc n xi x
+      =< L.sum-ext n (\ i -> E.smul (xi i) (x i)) (\ i -> E.vadd (E.smul (drop xi j i) (x i)) (term-at xi j i (F.fin-dec n i j)))
+           (\ i -> piece-at xi j i (F.fin-dec n i j)) >
+    L.sum n (\ i -> E.vadd (E.smul (drop xi j i) (x i)) (term-at xi j i (F.fin-dec n i j)))
+      =< L.sum-add n (\ i -> E.smul (drop xi j i) (x i)) (\ i -> term-at xi j i (F.fin-dec n i j)) >
+    E.vadd (C.lc n (drop xi j) x) (L.sum n (\ i -> term-at xi j i (F.fin-dec n i j)))
+      =< apH (E.vadd (C.lc n (drop xi j) x))
+           (transH (L.sum-single n j (\ i -> term-at xi j i (F.fin-dec n i j)) (\ i ne -> term-other-at xi j i ne (F.fin-dec n i j)))
+             (term-j-at xi j (F.fin-dec n j j))) >
+    E.vadd (C.lc n (drop xi j) x) (E.smul (xi j) (x j)) } ;
+  -- if xi is supported on c + j, xi' is supported on c
+  drop-supported-at (c : F.Fin n -> Bool) (xi : F.Fin n -> K.R) (j : F.Fin n) (s : Supported (insert n c j) xi) (i : F.Fin n) (ni : Not (In c i)) :
+    (d : Dec (Id (F.Fin n) i j)) -> Id K.R (drop-at xi j i d) K.zero = split {
+    inl e -> refl K.zero ;
+    inr ne -> s i (\ h -> ni (transH (symH (insert-other n c j i ne)) h)) } ;
+  drop-supported (c : F.Fin n -> Bool) (xi : F.Fin n -> K.R) (j : F.Fin n) (s : Supported (insert n c j) xi) : Supported c (drop xi j) =
+    \ i ni -> drop-supported-at c xi j s i ni (F.fin-dec n i j) ;
+  -- the empty subset is free
+  empty-free : Free (\ i -> false) = \ xi s z i -> s i (\ h -> true-false (symH h)) ;
+  insert-in-at (c : F.Fin n -> Bool) (j i : F.Fin n) (h : In c i) : Dec (Id (F.Fin n) i j) -> In (insert n c j) i = split {
+    inl e -> substH (In (insert n c j)) (symH e) (insert-j n c j) ;
+    inr ne -> transH (insert-other n c j i ne) h } ;
+  insert-incl (c : F.Fin n -> Bool) (j : F.Fin n) : Incl c (insert n c j) = \ i h -> insert-in-at c j i h (F.fin-dec n i j) ;
+} ;

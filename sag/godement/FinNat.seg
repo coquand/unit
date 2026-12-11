@@ -1,0 +1,74 @@
+-- FinNat.seg: Fin m as {k in N | k < m}, and Euclidean division.
+--
+-- toNat sends Fin m injectively onto the k < m (to-lt, to-inj, from-nat).
+-- Division: for r >= 1 every k is r q + s with s < r, by induction on k
+-- (from k = r q + s: either s + 1 < r, or s + 1 = r and k + 1 = r (q+1)).
+-- The remainder is unique (rem-unique).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ; open NatRing[l] ; open FinSets[l] ;
+
+Lt (n k : Nat) : U l = Le (suc n) k ;
+
+-- n <= k and n /= k give n < k
+le-neq (n k : Nat) (h : Le n k) (ne : Not (Id Nat n k)) : Lt n k = Least[\ j -> Empty, \ j -> inr (\ e -> e)].step-le n k h (\ e -> ne (symH e)) ;
+lt-le (n k : Nat) (h : Lt n k) : Le n k = le-trans n (suc n) k (le-step n n (le-refl n)) h ;
+lt-irrefl (n : Nat) (h : Lt n n) : Empty = not-suc-le-n n h ;
+
+toNat : (m : Nat) -> Fin m -> Nat = split {
+  zero -> \ i -> efq i ;
+  suc m | r -> split { inl i -> r i ; inr t -> m } } ;
+to-lt : (m : Nat) (i : Fin m) -> Lt (toNat m i) m = split {
+  zero -> \ i -> efq i ;
+  suc m | r -> split { inl i -> le-step (suc (toNat m i)) m (r i) ; inr t -> le-refl (suc m) } } ;
+to-inj : (m : Nat) (i j : Fin m) -> Id Nat (toNat m i) (toNat m j) -> Id (Fin m) i j = split {
+  zero -> \ i j p -> efq i ;
+  suc m | r -> split {
+    inl i -> split {
+      inl j -> \ p -> apH (\ k -> inl k) (r i j p) ;
+      inr t -> \ p -> efq (lt-irrefl m (substH (\ k -> Lt k m) p (to-lt m i))) } ;
+    inr t -> split {
+      inl j -> \ p -> efq (lt-irrefl m (substH (\ k -> Lt k m) (symH p) (to-lt m j))) ;
+      inr t' -> \ p -> apH (\ u -> inr u) (isTop t t') } } } ;
+FromNat (m k : Nat) : U l = (i : Fin m) * Id Nat (toNat m i) k ;
+from-nat-at (m k : Nat) (h : Lt k (suc m)) (r : Lt k m -> FromNat m k) : Dec (Id Nat k m) -> FromNat (suc m) k = split {
+  inl p -> (top m, symH p) ;
+  inr n -> (inl (r (le-neq k m (le-pred k m h) n)).1, (r (le-neq k m (le-pred k m h) n)).2) } ;
+from-nat : (m k : Nat) -> Lt k m -> FromNat m k = split {
+  zero -> \ k h -> efq (not-suc-le-zero k h) ;
+  suc m | r -> \ k h -> from-nat-at m k h (r k) (nat-dec k m) } ;
+
+------------------------------------------------------------------------
+-- Euclidean division
+
+Div (r k : Nat) : U l = (q : Nat) * ((s : Nat) * (Lt s r * Id Nat (plus (times r q) s) k)) ;
+div-step (r k : Nat) (h : Lt zero r) (d : Div r k) : Dec (Id Nat (suc d.2.1) r) -> Div r (suc k) = split {
+  inl p -> (suc d.1, (zero, (h, transH (apH (plus (times r d.1)) (symH p)) (apH (\ j -> suc j) d.2.2.2)))) ;
+  inr n -> (d.1, (suc d.2.1, (le-neq (suc d.2.1) r d.2.2.1 n, apH (\ j -> suc j) d.2.2.2))) } ;
+div (r : Nat) (h : Lt zero r) : (k : Nat) -> Div r k = split {
+  zero -> (zero, (zero, (h, refl zero))) ;
+  suc k | d -> div-step r k h d (nat-dec (suc d.2.1) r) } ;
+
+-- uniqueness of the remainder: r q + s = r q' + s' with s, s' < r
+plus-cancel-r (a b c : Nat) (p : Id Nat (plus a c) (plus b c)) : Id Nat a b =
+  plus-cancel c a b (transH (plus-comm c a) (transH p (plus-comm b c))) ;
+le-plus-l (a b c : Nat) (h : Le b c) : Le (plus a b) (plus a c) =
+  (h.1, transH (plus-assoc a b h.1) (apH (plus a) h.2)) ;
+times-mono (r a b : Nat) (h : Le a b) : Le (times r a) (times r b) =
+  (times r h.1, transH (symH (distrib-l r a h.1)) (apH (times r) h.2)) ;
+-- s < r and r q + s = r q' + s' with q < q' is impossible
+rem-lt (r q q' s s' : Nat) (hs : Lt s r) (lt : Lt q q') (p : Id Nat (plus (times r q) s) (plus (times r q') s')) : Empty =
+  lt-irrefl (plus (times r q) s) (le-trans (suc (plus (times r q) s)) (times r q') (plus (times r q) s)
+    (le-trans (suc (plus (times r q) s)) (plus (times r q) r) (times r q')
+      (le-plus-l (times r q) (suc s) r hs)
+      (times-mono r (suc q) q' lt))
+    (substH (Le (times r q')) (symH p) (s', refl (plus (times r q') s')))) ;
+rem-unique-at (r q q' s s' : Nat) (hs : Lt s r) (hs' : Lt s' r) (p : Id Nat (plus (times r q) s) (plus (times r q') s'))
+  (h : Le q q') : Dec (Id Nat q q') -> Id Nat s s' = split {
+  inl e -> plus-cancel (times r q) s s' (transH p (apH (\ j -> plus (times r j) s') (symH e))) ;
+  inr n -> efq (rem-lt r q q' s s' hs (le-neq q q' h n) p) } ;
+rem-unique-le (r q q' s s' : Nat) (hs : Lt s r) (hs' : Lt s' r) (p : Id Nat (plus (times r q) s) (plus (times r q') s'))
+  : Plus (Le q q') (Lt q' q) -> Id Nat s s' = split {
+  inl h -> rem-unique-at r q q' s s' hs hs' p h (nat-dec q q') ;
+  inr h -> efq (rem-lt r q' q s' s hs' h (symH p)) } ;
+rem-unique (r q q' s s' : Nat) (hs : Lt s r) (hs' : Lt s' r) (p : Id Nat (plus (times r q) s) (plus (times r q') s'))
+  : Id Nat s s' = rem-unique-le r q q' s s' hs hs' p (le-dec q q') ;

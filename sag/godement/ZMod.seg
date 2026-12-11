@@ -1,0 +1,84 @@
+-- ZMod.seg: Godement §8.3, the ring Z/nZ of integers modulo n.
+--
+-- Z is a commutative ring (§5.8, laws (I)-(IV)). Z/nZ is its quotient by
+-- the principal ideal nZ (QuotientRing), and the canonical map
+-- theta : Z -> Z/nZ is a ring homomorphism (Example 7).
+-- For n >= 1, Z/nZ has n elements: theta(0), ..., theta(n-1). Every
+-- x - y is congruent to the remainder of x + (n-1) y in the division by
+-- n, and two remainders s, s' < n are congruent only if s = s' (FinNat).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ; open NatRing[l] ;
+open Integers[l] ; open Rings[l] ; open FinSets[l] ; open FiniteSets[l] ; open FinNat[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+
+zring : Ring = new Ring[R := Z, set := z-set, zero := zero-z, one := one-z, add := add, mul := mul, neg := neg,
+  add-assoc := add-assoc, add-comm := add-comm, add-zero := add-zero, add-neg := add-neg,
+  mul-assoc := mul-assoc, one-mul := one-mul, mul-one := \ z -> transH (mul-comm z one-z) (one-mul z),
+  distrib-l := distrib,
+  distrib-r := \ x y z -> transH (mul-comm (add x y) z) (transH (distrib z x y) (add-ap2 _ _ _ _ (mul-comm z x) (mul-comm z y)))] ;
+z-comm : RL[zring].Commutative = mul-comm ;
+
+module ZMod (n : Nat) {
+  I : Sets[l].Subset Z = RL[zring].principal (nat-z n) ;
+  module QR = QuotientRing[l].Quot[zring, I, RL[zring].principal-ideal z-comm (nat-z n)] ;
+  ring : Ring = QR.ring ;
+  commutative : RL[ring].Commutative = QR.commutative z-comm ;
+  theta (z : Z) : QR.Q = QR.inc z ;
+  Mult (y : Z) : U l = (u : Z) * Id Z (mul u (nat-z n)) y ;
+  -- x = y mod n
+  congruent (x y : Z) (u : Mult (add (neg y) x)) : Id QR.Q (theta x) (theta y) =
+    QR.Cs.Q.relates x y (Tr.Trunc[Mult (add (neg y) x)].inc u) ;
+} ;
+
+module ZModPos (m : Nat) {
+  n : Nat = suc m ;
+  module Zn = ZMod[n] ;
+  module QR = Zn.QR ;
+  g (i : Fin n) : QR.Q = Zn.theta (nat-z (toNat n i)) ;
+
+  -- surjectivity: D(a, b) = theta(s), s the remainder of a + b m
+  rem-rel (a b : Nat) (d : Div n (plus a (times b m)))
+    : Rel (mulP (d.1, b) (n, zero)) (plus zero a, plus d.2.1 b) = calc Nat {
+    plus (times d.1 n) (plus d.2.1 b) =< symH (plus-assoc (times d.1 n) d.2.1 b) > plus (plus (times d.1 n) d.2.1) b
+      =< apH (\ k -> plus (plus k d.2.1) b) (times-comm d.1 n) > plus (plus (times n d.1) d.2.1) b
+      =< apH (\ k -> plus k b) d.2.2.2 > plus (plus a (times b m)) b
+      =< plus-assoc a (times b m) b > plus a (times b n)
+      =< plus-ap2 a (plus zero a) (times b n) (plus zero (times b n)) (symH (zero-plus a)) (symH (zero-plus (times b n)))
+      > plus (plus zero a) (plus zero (times b n)) } ;
+  hit (a b : Nat) (d : Div n (plus a (times b m))) : Id QR.Q (g (from-nat n d.2.1 d.2.2.1).1) (Zn.theta (D (a, b))) =
+    transH (apH (\ k -> Zn.theta (nat-z k)) (from-nat n d.2.1 d.2.2.1).2)
+      (symH (Zn.congruent (D (a, b)) (nat-z d.2.1) (D (d.1, b),
+        transH (mul-d (d.1, b) (n, zero)) (transH (d-rel _ _ (rem-rel a b d))
+          (symH (transH (apH (\ t -> add t (D (a, b))) (neg-d (d.2.1, zero))) (add-d (zero, d.2.1) (a, b)))))))) ;
+  surjective : Maps[l].Over[Fin n, QR.Q, g].Surjective = \ w ->
+    QR.ind (\ w -> Inhabited (Maps[l].Over[Fin n, QR.Q, g].Fibre w)) (\ w -> Tr.Trunc[Maps[l].Over[Fin n, QR.Q, g].Fibre w].proposition)
+      (\ z -> ind (\ z -> Inhabited (Maps[l].Over[Fin n, QR.Q, g].Fibre (QR.inc z))) (\ z -> Tr.Trunc[Maps[l].Over[Fin n, QR.Q, g].Fibre (QR.inc z)].proposition)
+         (\ a -> Tr.Trunc[Maps[l].Over[Fin n, QR.Q, g].Fibre (QR.inc (D a))].inc
+            ((from-nat n (div n (le-suc zero m (zero-le m)) (plus a.1 (times a.2 m))).2.1
+                         (div n (le-suc zero m (zero-le m)) (plus a.1 (times a.2 m))).2.2.1).1,
+             hit a.1 a.2 (div n (le-suc zero m (zero-le m)) (plus a.1 (times a.2 m))))) z) w ;
+
+  -- injectivity: n c + s' = n d + s with s, s' < n gives s = s'
+  same-rem (s s' c d : Nat) (hs : Lt s n) (hs' : Lt s' n)
+    (r : Rel (mulP (c, d) (n, zero)) (plus zero s, plus s' zero)) : Id Nat s' s =
+    rem-unique n c d s' s hs' hs (calc Nat {
+      plus (times n c) s' =< apH (\ k -> plus k s') (times-comm n c) > plus (times c n) s'
+        =< r > plus (plus zero s) (plus zero (times d n))
+        =< plus-ap2 _ _ _ _ (zero-plus s) (zero-plus (times d n)) > plus s (times d n)
+        =< plus-comm s (times d n) > plus (times d n) s
+        =< apH (\ k -> plus k s) (times-comm d n) > plus (times n d) s }) ;
+  rem-eq (s s' : Nat) (hs : Lt s n) (hs' : Lt s' n) (u : Zn.Mult (add (neg (nat-z s')) (nat-z s))) : Id Nat s' s =
+    ind (\ u -> Id Z (mul u (nat-z n)) (add (neg (nat-z s')) (nat-z s)) -> Id Nat s' s)
+      (\ u -> Axioms[l].FunExtLemmas[fe @l].isProp-Pi _ (\ p -> Id Nat s' s) (\ p -> nat-set s' s))
+      (\ c p -> same-rem s s' c.1 c.2 hs hs' (Q.effective (mulP c (n, zero)) (plus zero s, plus s' zero)
+         (transH (symH (mul-d c (n, zero))) (transH p (transH (apH (\ t -> add t (nat-z s)) (neg-d (s', zero))) (add-d (zero, s') (s, zero)))))))
+      u.1 u.2 ;
+  injective : Maps[l].Over[Fin n, QR.Q, g].Injective = \ i j p ->
+    to-inj n i j (symH (TC.rec (Zn.Mult (add (neg (nat-z (toNat n j))) (nat-z (toNat n i)))) @l
+      (Id Nat (toNat n j) (toNat n i)) (nat-set (toNat n j) (toNat n i))
+      (rem-eq (toNat n i) (toNat n j) (to-lt n i) (to-lt n j))
+      (QR.Cs.Q.effective (nat-z (toNat n i)) (nat-z (toNat n j)) p))) ;
+
+  equiv : Equiv (Fin n) QR.Q = Maps[l].Over[Fin n, QR.Q, g].Bijection[QR.q-set, injective, surjective].equiv ;
+  finite : Finite QR.Q = (n, Tr.Trunc[Equiv (Fin n) QR.Q].inc equiv) ;
+} ;

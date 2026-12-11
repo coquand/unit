@@ -1,0 +1,75 @@
+-- Matrices.seg: Godement §12.3, homomorphisms and matrices.
+--
+-- Let a_1..a_q be a basis of L, b_1..b_p a basis of M, f : L -> M linear.
+-- The matrix of f is alpha_ij = coord_i (f a_j). For x with coordinates
+-- xi_j, f x = sum_j xi_j f(a_j), and coord_i is linear, so the
+-- coordinates of f x are eta_i = sum_j xi_j alpha_ij (equations (6); for
+-- left modules the scalar xi_j stands on the left, Godement uses right
+-- modules to write alpha_ij xi_j). Conversely every matrix is the matrix
+-- of the map of Theorem 3 sending a_j to sum_i alpha_ij b_i, and the
+-- matrix determines f. Remark 1: Hom(K^q, K^p) is in bijection with the
+-- p x q matrices, f |-> (f(e_j)_i).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Rings[l] ; open Modules[l] ; open Combinations[l] ; open LinearMaps[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module F = FinSets[l] ;
+
+module Matrix (K : Ring) (E G : Module[K])
+  (q : Nat) (a : F.Fin q -> E.M) (inda : LC[K, E].Independent q a) (gena : LC[K, E].Generates q a)
+  (p : Nat) (b : F.Fin p -> G.M) (indb : LC[K, G].Independent p b) (genb : LC[K, G].Generates p b) {
+  module CE = LC[K, E] ; module CG = LC[K, G] ; module CK = LC[K, self K] ;
+  module BA = CE.Basis[q, a, inda, gena] ;
+  module BB = CG.Basis[p, b, indb, genb] ;
+  module H = Hom[K, E, G] ;
+  -- the coordinate functions are linear forms
+  coord-linear (i : F.Fin p) : Hom[K, G, self K].IsLinear (BB.coord i) = \ s t x y -> BB.coord-comb s t x y i ;
+  module Of (f : E.M -> G.M) (hf : H.IsLinear f) {
+    mat (i : F.Fin p) (j : F.Fin q) : K.R = BB.coord i (f (a j)) ;
+    -- equations (6)
+    equations (x : E.M) (i : F.Fin p) : Id K.R (BB.coord i (f x)) (CK.lc q (\ j -> BA.coord j x) (\ j -> mat i j)) =
+      transH (apH (\ y -> BB.coord i (f y)) (symH (BA.expand x)))
+        (transH (apH (BB.coord i) (H.Of[f, hf].at-lc q (\ j -> BA.coord j x) a))
+          (Hom[K, G, self K].Of[BB.coord i, coord-linear i].at-lc q (\ j -> BA.coord j x) (\ j -> f (a j)))) ;
+    column (j : F.Fin q) : Id G.M (f (a j)) (CG.lc p (\ i -> mat i j) b) = symH (BB.expand (f (a j))) ;
+  } ;
+  -- the matrix determines f
+  determined (f g : E.M -> G.M) (hf : H.IsLinear f) (hg : H.IsLinear g)
+    (h : (i : F.Fin p) (j : F.Fin q) -> Id K.R (Of[f, hf].mat i j) (Of[g, hg].mat i j)) (x : E.M) : Id G.M (f x) (g x) =
+    transH (Free[K, E, G, q, a, inda, gena, \ j -> f (a j)].unique f hf (\ j -> refl (f (a j))) x)
+      (symH (Free[K, E, G, q, a, inda, gena, \ j -> f (a j)].unique g hg
+        (\ j -> transH (Of[g, hg].column j) (transH (CG.lc-ext p _ _ b (\ i -> symH (h i j))) (symH (Of[f, hf].column j)))) x)) ;
+  -- every matrix is the matrix of a linear map
+  module From (alpha : F.Fin p -> F.Fin q -> K.R) {
+    c (j : F.Fin q) : G.M = CG.lc p (\ i -> alpha i j) b ;
+    module T = Free[K, E, G, q, a, inda, gena, c] ;
+    mat-eq (i : F.Fin p) (j : F.Fin q) : Id K.R (Of[T.f, T.linear].mat i j) (alpha i j) =
+      transH (apH (BB.coord i) (T.at-basis j)) (apH (\ v -> v i) (BB.coords-lc (\ k -> alpha k j))) ;
+  } ;
+} ;
+
+-- Remark 1: Hom(K^q, K^p) = matrices with p rows and q columns
+module Canonical-Matrices (K : Ring) (p q : Nat) {
+  module Pq = Canonical[K, q] ; module Pp = Canonical[K, p] ;
+  module CK = LC[K, self K] ;
+  module H = Hom[K, Kn K q, Kn K p] ;
+  Mat : U l = F.Fin p -> F.Fin q -> K.R ;
+  to (f : H.Lin) : Mat = \ i j -> f.1 (Pq.e j) i ;
+  from-fun (A : Mat) (xi : F.Fin q -> K.R) : F.Fin p -> K.R = \ i -> CK.lc q xi (A i) ;
+  from-linear (A : Mat) : H.IsLinear (from-fun A) = \ s t xi eta ->
+    FL.funext (F.Fin p) (\ i -> K.R) _ _ (\ i -> CK.lc-comb q s t xi eta (A i)) ;
+  from (A : Mat) : H.Lin = (from-fun A, from-linear A) ;
+  to-from (A : Mat) : Id Mat (to (from A)) A =
+    FL.funext (F.Fin p) (\ i -> F.Fin q -> K.R) _ _ (\ i ->
+      FL.funext (F.Fin q) (\ j -> K.R) _ _ (\ j -> ML[K, self K].sum-delta q (A i) j)) ;
+  at (f : H.Lin) (xi : F.Fin q -> K.R) (i : F.Fin p) : Id K.R (f.1 xi i) (CK.lc q xi (\ j -> f.1 (Pq.e j) i)) =
+    transH (apH (\ v -> f.1 v i) (symH (Pq.lc-e xi)))
+      (transH (apH (\ w -> w i) (H.Of[f.1, f.2].at-lc q xi Pq.e))
+        (Pp.sum-at q (\ j -> \ r -> K.mul (xi j) (f.1 (Pq.e j) r)) i)) ;
+  from-to (f : H.Lin) : Id H.Lin (from (to f)) f =
+    Sigma-eq ((F.Fin q -> K.R) -> F.Fin p -> K.R) H.IsLinear (from-fun (to f)) f.1 (from-linear (to f)) f.2
+      (FL.funext (F.Fin q -> K.R) (\ xi -> F.Fin p -> K.R) _ _ (\ xi ->
+         FL.funext (F.Fin p) (\ i -> K.R) _ _ (\ i -> symH (at f xi i))))
+      (H.linear-prop f.1) ;
+  equiv : Equiv H.Lin Mat = (to, qinv H.Lin Mat to from to-from from-to) ;
+} ;

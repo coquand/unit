@@ -1,0 +1,144 @@
+-- Rings.seg: Godement §8.1-8.2 and §8.6, rings, integral domains, fields,
+-- homomorphisms and ideals.
+--
+-- A ring is a commutative group under + with an associative multiplication
+-- with identity, distributive on both sides (R1-R3). 0 x = x 0 = 0 and
+-- x (-y) = (-x) y = -(x y). An element is a unit when it is reflexible for
+-- the multiplication (§6); K is a division ring when every x /= 0 is a
+-- unit, a field when moreover K is commutative; K is an integral domain
+-- when u v = 0 implies u = 0 or v = 0.
+-- Theorem 2: a finite integral domain is a division ring. For a /= 0 the
+-- maps x |-> a x and x |-> x a are injective, hence surjective (§5
+-- Theorem 4): a has a right and a left inverse, so it is a unit (§6
+-- Theorem 2). (Godement concludes "field"; Remark 3, Wedderburn, is not
+-- needed when K is commutative.)
+-- Ring homomorphisms; the kernel of a homomorphism is a two-sided ideal,
+-- and f is injective iff Ker f = {0} (§7 Theorem 8).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Groups[l] ; open FiniteSets[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+
+record Ring {
+  R : U l ;
+  set : isSet R ;
+  zero : R ;
+  one : R ;
+  add : R -> R -> R ;
+  mul : R -> R -> R ;
+  neg : R -> R ;
+  add-assoc (x y z : R) : Id R (add (add x y) z) (add x (add y z)) ;
+  add-comm (x y : R) : Id R (add x y) (add y x) ;
+  add-zero (x : R) : Id R (add x zero) x ;
+  add-neg (x : R) : Id R (add x (neg x)) zero ;
+  mul-assoc (x y z : R) : Id R (mul (mul x y) z) (mul x (mul y z)) ;
+  one-mul (x : R) : Id R (mul one x) x ;
+  mul-one (x : R) : Id R (mul x one) x ;
+  distrib-l (x y z : R) : Id R (mul x (add y z)) (add (mul x y) (mul x z)) ;
+  distrib-r (x y z : R) : Id R (mul (add x y) z) (add (mul x z) (mul y z)) ;
+} ;
+
+module RL (K : Ring) {
+  open K ;
+  additive : Group = new Group[C := R, set := set, e := zero, mul := add, inv := neg,
+    assoc := add-assoc, unitl := \ x -> transH (add-comm zero x) (add-zero x), unitr := add-zero,
+    invl := \ x -> transH (add-comm (neg x) x) (add-neg x), invr := add-neg] ;
+  multiplicative : Laws[l].Monoid = new Laws[l].Monoid[E := R, set := set, op := mul, e := one,
+    assoc := mul-assoc, unitl := one-mul, unitr := mul-one] ;
+  module A = GL[additive] ;
+  module M = Laws[l].Reflection[multiplicative] ;
+  zero-add (x : R) : Id R (add zero x) x = transH (add-comm zero x) (add-zero x) ;
+  add-ap2 (x x' y y' : R) (p : Id R x x') (q : Id R y y') : Id R (add x y) (add x' y') =
+    transH (apH (\ t -> add t y) p) (apH (add x') q) ;
+  mul-ap2 (x x' y y' : R) (p : Id R x x') (q : Id R y y') : Id R (mul x y) (mul x' y') =
+    transH (apH (\ t -> mul t y) p) (apH (mul x') q) ;
+  mul-zero (x : R) : Id R (mul x zero) zero =
+    A.idem (mul x zero) (transH (symH (distrib-l x zero zero)) (apH (mul x) (add-zero zero))) ;
+  zero-mul (x : R) : Id R (mul zero x) zero =
+    A.idem (mul zero x) (transH (symH (distrib-r zero zero x)) (apH (\ t -> mul t x) (add-zero zero))) ;
+  mul-neg (x y : R) : Id R (mul x (neg y)) (neg (mul x y)) =
+    A.inv-unique (mul x y) (mul x (neg y)) (transH (symH (distrib-l x y (neg y))) (transH (apH (mul x) (add-neg y)) (mul-zero x))) ;
+  neg-mul (x y : R) : Id R (mul (neg x) y) (neg (mul x y)) =
+    A.inv-unique (mul x y) (mul (neg x) y) (transH (symH (distrib-r x (neg x) y)) (transH (apH (\ t -> mul t y) (add-neg x)) (zero-mul y))) ;
+  sub (x y : R) : R = add x (neg y) ;
+  -- (p + q) + (r + s) = (p + r) + (q + s)
+  swap-mid (p q r s : R) : Id R (add (add p q) (add r s)) (add (add p r) (add q s)) = calc R {
+    add (add p q) (add r s) =< add-assoc p q (add r s) > add p (add q (add r s))
+      =< apH (add p) (symH (add-assoc q r s)) > add p (add (add q r) s)
+      =< apH (\ t -> add p (add t s)) (add-comm q r) > add p (add (add r q) s)
+      =< apH (add p) (add-assoc r q s) > add p (add r (add q s))
+      =< symH (add-assoc p r (add q s)) > add (add p r) (add q s) } ;
+  -- (p + q) + (r + s) = (p + s) + (r + q)
+  swap-out (p q r s : R) : Id R (add (add p q) (add r s)) (add (add p s) (add r q)) =
+    transH (apH (add (add p q)) (add-comm r s)) (transH (swap-mid p q s r) (apH (add (add p s)) (add-comm q r))) ;
+  neg-add (x y : R) : Id R (neg (add x y)) (add (neg x) (neg y)) = transH (A.inv-mul x y) (add-comm (neg y) (neg x)) ;
+  -- x - y = 0 gives x = y
+  sub-zero (x y : R) (h : Id R (sub x y) zero) : Id R x y = A.div-eq x y h ;
+  mul-sub (a x y : R) : Id R (mul a (sub x y)) (sub (mul a x) (mul a y)) =
+    transH (distrib-l a x (neg y)) (apH (add (mul a x)) (mul-neg a y)) ;
+  sub-mul (x y a : R) : Id R (mul (sub x y) a) (sub (mul x a) (mul y a)) =
+    transH (distrib-r x (neg y) a) (apH (add (mul x a)) (neg-mul y a)) ;
+
+  Unit (x : R) : U l = M.Reflexible x ;
+  unit-prop (x : R) : isProp (Unit x) = M.reflexible-prop x ;
+  Commutative : U l = (x y : R) -> Id R (mul x y) (mul y x) ;
+  IntegralDomain : U l = (u v : R) -> Id R (mul u v) zero -> Or (Id R u zero) (Id R v zero) ;
+  DivisionRing : U l = (x : R) -> Not (Id R x zero) -> Unit x ;
+  Field : U l = Commutative * DivisionRing ;
+
+  -- Theorem 2
+  module FiniteDomain (fK : Finite R) (dom : IntegralDomain) (a : R) (na : Not (Id R a zero)) {
+    cancel (x y : R) (h : Id R (sub x y) zero) : Id R x y = sub-zero x y h ;
+    or-eq-at (x y : R) : Plus (Id R a zero) (Id R (sub x y) zero) -> Id R x y = split {
+      inl p -> efq (na p) ; inr q -> cancel x y q } ;
+    or-eq (x y : R) (o : Or (Id R a zero) (Id R (sub x y) zero)) : Id R x y =
+      TC.rec (Plus (Id R a zero) (Id R (sub x y) zero)) @l (Id R x y) (set x y) (or-eq-at x y) o ;
+    left-inj : Maps[l].Over[R, R, mul a].Injective = \ x y p ->
+      or-eq x y (dom a (sub x y) (transH (mul-sub a x y) (A.eq-div (mul a x) (mul a y) p))) ;
+    right-inj : Maps[l].Over[R, R, \ x -> mul x a].Injective = \ x y p ->
+      or-eq x y (TC.map (Plus (Id R (sub x y) zero) (Id R a zero)) (Plus (Id R a zero) (Id R (sub x y) zero))
+        (Equivs[l].PlusSwap[Id R (sub x y) zero, Id R a zero].to)
+        (dom (sub x y) a (transH (sub-mul x y a) (A.eq-div (mul x a) (mul y a) p)))) ;
+    unit : Unit a =
+      TC.rec (Maps[l].Over[R, R, mul a].Fibre one) @l (Unit a) (unit-prop a) (\ r ->
+        TC.rec (Maps[l].Over[R, R, \ x -> mul x a].Fibre one) @l (Unit a) (unit-prop a) (\ s ->
+          M.reflexible-of a s.1 r.1 s.2 r.2)
+          (Endo[R, fK, \ x -> mul x a].injective-surjective right-inj one))
+        (Endo[R, fK, mul a].injective-surjective left-inj one) ;
+  } ;
+  finite-domain (fK : Finite R) (dom : IntegralDomain) : DivisionRing = \ a na -> FiniteDomain[fK, dom, a, na].unit ;
+
+  ----------------------------------------------------------------------
+  -- ideals
+  module S = Sets[l].Over[R] ;
+  IsIdeal (I : Sets[l].Subset R) : U l =
+    Sub[additive].IsSubgroup I * ((a x b : R) -> S.Mem I x -> S.Mem I (mul (mul a x) b)) ;
+  -- the principal ideal K x of a commutative ring (Example 10)
+  principal (x : R) : Sets[l].Subset R = \ y -> (Exists R (\ u -> Id R (mul u x) y), Tr.Trunc[(u : R) * Id R (mul u x) y].proposition) ;
+  principal-ideal (c : Commutative) (x : R) : IsIdeal (principal x) =
+    ((Tr.Trunc[(u : R) * Id R (mul u x) zero].inc (zero, zero-mul x),
+      \ y z a b -> TC.map2 ((u : R) * Id R (mul u x) y) ((v : R) * Id R (mul v x) z) ((w : R) * Id R (mul w x) (add y (neg z)))
+        (\ u v -> (sub u.1 v.1, transH (sub-mul u.1 v.1 x) (add-ap2 _ _ _ _ u.2 (apH neg v.2)))) a b),
+     \ a y b h -> TC.map ((u : R) * Id R (mul u x) y) ((w : R) * Id R (mul w x) (mul (mul a y) b))
+       (\ u -> (mul (mul a u.1) b, calc R {
+          mul (mul (mul a u.1) b) x =< mul-assoc (mul a u.1) b x > mul (mul a u.1) (mul b x)
+            =< apH (mul (mul a u.1)) (c b x) > mul (mul a u.1) (mul x b)
+            =< symH (mul-assoc (mul a u.1) x b) > mul (mul (mul a u.1) x) b
+            =< apH (\ t -> mul t b) (mul-assoc a u.1 x) > mul (mul a (mul u.1 x)) b
+            =< apH (\ t -> mul (mul a t) b) u.2 > mul (mul a y) b })) h) ;
+} ;
+
+module RingHom (K L : Ring) (f : K.R -> L.R)
+  (hadd : (x y : K.R) -> Id L.R (f (K.add x y)) (L.add (f x) (f y)))
+  (hmul : (x y : K.R) -> Id L.R (f (K.mul x y)) (L.mul (f x) (f y)))
+  (hone : Id L.R (f K.one) L.one) {
+  module H = Homs[l].Hom[RL[K].additive, RL[L].additive, f, hadd] ;
+  kernel : Sets[l].Subset K.R = H.kernel ;
+  kernel-ideal : RL[K].IsIdeal kernel =
+    (H.kernel-sub, \ a x b k -> calc L.R {
+      f (K.mul (K.mul a x) b) =< hmul (K.mul a x) b > L.mul (f (K.mul a x)) (f b)
+        =< apH (\ t -> L.mul t (f b)) (hmul a x) > L.mul (L.mul (f a) (f x)) (f b)
+        =< apH (\ t -> L.mul (L.mul (f a) t) (f b)) k > L.mul (L.mul (f a) L.zero) (f b)
+        =< apH (\ t -> L.mul t (f b)) (RL[L].mul-zero (f a)) > L.mul L.zero (f b)
+        =< RL[L].zero-mul (f b) > L.zero }) ;
+  injective (t : (x : K.R) -> Sets[l].Over[K.R].Mem kernel x -> Id K.R x K.zero) : Maps[l].Over[K.R, L.R, f].Injective = H.injective t ;
+} ;

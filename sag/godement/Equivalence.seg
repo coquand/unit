@@ -1,0 +1,92 @@
+-- Equivalence.seg: Godement §4, equivalence relations and quotients.
+--
+-- An equivalence relation on E has values in propositions (Godement's
+-- relations are statements). The quotient E/R is Quotient[l].Quot, built
+-- as Godement builds it in Theorem 1: the class of x is the subset F_x of
+-- E, and E/R is the set of the subsets of the form F_x (the image of
+-- x |-> F_x, by replacement). The canonical map p : E -> E/R is surjective,
+-- and p x = p y iff x = y mod R (relates, effective).
+--
+-- Theorem 2: f : E -> X (X a set) factors as f = g o p iff f is constant
+-- on classes; g is unique; g is injective iff f x = f y implies
+-- x = y mod R; g is surjective iff f is. As in Godement, existence and
+-- uniqueness are Theorem 1 of §2 for the surjection p.
+-- Theorem 3: functions of two variables, X x Y -> Z compatible with R, S,
+-- T, give (X/R) x (Y/S) -> Z/T. As in Godement: v = p x q is a surjection
+-- of X x Y onto (X/R) x (Y/S), v w = v w' iff both components are related,
+-- and Theorem 1 of §2 applies to v and u = r o f.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+
+record EqRel (E : U l) {
+  rel : E -> E -> U l ;
+  prop (a b : E) : isProp (rel a b) ;
+  rr (a : E) : rel a a ;
+  rs (a b : E) : rel a b -> rel b a ;
+  rt (a b c : E) : rel a b -> rel b c -> rel a c ;
+} ;
+
+-- the equivalence relation associated with a map f : E -> M, M a set
+of-map (E M : U l) (sM : isSet M) (f : E -> M) : EqRel[E] =
+  new EqRel[E, rel := \ a b -> Id M (f a) (f b), prop := \ a b -> sM (f a) (f b),
+    rr := \ a -> refl (f a), rs := \ a b p -> symH p, rt := \ a b c p q -> transH p q] ;
+
+module Over (E : U l) (R : EqRel[E]) {
+  module Q = Quotient[l].Quot[E,R.rel,R.prop,R.rr,R.rs,R.rt] ;
+  module P = Maps[l].Over[E,Q.Q,Q.inc] ;
+
+  -- Theorem 1
+  class-eq (x y : E) : Iff (R.rel x y) (Id Q.Q (Q.inc x) (Q.inc y)) = (Q.relates x y, Q.effective x y) ;
+  surjective : P.Surjective =
+    Q.induction @l (\ t -> Inhabited (P.Fibre t)) (\ t -> Tr.Trunc[P.Fibre t].proposition)
+      (\ x -> Tr.Trunc[P.Fibre (Q.inc x)].inc (x, refl (Q.inc x))) ;
+
+  -- Theorem 2
+  module Lift (X : U l) (sX : isSet X) (f : E -> X) (respect : (x y : E) -> R.rel x y -> Id X (f x) (f y)) {
+    module F = P.Factor[X,sX,surjective,f,\ x y p -> respect x y (Q.effective x y p)] ;
+    injective (h : (x y : E) -> Id X (f x) (f y) -> R.rel x y) : Maps[l].Over[Q.Q,X,F.g].Injective =
+      Q.induction @l (\ s -> (t : Q.Q) -> Id X (F.g s) (F.g t) -> Id Q.Q s t)
+        (\ s -> Axioms[l].FunExtLemmas[fe @l].isProp-Pi Q.Q (\ t -> Id X (F.g s) (F.g t) -> Id Q.Q s t)
+          (\ t -> Axioms[l].FunExtLemmas[fe @l].isProp-Pi (Id X (F.g s) (F.g t)) (\ e -> Id Q.Q s t) (\ e -> Q.set s t)))
+        (\ x -> Q.induction @l (\ t -> Id X (F.g (Q.inc x)) (F.g t) -> Id Q.Q (Q.inc x) t)
+          (\ t -> Axioms[l].FunExtLemmas[fe @l].isProp-Pi (Id X (F.g (Q.inc x)) (F.g t)) (\ e -> Id Q.Q (Q.inc x) t)
+             (\ e -> Q.set (Q.inc x) t))
+          (\ y e -> Q.relates x y (h x y (transH (symH (F.triangle x)) (transH e (F.triangle y)))))) ;
+    injective-converse (i : Maps[l].Over[Q.Q,X,F.g].Injective) (x y : E) (e : Id X (f x) (f y)) : R.rel x y =
+      Q.effective x y (i (Q.inc x) (Q.inc y) (transH (F.triangle x) (transH e (symH (F.triangle y))))) ;
+    surjective-lift (s : Maps[l].Over[E,X,f].Surjective) : Maps[l].Over[Q.Q,X,F.g].Surjective = \ z ->
+      TC.map (Maps[l].Over[E,X,f].Fibre z) (Maps[l].Over[Q.Q,X,F.g].Fibre z)
+        (\ w -> (Q.inc w.1, transH (F.triangle w.1) w.2)) (s z) ;
+  } ;
+  -- conversely, a factorisation makes f constant on classes
+  respect-of-factor (X : U l) (f : E -> X) (g : Q.Q -> X) (t : (x : E) -> Id X (g (Q.inc x)) (f x))
+    (x y : E) (r : R.rel x y) : Id X (f x) (f y) =
+    transH (symH (t x)) (transH (apH g (Q.relates x y r)) (t y)) ;
+} ;
+
+-- Theorem 3, first for a map into a set W, then into Z/T
+module Lift2Set (X Y W : U l) (R : EqRel[X]) (S : EqRel[Y]) (sW : isSet W) (f : X -> Y -> W)
+  (respect : (x x' : X) (y y' : Y) -> R.rel x x' -> S.rel y y' -> Id W (f x y) (f x' y')) {
+  module QX = Over[X,R].Q ; module QY = Over[Y,S].Q ;
+  v (w : X * Y) : QX.Q * QY.Q = (QX.inc w.1, QY.inc w.2) ;
+  u (w : X * Y) : W = f w.1 w.2 ;
+  module V = Maps[l].Over[X * Y, QX.Q * QY.Q, v] ;
+  v-surjective : V.Surjective = \ s ->
+    TC.map2 (Maps[l].Over[X,QX.Q,QX.inc].Fibre s.1) (Maps[l].Over[Y,QY.Q,QY.inc].Fibre s.2) (V.Fibre s)
+      (\ a b -> ((a.1, b.1), pair-eq QX.Q QY.Q (QX.inc a.1) s.1 (QY.inc b.1) s.2 a.2 b.2))
+      (Over[X,R].surjective s.1) (Over[Y,S].surjective s.2) ;
+  u-respect (w w' : X * Y) (e : Id (QX.Q * QY.Q) (v w) (v w')) : Id W (u w) (u w') =
+    respect w.1 w'.1 w.2 w'.2 (QX.effective w.1 w'.1 (apH (\ s -> s.1) e))
+                              (QY.effective w.2 w'.2 (apH (\ s -> s.2) e)) ;
+  module F = V.Factor[W,sW,v-surjective,u,u-respect] ;
+  lift (s : QX.Q) (t : QY.Q) : W = F.g (s, t) ;
+  beta (x : X) (y : Y) : Id W (lift (QX.inc x) (QY.inc y)) (f x y) = F.triangle (x, y) ;
+} ;
+
+module Lift2 (X Y Z : U l) (R : EqRel[X]) (S : EqRel[Y]) (T : EqRel[Z]) (f : X -> Y -> Z)
+  (respect : (x x' : X) (y y' : Y) -> R.rel x x' -> S.rel y y' -> T.rel (f x y) (f x' y')) {
+  module QZ = Over[Z,T].Q ;
+  module L = Lift2Set[X,Y,QZ.Q,R,S,QZ.set,\ x y -> QZ.inc (f x y),
+    \ x x' y y' r s -> QZ.relates (f x y) (f x' y') (respect x x' y y' r s)] ;
+} ;

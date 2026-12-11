@@ -1,0 +1,143 @@
+-- Combinations.seg: Godement §11.1-4, linear combinations, relations,
+-- bases.
+--
+-- A family a_1, ..., a_n of vectors is a map a : Fin n -> M, a vector of
+-- scalars a map xi : Fin n -> K, and lc xi a = xi_1 a_1 + ... + xi_n a_n.
+-- lc is linear in xi. Theorem 1: the linear combinations of a form the
+-- smallest submodule containing the a_i (Span). Theorem 2: for x in
+-- Span a, the coefficients of x are unique iff a is linearly
+-- independent (Godement: subtract two expressions; add a relation to an
+-- expression). A basis is an independent generating family. Since the
+-- coefficients of each x are unique, the type of expressions of x is a
+-- proposition, and generation (mere existence) gives the coordinates as
+-- functions (coords); they are linear and coord_i (a_j) = delta_ij.
+-- Example 12: the canonical basis e_j = (delta_ij)_i of K^n, with
+-- lc xi e = xi.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Rings[l] ; open Modules[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module F = FinSets[l] ;
+
+-- in a ring, u + w = u gives w = 0
+cancel (K : Ring) (u w : K.R) (p : Id K.R (K.add u w) u) : Id K.R w K.zero = calc K.R {
+  w =< symH (transH (K.add-comm K.zero w) (K.add-zero w)) > K.add K.zero w
+    =< apH (\ t -> K.add t w) (symH (transH (K.add-comm (K.neg u) u) (K.add-neg u))) > K.add (K.add (K.neg u) u) w
+    =< K.add-assoc (K.neg u) u w > K.add (K.neg u) (K.add u w)
+    =< apH (K.add (K.neg u)) p > K.add (K.neg u) u
+    =< transH (K.add-comm (K.neg u) u) (K.add-neg u) > K.zero } ;
+
+module LC (K : Ring) (E : Module[K]) {
+  open E ;
+  module L = ML[K, E] ;
+  module SM = Sets[l].Over[M] ;
+  Vec (n : Nat) : U l = F.Fin n -> K.R ;
+  vec-set (n : Nat) : isSet (Vec n) = FL.isSet-Pi (F.Fin n) (\ i -> K.R) (\ i -> K.set) ;
+  lc (n : Nat) (xi : Vec n) (a : F.Fin n -> M) : M = L.sum n (\ i -> smul (xi i) (a i)) ;
+  vadd-ap2 (x x' y y' : M) (p : Id M x x') (q : Id M y y') : Id M (vadd x y) (vadd x' y') =
+    transH (apH (\ t -> vadd t y) p) (apH (vadd x') q) ;
+
+  lc-ext (n : Nat) (xi eta : Vec n) (a : F.Fin n -> M) (h : (i : F.Fin n) -> Id K.R (xi i) (eta i)) : Id M (lc n xi a) (lc n eta a) =
+    L.sum-ext n (\ i -> smul (xi i) (a i)) (\ i -> smul (eta i) (a i)) (\ i -> apH (\ t -> smul t (a i)) (h i)) ;
+  lc-zero (n : Nat) (a : F.Fin n -> M) : Id M (lc n (\ i -> K.zero) a) vzero =
+    transH (L.sum-ext n (\ i -> smul K.zero (a i)) (\ i -> vzero) (\ i -> L.zero-smul (a i))) (L.sum-zero n) ;
+  lc-add (n : Nat) (xi eta : Vec n) (a : F.Fin n -> M) :
+    Id M (lc n (\ i -> K.add (xi i) (eta i)) a) (vadd (lc n xi a) (lc n eta a)) =
+    transH (L.sum-ext n (\ i -> smul (K.add (xi i) (eta i)) (a i)) (\ i -> vadd (smul (xi i) (a i)) (smul (eta i) (a i)))
+              (\ i -> add-smul (xi i) (eta i) (a i)))
+      (L.sum-add n (\ i -> smul (xi i) (a i)) (\ i -> smul (eta i) (a i))) ;
+  lc-smul (n : Nat) (c : K.R) (xi : Vec n) (a : F.Fin n -> M) :
+    Id M (lc n (\ i -> K.mul c (xi i)) a) (smul c (lc n xi a)) =
+    transH (L.sum-ext n (\ i -> smul (K.mul c (xi i)) (a i)) (\ i -> smul c (smul (xi i) (a i)))
+              (\ i -> symH (smul-assoc c (xi i) (a i))))
+      (symH (L.sum-smul c n (\ i -> smul (xi i) (a i)))) ;
+  lc-comb (n : Nat) (s t : K.R) (xi eta : Vec n) (a : F.Fin n -> M) :
+    Id M (lc n (\ i -> K.add (K.mul s (xi i)) (K.mul t (eta i))) a) (L.comb s t (lc n xi a) (lc n eta a)) =
+    transH (lc-add n (\ i -> K.mul s (xi i)) (\ i -> K.mul t (eta i)) a)
+      (vadd-ap2 _ _ _ _ (lc-smul n s xi a) (lc-smul n t eta a)) ;
+  neg-one (x : K.R) : Id K.R (K.neg x) (K.mul (K.neg K.one) x) =
+    symH (transH (RL[K].neg-mul K.one x) (apH K.neg (K.one-mul x))) ;
+  lc-neg (n : Nat) (xi : Vec n) (a : F.Fin n -> M) : Id M (lc n (\ i -> K.neg (xi i)) a) (vneg (lc n xi a)) =
+    transH (lc-ext n (\ i -> K.neg (xi i)) (\ i -> K.mul (K.neg K.one) (xi i)) a (\ i -> neg-one (xi i)))
+      (transH (lc-smul n (K.neg K.one) xi a) (L.minus-one (lc n xi a))) ;
+
+  -- Theorem 1
+  Expr (n : Nat) (a : F.Fin n -> M) (x : M) : U l = (xi : Vec n) * Id M (lc n xi a) x ;
+  Span (n : Nat) (a : F.Fin n -> M) : Sets[l].Subset M = \ x -> (Inhabited (Expr n a x), Tr.Trunc[Expr n a x].proposition) ;
+  span-sub (n : Nat) (a : F.Fin n -> M) : L.IsSubmodule (Span n a) =
+    (Tr.Trunc[Expr n a vzero].inc ((\ i -> K.zero), lc-zero n a),
+     \ s t x y u v -> TC.map2 (Expr n a x) (Expr n a y) (Expr n a (L.comb s t x y))
+       (\ p q -> ((\ i -> K.add (K.mul s (p.1 i)) (K.mul t (q.1 i))),
+                  transH (lc-comb n s t p.1 q.1 a) (vadd-ap2 _ _ _ _ (apH (smul s) p.2) (apH (smul t) q.2)))) u v) ;
+  span-contains (n : Nat) (a : F.Fin n -> M) (j : F.Fin n) : SM.Mem (Span n a) (a j) =
+    Tr.Trunc[Expr n a (a j)].inc ((\ i -> Delta[K].delta n i j), L.sum-delta n a j) ;
+  span-least (n : Nat) (a : F.Fin n -> M) (S : Sets[l].Subset M) (h : L.IsSubmodule S)
+    (c : (i : F.Fin n) -> SM.Mem S (a i)) : SM.Incl (Span n a) S = \ x u ->
+    TC.rec (Expr n a x) @l (SM.Mem S x) (SM.mem-prop S x)
+      (\ p -> substH (SM.Mem S) p.2 (L.Sub[S, h].sum-in n (\ i -> smul (p.1 i) (a i)) (\ i -> L.Sub[S, h].smul-in (p.1 i) (a i) (c i)))) u ;
+
+  -- §11.2-4
+  Generates (n : Nat) (a : F.Fin n -> M) : U l = (x : M) -> SM.Mem (Span n a) x ;
+  FinitelyGenerated : U l = Inhabited ((n : Nat) * ((a : F.Fin n -> M) * Generates n a)) ;
+  Independent (n : Nat) (a : F.Fin n -> M) : U l =
+    (xi : Vec n) -> Id M (lc n xi a) vzero -> (i : F.Fin n) -> Id K.R (xi i) K.zero ;
+  independent-prop (n : Nat) (a : F.Fin n -> M) : isProp (Independent n a) =
+    FL.isProp-Pi (Vec n) (\ xi -> Id M (lc n xi a) vzero -> (i : F.Fin n) -> Id K.R (xi i) K.zero) (\ xi ->
+      FL.isProp-Pi (Id M (lc n xi a) vzero) (\ p -> (i : F.Fin n) -> Id K.R (xi i) K.zero) (\ p ->
+        FL.isProp-Pi (F.Fin n) (\ i -> Id K.R (xi i) K.zero) (\ i -> K.set (xi i) K.zero))) ;
+  Unique (n : Nat) (a : F.Fin n -> M) (x : M) : U l =
+    (xi eta : Vec n) -> Id M (lc n xi a) x -> Id M (lc n eta a) x -> Id (Vec n) xi eta ;
+
+  -- Theorem 2
+  unique-of-independent (n : Nat) (a : F.Fin n -> M) (ind : Independent n a) (x : M) : Unique n a x = \ xi eta p q ->
+    FL.funext (F.Fin n) (\ i -> K.R) xi eta (\ i ->
+      RL[K].A.div-eq (xi i) (eta i) (ind (\ j -> K.add (xi j) (K.neg (eta j)))
+        (transH (lc-add n xi (\ j -> K.neg (eta j)) a)
+          (transH (vadd-ap2 _ _ _ _ p (transH (lc-neg n eta a) (apH vneg q))) (vadd-neg x))) i)) ;
+  independent-at (n : Nat) (a : F.Fin n -> M) (x : M) (uq : Unique n a x) (e : Expr n a x) : Independent n a = \ lam r i ->
+    cancel K (e.1 i) (lam i) (apH (\ v -> v i) (uq (\ j -> K.add (e.1 j) (lam j)) e.1
+      (transH (lc-add n e.1 lam a) (transH (vadd-ap2 _ _ _ _ e.2 r) (vadd-zero x))) e.2)) ;
+  theorem2 (n : Nat) (a : F.Fin n -> M) (x : M) (u : SM.Mem (Span n a) x) : Iff (Unique n a x) (Independent n a) =
+    (\ uq -> TC.rec (Expr n a x) @l (Independent n a) (independent-prop n a) (independent-at n a x uq) u,
+     \ ind -> unique-of-independent n a ind x) ;
+
+  -- bases and coordinates
+  module Basis (n : Nat) (a : F.Fin n -> M) (ind : Independent n a) (gen : Generates n a) {
+    expr-prop (x : M) : isProp (Expr n a x) = \ u v ->
+      Sigma-eq (Vec n) (\ xi -> Id M (lc n xi a) x) u.1 v.1 u.2 v.2 (unique-of-independent n a ind x u.1 v.1 u.2 v.2) (set (lc n v.1 a) x) ;
+    coords (x : M) : Expr n a x = TC.rec (Expr n a x) @l (Expr n a x) (expr-prop x) (\ c -> c) (gen x) ;
+    coord (i : F.Fin n) (x : M) : K.R = (coords x).1 i ;
+    expand (x : M) : Id M (lc n (\ i -> coord i x) a) x = (coords x).2 ;
+    coords-lc (xi : Vec n) : Id (Vec n) (coords (lc n xi a)).1 xi =
+      apH (\ c -> c.1) (expr-prop (lc n xi a) (coords (lc n xi a)) (xi, refl (lc n xi a))) ;
+    -- coord_i (a_j) = delta_ij
+    coord-basis (i j : F.Fin n) : Id K.R (coord i (a j)) (Delta[K].delta n i j) =
+      apH (\ c -> c.1 i) (expr-prop (a j) (coords (a j)) ((\ k -> Delta[K].delta n k j), L.sum-delta n a j)) ;
+    -- the coordinate functions are linear
+    coord-comb (s t : K.R) (x y : M) (i : F.Fin n) :
+      Id K.R (coord i (L.comb s t x y)) (K.add (K.mul s (coord i x)) (K.mul t (coord i y))) =
+      apH (\ c -> c.1 i) (expr-prop (L.comb s t x y) (coords (L.comb s t x y))
+        ((\ k -> K.add (K.mul s (coord k x)) (K.mul t (coord k y))),
+         transH (lc-comb n s t (\ k -> coord k x) (\ k -> coord k y) a) (vadd-ap2 _ _ _ _ (apH (smul s) (expand x)) (apH (smul t) (expand y))))) ;
+  } ;
+} ;
+
+-- Example 12: the canonical basis of K^n
+module Canonical (K : Ring) (n : Nat) {
+  module P = LC[K, Kn K n] ;
+  module S1 = ML[K, self K] ;
+  e (j : F.Fin n) : F.Fin n -> K.R = \ i -> Delta[K].delta n i j ;
+  -- sums in K^n are computed componentwise
+  sum-at : (m : Nat) (v : F.Fin m -> F.Fin n -> K.R) (k : F.Fin n) -> Id K.R (ML[K, Kn K n].sum m v k) (S1.sum m (\ i -> v i k)) = split {
+    zero -> \ v k -> refl K.zero ;
+    suc m | r -> \ v k -> apH (\ t -> K.add t (v (F.top m) k)) (r (\ i -> v (inl i)) k) } ;
+  lc-e-at (xi : F.Fin n -> K.R) (k : F.Fin n) : Id K.R (P.lc n xi e k) (xi k) =
+    transH (sum-at n (\ i -> \ r -> K.mul (xi i) (Delta[K].delta n r i)) k)
+      (transH (S1.sum-single n k (\ i -> K.mul (xi i) (Delta[K].delta n k i))
+                 (\ i ne -> transH (apH (K.mul (xi i)) (Delta[K].delta-ne n k i (\ p -> ne (symH p)))) (RL[K].mul-zero (xi i))))
+        (transH (apH (K.mul (xi k)) (Delta[K].delta-eq n k)) (K.mul-one (xi k)))) ;
+  lc-e (xi : F.Fin n -> K.R) : Id (F.Fin n -> K.R) (P.lc n xi e) xi =
+    FL.funext (F.Fin n) (\ i -> K.R) (P.lc n xi e) xi (lc-e-at xi) ;
+  independent : P.Independent n e = \ xi p i -> transH (symH (lc-e-at xi i)) (apH (\ v -> v i) p) ;
+  generates : P.Generates n e = \ x -> Tr.Trunc[P.Expr n e x].inc (x, lc-e x) ;
+} ;

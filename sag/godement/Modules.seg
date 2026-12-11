@@ -1,0 +1,235 @@
+-- Modules.seg: Godement §10, modules over a ring.
+--
+-- A left K-module (record Module) is a set M with a commutative group law
+-- (vadd, vzero, vneg) and a scalar multiplication smul : K -> M -> M with
+-- (M 2): a(bx) = (ab)x, 1x = x, (a+b)x = ax + bx, a(x+y) = ax + ay.
+-- Consequences: a0 = 0, 0x = 0, (-a)x = -(ax) = a(-x), -x = (-1)x.
+-- Finite sums x_1 + ... + x_n are sums over Fin n, by recursion on n
+-- (sum); they commute with scalars and with each other (sum-swap), and a
+-- sum with at most one non-zero term is that term (sum-single).
+-- Examples: K over itself (Example 1, n = 1); X -> M (Example 4), so K^n
+-- = Fin n -> K. Submodules (§10.3): 0 in S and S closed under ax + by;
+-- this is equivalent to Godement's definition, a subgroup closed under
+-- scalars (submodule-iff). Theorem 1: intersections, and directed unions
+-- of an inhabited family. A submodule is a module (Sub.module).
+-- §10.4: the opposite ring K°; right K-modules are left K°-modules.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Rings[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+
+record Module (K : Ring) {
+  M : U l ;
+  set : isSet M ;
+  vadd : M -> M -> M ;
+  vzero : M ;
+  vneg : M -> M ;
+  vadd-assoc (x y z : M) : Id M (vadd (vadd x y) z) (vadd x (vadd y z)) ;
+  vadd-comm (x y : M) : Id M (vadd x y) (vadd y x) ;
+  vadd-zero (x : M) : Id M (vadd x vzero) x ;
+  vadd-neg (x : M) : Id M (vadd x (vneg x)) vzero ;
+  smul : K.R -> M -> M ;
+  smul-assoc (a b : K.R) (x : M) : Id M (smul a (smul b x)) (smul (K.mul a b) x) ;
+  one-smul (x : M) : Id M (smul K.one x) x ;
+  add-smul (a b : K.R) (x : M) : Id M (smul (K.add a b) x) (vadd (smul a x) (smul b x)) ;
+  smul-add (a : K.R) (x y : M) : Id M (smul a (vadd x y)) (vadd (smul a x) (smul a y)) ;
+} ;
+
+-- the Kronecker symbol on Fin n
+module Delta (K : Ring) {
+  delta-at (n : Nat) (i j : FinSets[l].Fin n) : Dec (Id (FinSets[l].Fin n) i j) -> K.R = split {
+    inl p -> K.one ; inr q -> K.zero } ;
+  delta (n : Nat) (i j : FinSets[l].Fin n) : K.R = delta-at n i j (FinSets[l].fin-dec n i j) ;
+  eq-at (n : Nat) (i : FinSets[l].Fin n) : (d : Dec (Id (FinSets[l].Fin n) i i)) -> Id K.R (delta-at n i i d) K.one = split {
+    inl p -> refl K.one ; inr q -> efq (q (refl i)) } ;
+  delta-eq (n : Nat) (i : FinSets[l].Fin n) : Id K.R (delta n i i) K.one = eq-at n i (FinSets[l].fin-dec n i i) ;
+  ne-at (n : Nat) (i j : FinSets[l].Fin n) (ne : Not (Id (FinSets[l].Fin n) i j)) :
+    (d : Dec (Id (FinSets[l].Fin n) i j)) -> Id K.R (delta-at n i j d) K.zero = split {
+    inl p -> efq (ne p) ; inr q -> refl K.zero } ;
+  delta-ne (n : Nat) (i j : FinSets[l].Fin n) (ne : Not (Id (FinSets[l].Fin n) i j)) : Id K.R (delta n i j) K.zero =
+    ne-at n i j ne (FinSets[l].fin-dec n i j) ;
+} ;
+
+module ML (K : Ring) (E : Module[K]) {
+  open E ;
+  additive : Groups[l].Group = new Groups[l].Group[C := M, set := set, e := vzero, mul := vadd, inv := vneg,
+    assoc := vadd-assoc, unitl := \ x -> transH (vadd-comm vzero x) (vadd-zero x), unitr := vadd-zero,
+    invl := \ x -> transH (vadd-comm (vneg x) x) (vadd-neg x), invr := vadd-neg] ;
+  module A = Groups[l].GL[additive] ;
+  zero-vadd (x : M) : Id M (vadd vzero x) x = transH (vadd-comm vzero x) (vadd-zero x) ;
+  smul-zero (a : K.R) : Id M (smul a vzero) vzero =
+    A.idem (smul a vzero) (transH (symH (smul-add a vzero vzero)) (apH (smul a) (vadd-zero vzero))) ;
+  zero-smul (x : M) : Id M (smul K.zero x) vzero =
+    A.idem (smul K.zero x) (transH (symH (add-smul K.zero K.zero x)) (apH (\ t -> smul t x) (K.add-zero K.zero))) ;
+  neg-smul (a : K.R) (x : M) : Id M (smul (K.neg a) x) (vneg (smul a x)) =
+    A.inv-unique (smul a x) (smul (K.neg a) x)
+      (transH (symH (add-smul a (K.neg a) x)) (transH (apH (\ t -> smul t x) (K.add-neg a)) (zero-smul x))) ;
+  smul-neg (a : K.R) (x : M) : Id M (smul a (vneg x)) (vneg (smul a x)) =
+    A.inv-unique (smul a x) (smul a (vneg x))
+      (transH (symH (smul-add a x (vneg x))) (transH (apH (smul a) (vadd-neg x)) (smul-zero a))) ;
+  -- -x = (-1)x
+  minus-one (x : M) : Id M (smul (K.neg K.one) x) (vneg x) =
+    transH (neg-smul K.one x) (apH vneg (one-smul x)) ;
+  -- (a + b) + (c + d) = (a + c) + (b + d)
+  swap-mid (a b c d : M) : Id M (vadd (vadd a b) (vadd c d)) (vadd (vadd a c) (vadd b d)) = calc M {
+    vadd (vadd a b) (vadd c d) =< vadd-assoc a b (vadd c d) > vadd a (vadd b (vadd c d))
+      =< apH (vadd a) (symH (vadd-assoc b c d)) > vadd a (vadd (vadd b c) d)
+      =< apH (\ t -> vadd a (vadd t d)) (vadd-comm b c) > vadd a (vadd (vadd c b) d)
+      =< apH (vadd a) (vadd-assoc c b d) > vadd a (vadd c (vadd b d))
+      =< symH (vadd-assoc a c (vadd b d)) > vadd (vadd a c) (vadd b d) } ;
+  -- linear combination of two vectors
+  comb (a b : K.R) (x y : M) : M = vadd (smul a x) (smul b y) ;
+
+  -- finite sums
+  sum : (n : Nat) -> (FinSets[l].Fin n -> M) -> M = split {
+    zero -> \ v -> vzero ;
+    suc n | r -> \ v -> vadd (r (\ i -> v (inl i))) (v (FinSets[l].top n)) } ;
+  sum-ext : (n : Nat) (v w : FinSets[l].Fin n -> M) -> ((i : FinSets[l].Fin n) -> Id M (v i) (w i)) -> Id M (sum n v) (sum n w) = split {
+    zero -> \ v w h -> refl vzero ;
+    suc n | r -> \ v w h -> transH (apH (\ t -> vadd t (v (FinSets[l].top n))) (r (\ i -> v (inl i)) (\ i -> w (inl i)) (\ i -> h (inl i))))
+                              (apH (vadd (sum n (\ i -> w (inl i)))) (h (FinSets[l].top n))) } ;
+  sum-zero : (n : Nat) -> Id M (sum n (\ i -> vzero)) vzero = split {
+    zero -> refl vzero ;
+    suc n | r -> transH (apH (\ t -> vadd t vzero) r) (vadd-zero vzero) } ;
+  sum-add : (n : Nat) (v w : FinSets[l].Fin n -> M) -> Id M (sum n (\ i -> vadd (v i) (w i))) (vadd (sum n v) (sum n w)) = split {
+    zero -> \ v w -> symH (vadd-zero vzero) ;
+    suc n | r -> \ v w -> transH (apH (\ t -> vadd t (vadd (v (FinSets[l].top n)) (w (FinSets[l].top n)))) (r (\ i -> v (inl i)) (\ i -> w (inl i))))
+      (swap-mid (sum n (\ i -> v (inl i))) (sum n (\ i -> w (inl i))) (v (FinSets[l].top n)) (w (FinSets[l].top n))) } ;
+  sum-smul (a : K.R) : (n : Nat) (v : FinSets[l].Fin n -> M) -> Id M (smul a (sum n v)) (sum n (\ i -> smul a (v i))) = split {
+    zero -> \ v -> smul-zero a ;
+    suc n | r -> \ v -> transH (smul-add a (sum n (\ i -> v (inl i))) (v (FinSets[l].top n)))
+                          (apH (\ t -> vadd t (smul a (v (FinSets[l].top n)))) (r (\ i -> v (inl i)))) } ;
+  sum-swap : (p q : Nat) (v : FinSets[l].Fin p -> FinSets[l].Fin q -> M) ->
+    Id M (sum p (\ i -> sum q (v i))) (sum q (\ j -> sum p (\ i -> v i j))) = split {
+    zero -> \ q v -> symH (sum-zero q) ;
+    suc p | r -> \ q v -> transH (apH (\ t -> vadd t (sum q (v (FinSets[l].top p)))) (r q (\ i -> v (inl i))))
+      (symH (sum-add q (\ j -> sum p (\ i -> v (inl i) j)) (v (FinSets[l].top p)))) } ;
+  -- a sum whose terms vanish outside j is its j-th term
+  Single (n : Nat) : U l = (j : FinSets[l].Fin n) (v : FinSets[l].Fin n -> M) ->
+    ((i : FinSets[l].Fin n) -> Not (Id (FinSets[l].Fin n) i j) -> Id M (v i) vzero) -> Id M (sum n v) (v j) ;
+  single-step (n : Nat) (r : Single n) : Single (suc n) = split {
+    inl j -> \ v h -> transH (apH (\ t -> vadd t (v (FinSets[l].top n)))
+                         (r j (\ i -> v (inl i)) (\ i ne -> h (inl i) (\ p -> ne (Discrete[l].Sum[FinSets[l].Fin n, Top].inl-inj i j p)))))
+                       (transH (apH (vadd (v (inl j))) (h (FinSets[l].top n) (\ p -> Discrete[l].Sum[FinSets[l].Fin n, Top].inl-inr j tt (symH p))))
+                         (vadd-zero (v (inl j)))) ;
+    inr t -> \ v h -> transH (apH (\ s -> vadd s (v (FinSets[l].top n)))
+                         (transH (sum-ext n (\ i -> v (inl i)) (\ i -> vzero) (\ i -> h (inl i) (\ p -> Discrete[l].Sum[FinSets[l].Fin n, Top].inl-inr i t p))) (sum-zero n)))
+                       (transH (zero-vadd (v (FinSets[l].top n))) (apH (\ s -> v (inr s)) (isTop tt t))) } ;
+  sum-single : (n : Nat) -> Single n = split {
+    zero -> \ j v h -> efq j ;
+    suc n | r -> single-step n r } ;
+  sum-delta (n : Nat) (c : FinSets[l].Fin n -> M) (j : FinSets[l].Fin n) :
+    Id M (sum n (\ i -> smul (Delta[K].delta n i j) (c i))) (c j) =
+    transH (sum-single n j (\ i -> smul (Delta[K].delta n i j) (c i))
+              (\ i ne -> transH (apH (\ t -> smul t (c i)) (Delta[K].delta-ne n i j ne)) (zero-smul (c i))))
+      (transH (apH (\ t -> smul t (c j)) (Delta[K].delta-eq n j)) (one-smul (c j))) ;
+
+  -- §10.3 submodules
+  module SM = Sets[l].Over[M] ;
+  IsSubmodule (S : Sets[l].Subset M) : U l =
+    SM.Mem S vzero * ((a b : K.R) (x y : M) -> SM.Mem S x -> SM.Mem S y -> SM.Mem S (comb a b x y)) ;
+  -- Godement's definition: a subgroup closed under scalars
+  Godement (S : Sets[l].Subset M) : U l =
+    Groups[l].Sub[additive].IsSubgroup S * ((a : K.R) (x : M) -> SM.Mem S x -> SM.Mem S (smul a x)) ;
+  comb-sub (x y : M) : Id M (comb K.one (K.neg K.one) x y) (vadd x (vneg y)) =
+    transH (apH (\ t -> vadd t (smul (K.neg K.one) y)) (one-smul x)) (apH (vadd x) (minus-one y)) ;
+  comb-smul (a : K.R) (x : M) : Id M (comb a K.zero x x) (smul a x) =
+    transH (apH (vadd (smul a x)) (zero-smul x)) (vadd-zero (smul a x)) ;
+  submodule-godement (S : Sets[l].Subset M) (h : IsSubmodule S) : Godement S =
+    ((h.1, \ x y u v -> substH (SM.Mem S) (comb-sub x y) (h.2 K.one (K.neg K.one) x y u v)),
+     \ a x u -> substH (SM.Mem S) (comb-smul a x) (h.2 a K.zero x x u u)) ;
+  godement-submodule (S : Sets[l].Subset M) (g : Godement S) : IsSubmodule S =
+    (g.1.1, \ a b x y u v -> Groups[l].Sub[additive].Closed[S, g.1].mul-in (smul a x) (smul b y) (g.2 a x u) (g.2 b y v)) ;
+
+  module Sub (S : Sets[l].Subset M) (h : IsSubmodule S) {
+    smul-in (a : K.R) (x : M) (u : SM.Mem S x) : SM.Mem S (smul a x) = (submodule-godement S h).2 a x u ;
+    add-in (x y : M) (u : SM.Mem S x) (v : SM.Mem S y) : SM.Mem S (vadd x y) =
+      Groups[l].Sub[additive].Closed[S, (submodule-godement S h).1].mul-in x y u v ;
+    neg-in (x : M) (u : SM.Mem S x) : SM.Mem S (vneg x) = Groups[l].Sub[additive].Closed[S, (submodule-godement S h).1].inv-in x u ;
+    sum-in : (n : Nat) (v : FinSets[l].Fin n -> M) -> ((i : FinSets[l].Fin n) -> SM.Mem S (v i)) -> SM.Mem S (sum n v) = split {
+      zero -> \ v w -> h.1 ;
+      suc n | r -> \ v w -> add-in (sum n (\ i -> v (inl i))) (v (FinSets[l].top n)) (r (\ i -> v (inl i)) (\ i -> w (inl i))) (w (FinSets[l].top n)) } ;
+    -- a submodule is a module
+    as-module : Module[K] = new Module[K, M := SM.Elem S,
+      set := isSet-Sigma M (SM.Mem S) set (\ x -> prop-to-set (SM.Mem S x) (SM.mem-prop S x)),
+      vadd := \ u v -> (vadd u.1 v.1, add-in u.1 v.1 u.2 v.2),
+      vzero := (vzero, h.1),
+      vneg := \ u -> (vneg u.1, neg-in u.1 u.2),
+      vadd-assoc := \ u v w -> Sigma-eq M (SM.Mem S) _ _ _ _ (vadd-assoc u.1 v.1 w.1) (SM.mem-prop S _),
+      vadd-comm := \ u v -> Sigma-eq M (SM.Mem S) _ _ _ _ (vadd-comm u.1 v.1) (SM.mem-prop S _),
+      vadd-zero := \ u -> Sigma-eq M (SM.Mem S) _ _ _ _ (vadd-zero u.1) (SM.mem-prop S _),
+      vadd-neg := \ u -> Sigma-eq M (SM.Mem S) _ _ _ _ (vadd-neg u.1) (SM.mem-prop S _),
+      smul := \ a u -> (smul a u.1, smul-in a u.1 u.2),
+      smul-assoc := \ a b u -> Sigma-eq M (SM.Mem S) _ _ _ _ (smul-assoc a b u.1) (SM.mem-prop S _),
+      one-smul := \ u -> Sigma-eq M (SM.Mem S) _ _ _ _ (one-smul u.1) (SM.mem-prop S _),
+      add-smul := \ a b u -> Sigma-eq M (SM.Mem S) _ _ _ _ (add-smul a b u.1) (SM.mem-prop S _),
+      smul-add := \ a u v -> Sigma-eq M (SM.Mem S) _ _ _ _ (smul-add a u.1 v.1) (SM.mem-prop S _)] ;
+  } ;
+
+  -- Theorem 1
+  inter (I : U l) (Ms : I -> Sets[l].Subset M) (h : (i : I) -> IsSubmodule (Ms i))
+    : IsSubmodule (Families[l].Over[M,I].inter Ms) =
+    (\ i -> (h i).1, \ a b x y u v i -> (h i).2 a b x y (u i) (v i)) ;
+  union (I : U l) (Ms : I -> Sets[l].Subset M) (h : (i : I) -> IsSubmodule (Ms i)) (ne : Inhabited I)
+    (directed : (i j : I) -> Exists I (\ k -> SM.Incl (Ms i) (Ms k) * SM.Incl (Ms j) (Ms k)))
+    : IsSubmodule (Families[l].Over[M,I].union Ms) =
+    (TC.map I ((i : I) * SM.Mem (Ms i) vzero) (\ i -> (i, (h i).1)) ne,
+     \ a b x y u v -> TC.bind2 ((i : I) * SM.Mem (Ms i) x) ((j : I) * SM.Mem (Ms j) y) ((k : I) * SM.Mem (Ms k) (comb a b x y))
+       (\ s t -> TC.map ((k : I) * (SM.Incl (Ms s.1) (Ms k) * SM.Incl (Ms t.1) (Ms k))) ((k : I) * SM.Mem (Ms k) (comb a b x y))
+          (\ w -> (w.1, (h w.1).2 a b x y (w.2.1 x s.2) (w.2.2 y t.2))) (directed s.1 t.1)) u v) ;
+} ;
+
+-- Example 1 (n = 1): K as a module over itself
+self (K : Ring) : Module[K] = new Module[K, M := K.R, set := K.set, vadd := K.add, vzero := K.zero, vneg := K.neg,
+  vadd-assoc := K.add-assoc, vadd-comm := K.add-comm, vadd-zero := K.add-zero, vadd-neg := K.add-neg,
+  smul := K.mul, smul-assoc := \ a b x -> symH (K.mul-assoc a b x), one-smul := K.one-mul,
+  add-smul := K.distrib-r, smul-add := K.distrib-l] ;
+
+-- Example 4: the maps X -> M
+power (K : Ring) (X : U l) (E : Module[K]) : Module[K] = new Module[K, M := X -> E.M,
+  set := FL.isSet-Pi X (\ x -> E.M) (\ x -> E.set),
+  vadd := \ f g x -> E.vadd (f x) (g x), vzero := \ x -> E.vzero, vneg := \ f x -> E.vneg (f x),
+  vadd-assoc := \ f g h -> FL.funext X (\ x -> E.M) _ _ (\ x -> E.vadd-assoc (f x) (g x) (h x)),
+  vadd-comm := \ f g -> FL.funext X (\ x -> E.M) _ _ (\ x -> E.vadd-comm (f x) (g x)),
+  vadd-zero := \ f -> FL.funext X (\ x -> E.M) _ _ (\ x -> E.vadd-zero (f x)),
+  vadd-neg := \ f -> FL.funext X (\ x -> E.M) _ _ (\ x -> E.vadd-neg (f x)),
+  smul := \ a f x -> E.smul a (f x),
+  smul-assoc := \ a b f -> FL.funext X (\ x -> E.M) _ _ (\ x -> E.smul-assoc a b (f x)),
+  one-smul := \ f -> FL.funext X (\ x -> E.M) _ _ (\ x -> E.one-smul (f x)),
+  add-smul := \ a b f -> FL.funext X (\ x -> E.M) _ _ (\ x -> E.add-smul a b (f x)),
+  smul-add := \ a f g -> FL.funext X (\ x -> E.M) _ _ (\ x -> E.smul-add a (f x) (g x))] ;
+-- Example 1: K^n
+Kn (K : Ring) (n : Nat) : Module[K] = power K (FinSets[l].Fin n) (self K) ;
+
+-- §10.4: the opposite ring, right modules
+opposite (K : Ring) : Ring = new Ring[R := K.R, set := K.set, zero := K.zero, one := K.one, add := K.add,
+  mul := \ x y -> K.mul y x, neg := K.neg,
+  add-assoc := K.add-assoc, add-comm := K.add-comm, add-zero := K.add-zero, add-neg := K.add-neg,
+  mul-assoc := \ x y z -> symH (K.mul-assoc z y x), one-mul := K.mul-one, mul-one := K.one-mul,
+  distrib-l := \ x y z -> K.distrib-r y z x, distrib-r := \ x y z -> K.distrib-l z x y] ;
+record RModule (K : Ring) {
+  M : U l ;
+  set : isSet M ;
+  vadd : M -> M -> M ;
+  vzero : M ;
+  vneg : M -> M ;
+  vadd-assoc (x y z : M) : Id M (vadd (vadd x y) z) (vadd x (vadd y z)) ;
+  vadd-comm (x y : M) : Id M (vadd x y) (vadd y x) ;
+  vadd-zero (x : M) : Id M (vadd x vzero) x ;
+  vadd-neg (x : M) : Id M (vadd x (vneg x)) vzero ;
+  rsmul : M -> K.R -> M ;
+  rsmul-assoc (x : M) (a b : K.R) : Id M (rsmul (rsmul x a) b) (rsmul x (K.mul a b)) ;
+  rsmul-one (x : M) : Id M (rsmul x K.one) x ;
+  rsmul-add (x : M) (a b : K.R) : Id M (rsmul x (K.add a b)) (vadd (rsmul x a) (rsmul x b)) ;
+  add-rsmul (x y : M) (a : K.R) : Id M (rsmul (vadd x y) a) (vadd (rsmul x a) (rsmul y a)) ;
+} ;
+to-left (K : Ring) (E : RModule[K]) : Module[opposite K] = new Module[opposite K, M := E.M, set := E.set,
+  vadd := E.vadd, vzero := E.vzero, vneg := E.vneg, vadd-assoc := E.vadd-assoc, vadd-comm := E.vadd-comm,
+  vadd-zero := E.vadd-zero, vadd-neg := E.vadd-neg,
+  smul := \ a x -> E.rsmul x a, smul-assoc := \ a b x -> E.rsmul-assoc x b a, one-smul := E.rsmul-one,
+  add-smul := \ a b x -> E.rsmul-add x a b, smul-add := \ a x y -> E.add-rsmul x y a] ;
+to-right (K : Ring) (E : Module[opposite K]) : RModule[K] = new RModule[K, M := E.M, set := E.set,
+  vadd := E.vadd, vzero := E.vzero, vneg := E.vneg, vadd-assoc := E.vadd-assoc, vadd-comm := E.vadd-comm,
+  vadd-zero := E.vadd-zero, vadd-neg := E.vadd-neg,
+  rsmul := \ x a -> E.smul a x, rsmul-assoc := \ x a b -> E.smul-assoc b a x, rsmul-one := E.one-smul,
+  rsmul-add := \ x a b -> E.add-smul a b x, add-rsmul := \ x y a -> E.smul-add a x y] ;

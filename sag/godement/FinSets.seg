@@ -1,0 +1,122 @@
+-- FinSets.seg: the standard finite sets, and the pigeonhole principle.
+--
+-- Fin n = {0, ..., n-1}, built as Fin (n+1) = Fin n + {top}. Fin n is
+-- discrete (Discrete.Sum).
+--
+-- Pigeonhole: an injection Fin n -> Fin m gives n <= m. By induction on n.
+-- For an injection g : Fin (n+1) -> Fin (m+1), compose with the
+-- transposition (g top, top) to get an injection h fixing top; then h sends
+-- Fin n into Fin m (an element i /= top goes to h i /= h top = top), and
+-- the restriction is injective. Hence Fin m = Fin n implies m = n:
+-- Godement's remark that §5 Theorem 1 "is non-trivial even when X and Y
+-- are finite sets".
+--
+-- Theorem 4 for Fin n: an injection Fin n -> Fin n is surjective, by the
+-- same induction (the restriction is surjective, so h is, so g is). A
+-- surjection g : Fin n -> Fin n has a section by finite choice (provable,
+-- by induction on n); the section is injective, hence surjective, hence g
+-- is its inverse and is injective. Godement uses the axiom of choice
+-- (§2 Theorem 4) at this point; for finite sets it is not needed.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ; open Discrete[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+
+Fin : Nat -> U l = split { zero -> Empty ; suc n | r -> Plus r Top } ;
+top (n : Nat) : Fin (suc n) = inr tt ;
+
+fin-dec : (n : Nat) -> DecEq (Fin n) = split {
+  zero -> empty-discrete ;
+  suc n | r -> Sum[Fin n, Top].discrete r top-discrete } ;
+fin-set (n : Nat) : isSet (Fin n) = discrete-set (Fin n) (fin-dec n) ;
+
+Injective (X Y : U l) (f : X -> Y) : U l = Maps[l].Over[X,Y,f].Injective ;
+Surjective (X Y : U l) (f : X -> Y) : U l = Maps[l].Over[X,Y,f].Surjective ;
+
+-- dropping top
+not-top (n : Nat) (t : Top) (ne : Not (Id (Fin (suc n)) (inr t) (top n))) : Empty =
+  ne (apH (\ u -> inr u) (isTop t tt)) ;
+drop (n : Nat) : (j : Fin (suc n)) -> Not (Id (Fin (suc n)) j (top n)) -> Fin n = split {
+  inl k -> \ ne -> k ; inr t -> \ ne -> efq (not-top n t ne) } ;
+drop-inl (n : Nat) : (j : Fin (suc n)) (ne : Not (Id (Fin (suc n)) j (top n))) -> Id (Fin (suc n)) (inl (drop n j ne)) j = split {
+  inl k -> \ ne -> refl (inl k) ; inr t -> \ ne -> efq (not-top n t ne) } ;
+drop-inj (n : Nat) (j j' : Fin (suc n)) (ne : Not (Id (Fin (suc n)) j (top n))) (ne' : Not (Id (Fin (suc n)) j' (top n)))
+  (p : Id (Fin n) (drop n j ne) (drop n j' ne')) : Id (Fin (suc n)) j j' =
+  transH (symH (drop-inl n j ne)) (transH (apH (\ k -> inl k) p) (drop-inl n j' ne')) ;
+
+-- an injection fixing top restricts to Fin n -> Fin m
+module Restrict (n m : Nat) (h : Fin (suc n) -> Fin (suc m)) (inj : Injective (Fin (suc n)) (Fin (suc m)) h)
+  (fix : Id (Fin (suc m)) (h (top n)) (top m)) {
+  ne (i : Fin n) : Not (Id (Fin (suc m)) (h (inl i)) (top m)) = \ e ->
+    Sum[Fin n, Top].inl-inr i tt (inj (inl i) (top n) (transH e (symH fix))) ;
+  r (i : Fin n) : Fin m = drop m (h (inl i)) (ne i) ;
+  r-inj : Injective (Fin n) (Fin m) r = \ i i' p ->
+    Sum[Fin n, Top].inl-inj i i' (inj (inl i) (inl i') (drop-inj m (h (inl i)) (h (inl i')) (ne i) (ne i') p)) ;
+  r-inl (i : Fin n) : Id (Fin (suc m)) (inl (r i)) (h (inl i)) = drop-inl m (h (inl i)) (ne i) ;
+} ;
+
+-- move the image of top to top
+module Fix (n m : Nat) (g : Fin (suc n) -> Fin (suc m)) (inj : Injective (Fin (suc n)) (Fin (suc m)) g) {
+  module S = Swap[Fin (suc m), fin-dec (suc m), g (top n), top m] ;
+  h (x : Fin (suc n)) : Fin (suc m) = S.t (g x) ;
+  h-inj : Injective (Fin (suc n)) (Fin (suc m)) h = Maps[l].Compose[Fin (suc n), Fin (suc m), Fin (suc m), g, S.t].injective inj S.injective ;
+  h-top : Id (Fin (suc m)) (h (top n)) (top m) = S.at-a ;
+  module R = Restrict[n, m, h, h-inj, h-top] ;
+} ;
+
+pigeonhole : (n m : Nat) (g : Fin n -> Fin m) -> Injective (Fin n) (Fin m) g -> Le n m = split {
+  zero -> \ m g i -> zero-le m ;
+  suc n | r -> split {
+    zero -> \ g i -> efq (g (top n)) ;
+    suc m -> \ g i -> le-suc n m (r m Fix[n,m,g,i].R.r Fix[n,m,g,i].R.r-inj) } } ;
+
+equiv-injective (X Y : U l) (e : Equiv X Y) : Injective X Y e.1 =
+  Maps[l].Over[X,Y,e.1].injective-of-left e.2.sec (sec-ret X Y e.1 e.2) ;
+fin-inj (m n : Nat) (e : Equiv (Fin m) (Fin n)) : Id Nat m n =
+  le-antisym m n (pigeonhole m n e.1 (equiv-injective (Fin m) (Fin n) e))
+    (pigeonhole n m (Equivs[l].inverse (Fin m) (Fin n) e).1
+      (equiv-injective (Fin n) (Fin m) (Equivs[l].inverse (Fin m) (Fin n) e))) ;
+
+------------------------------------------------------------------------
+-- Theorem 4 for Fin n
+
+module InjSurj (n : Nat) (g : Fin (suc n) -> Fin (suc n)) (inj : Injective (Fin (suc n)) (Fin (suc n)) g)
+  (ih : (g' : Fin n -> Fin n) -> Injective (Fin n) (Fin n) g' -> Surjective (Fin n) (Fin n) g') {
+  module F = Fix[n,n,g,inj] ;
+  r-surj : Surjective (Fin n) (Fin n) F.R.r = ih F.R.r F.R.r-inj ;
+  h-surj : (y : Fin (suc n)) -> Inhabited (Maps[l].Over[Fin (suc n), Fin (suc n), F.h].Fibre y) = split {
+    inl k -> TC.map (Maps[l].Over[Fin n, Fin n, F.R.r].Fibre k) (Maps[l].Over[Fin (suc n), Fin (suc n), F.h].Fibre (inl k))
+               (\ w -> (inl w.1, transH (symH (F.R.r-inl w.1)) (apH (\ j -> inl j) w.2))) (r-surj k) ;
+    inr t -> Tr.Trunc[Maps[l].Over[Fin (suc n), Fin (suc n), F.h].Fibre (inr t)].inc
+               (top n, transH F.h-top (apH (\ u -> inr u) (isTop tt t))) } ;
+  surj : Surjective (Fin (suc n)) (Fin (suc n)) g = \ y ->
+    TC.map (Maps[l].Over[Fin (suc n), Fin (suc n), F.h].Fibre (F.S.t y)) (Maps[l].Over[Fin (suc n), Fin (suc n), g].Fibre y)
+      (\ w -> (w.1, transH (symH (F.S.invol (g w.1))) (transH (apH F.S.t w.2) (F.S.invol y)))) (h-surj (F.S.t y)) ;
+} ;
+
+inj-surj : (n : Nat) (g : Fin n -> Fin n) -> Injective (Fin n) (Fin n) g -> Surjective (Fin n) (Fin n) g = split {
+  zero -> \ g i y -> efq y ;
+  suc n | r -> \ g i -> InjSurj[n,g,i,r].surj } ;
+
+-- finite choice
+glue (n : Nat) (P : Fin (suc n) -> U l) (s : (i : Fin n) -> P (inl i)) (p : P (top n))
+  : (i : Fin (suc n)) -> P i = split { inl i -> s i ; inr t -> substH (\ u -> P (inr u)) (isTop tt t) p } ;
+finite-choice : (n : Nat) (P : Fin n -> U l) -> ((i : Fin n) -> Inhabited (P i)) -> Inhabited ((i : Fin n) -> P i) = split {
+  zero -> \ P h -> Tr.Trunc[(i : Fin zero) -> P i].inc (\ i -> efq i) ;
+  suc n | r -> \ P h -> TC.map2 ((i : Fin n) -> P (inl i)) (P (top n)) ((i : Fin (suc n)) -> P i)
+                 (glue n P) (r (\ i -> P (inl i)) (\ i -> h (inl i))) (h (top n)) } ;
+
+module SurjInj (n : Nat) (g : Fin n -> Fin n) (s : Surjective (Fin n) (Fin n) g) {
+  Section : U l = (k : Fin n -> Fin n) * ((y : Fin n) -> Id (Fin n) (g (k y)) y) ;
+  section : Inhabited Section =
+    TC.map ((y : Fin n) -> Maps[l].Over[Fin n, Fin n, g].Fibre y) Section (\ c -> (\ y -> (c y).1, \ y -> (c y).2))
+      (finite-choice n (Maps[l].Over[Fin n, Fin n, g].Fibre) s) ;
+  at (k : Section) (x x' : Fin n) (p : Id (Fin n) (g x) (g x')) : Id (Fin n) x x' =
+    TC.rec (Maps[l].Over[Fin n, Fin n, k.1].Fibre x) @l (Id (Fin n) x x') (fin-set n x x') (\ u ->
+      TC.rec (Maps[l].Over[Fin n, Fin n, k.1].Fibre x') @l (Id (Fin n) x x') (fin-set n x x') (\ u' ->
+        transH (symH u.2) (transH (apH k.1 (transH (symH (k.2 u.1)) (transH (apH g u.2)
+          (transH p (transH (apH g (symH u'.2)) (k.2 u'.1)))))) u'.2))
+        (inj-surj n k.1 (Maps[l].Over[Fin n, Fin n, k.1].injective-of-left g k.2) x'))
+      (inj-surj n k.1 (Maps[l].Over[Fin n, Fin n, k.1].injective-of-left g k.2) x) ;
+  inj : Injective (Fin n) (Fin n) g = \ x x' p ->
+    TC.rec Section @l (Id (Fin n) x x') (fin-set n x x') (\ k -> at k x x' p) section ;
+} ;

@@ -1,0 +1,116 @@
+-- Maps.seg: Godement §2, the notion of a function.
+--
+-- A mapping X -> Y is a function of type theory. Godement defines it by
+-- its graph: a relation G on X x Y such that each x has exactly one y with
+-- G x y. Unique choice turns such a graph into a function (of-graph): the
+-- type of the y with G x y is a proposition, and it is merely inhabited,
+-- so it is contractible.
+--
+-- f(A) and f^-1(B) (§2.4); injective, surjective (§2.7-8).
+-- Theorem 1, for f surjective (§4 uses only this case): if f x = f x'
+-- implies h x = h x', then h = g o f for a unique g. For y, the type of the
+-- z with "merely some x has f x = y and h x = z" is a proposition (two
+-- such x have the same image under h), and it is merely inhabited since f
+-- is surjective; g y is its centre. The general case (f not surjective)
+-- needs excluded middle (Classical).
+-- Theorem 2: composition is associative, by definition.
+-- Theorem 3, Theorem 4: a map with a left (right) inverse is injective
+-- (surjective). The converses need excluded middle and choice
+-- (Classical, Choice).
+-- Theorem 5: a bijection between sets has an inverse, which is its unique
+-- left and unique right inverse: unique choice again, on the fibres.
+-- Theorem 6: composites of injections (surjections) are injections
+-- (surjections).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+
+-- a functional graph is a function
+module Graph (X Y : U l) (G : X -> Y -> U l)
+  (functional : (x : X) -> isProp ((y : Y) * G x y))
+  (total : (x : X) -> Inhabited ((y : Y) * G x y)) {
+  point (x : X) : (y : Y) * G x y =
+    TC.rec ((y : Y) * G x y) @l ((y : Y) * G x y) (functional x) (\ u -> u) (total x) ;
+  of-graph (x : X) : Y = (point x).1 ;
+  in-graph (x : X) : G x (of-graph x) = (point x).2 ;
+} ;
+
+comp (X Y Z : U l) (g : Y -> Z) (f : X -> Y) : X -> Z = \ x -> g (f x) ;
+
+-- Theorem 2
+comp-assoc (X Y Z W : U l) (h : Z -> W) (g : Y -> Z) (f : X -> Y)
+  : Id (X -> W) (comp X Z W h (comp X Y Z g f)) (comp X Y W (comp Y Z W h g) f) =
+  refl (\ x -> h (g (f x))) ;
+
+module Over (X Y : U l) (f : X -> Y) {
+  Fibre (y : Y) : U l = (x : X) * Id Y (f x) y ;
+  Injective : U l = (x x' : X) -> Id Y (f x) (f x') -> Id X x x' ;
+  Surjective : U l = (y : Y) -> Inhabited (Fibre y) ;
+
+  image (A : Sets[l].Subset X) : Sets[l].Subset Y = \ y ->
+    (Exists X (\ x -> Sets[l].Over[X].Mem A x * Id Y (f x) y),
+     Tr.Trunc[(x : X) * (Sets[l].Over[X].Mem A x * Id Y (f x) y)].proposition) ;
+  preimage (B : Sets[l].Subset Y) : Sets[l].Subset X = \ x -> B (f x) ;
+
+  -- Theorem 3, Theorem 4: the easy halves
+  injective-of-left (g : Y -> X) (h : (x : X) -> Id X (g (f x)) x) : Injective =
+    \ x x' p -> transH (symH (h x)) (transH (apH g p) (h x')) ;
+  surjective-of-right (k : Y -> X) (h : (y : Y) -> Id Y (f (k y)) y) : Surjective =
+    \ y -> Tr.Trunc[Fibre y].inc (k y, h y) ;
+
+  -- a left inverse and a right inverse are equal
+  left-right (g k : Y -> X) (hg : (x : X) -> Id X (g (f x)) x) (hk : (y : Y) -> Id Y (f (k y)) y)
+    (y : Y) : Id X (g y) (k y) = transH (apH g (symH (hk y))) (hg (k y)) ;
+
+  -- the fibres of an injection into a set are propositions
+  fibre-prop (sY : isSet Y) (inj : Injective) (y : Y) : isProp (Fibre y) = \ u v ->
+    Sigma-eq X (\ x -> Id Y (f x) y) u.1 v.1 u.2 v.2 (inj u.1 v.1 (transH u.2 (symH v.2))) (sY (f v.1) y) ;
+
+  -- Theorem 1, f surjective
+  module Factor (Z : U l) (sZ : isSet Z) (surj : Surjective) (h : X -> Z)
+    (respect : (x x' : X) -> Id Y (f x) (f x') -> Id Z (h x) (h x')) {
+    Witness (y : Y) (z : Z) : U l = (x : X) * (Id Y (f x) y * Id Z (h x) z) ;
+    Has (y : Y) (z : Z) : U l = Inhabited (Witness y z) ;
+    Candidate (y : Y) : U l = (z : Z) * Has y z ;
+    value-eq (y : Y) (z z' : Z) (u : Witness y z) (v : Witness y z') : Id Z z z' =
+      transH (symH u.2.2) (transH (respect u.1 v.1 (transH u.2.1 (symH v.2.1))) v.2.2) ;
+    unique-value (y : Y) (z z' : Z) (u : Has y z) (v : Has y z') : Id Z z z' =
+      TC.rec (Witness y z) @l (Id Z z z') (sZ z z') (\ a ->
+        TC.rec (Witness y z') @l (Id Z z z') (sZ z z') (\ b -> value-eq y z z' a b) v) u ;
+    candidate-prop (y : Y) : isProp (Candidate y) = \ u v ->
+      Sigma-eq Z (Has y) u.1 v.1 u.2 v.2 (unique-value y u.1 v.1 u.2 v.2)
+        Tr.Trunc[Witness y v.1].proposition ;
+    at (x : X) : Candidate (f x) = (h x, Tr.Trunc[Witness (f x) (h x)].inc (x, (refl (f x), refl (h x)))) ;
+    from-fibre (y : Y) (w : Fibre y) : Candidate y =
+      (h w.1, Tr.Trunc[Witness y (h w.1)].inc (w.1, (w.2, refl (h w.1)))) ;
+    choose (y : Y) : Candidate y =
+      TC.rec (Fibre y) @l (Candidate y) (candidate-prop y) (from-fibre y) (surj y) ;
+    g (y : Y) : Z = (choose y).1 ;
+    triangle (x : X) : Id Z (g (f x)) (h x) =
+      apH (\ c -> c.1) (candidate-prop (f x) (choose (f x)) (at x)) ;
+    unique (g' : Y -> Z) (t : (x : X) -> Id Z (g' (f x)) (h x)) (y : Y) : Id Z (g' y) (g y) =
+      TC.rec (Fibre y) @l (Id Z (g' y) (g y)) (sZ (g' y) (g y)) (\ w ->
+        transH (apH g' (symH w.2)) (transH (t w.1) (transH (symH (triangle w.1)) (apH g w.2)))) (surj y) ;
+  } ;
+
+  -- Theorem 5
+  module Bijection (sY : isSet Y) (inj : Injective) (surj : Surjective) {
+    point (y : Y) : Fibre y = TC.rec (Fibre y) @l (Fibre y) (fibre-prop sY inj y) (\ u -> u) (surj y) ;
+    inverse (y : Y) : X = (point y).1 ;
+    right (y : Y) : Id Y (f (inverse y)) y = (point y).2 ;
+    left (x : X) : Id X (inverse (f x)) x = inj (inverse (f x)) x (right (f x)) ;
+    equiv : Equiv X Y = (f, qinv X Y f inverse right left) ;
+  } ;
+} ;
+
+-- Theorem 6
+module Compose (X Y Z : U l) (f : X -> Y) (g : Y -> Z) {
+  injective (i : Over[X,Y,f].Injective) (j : Over[Y,Z,g].Injective)
+    : Over[X,Z,comp X Y Z g f].Injective = \ x x' p -> i x x' (j (f x) (f x') p) ;
+  surjective (s : Over[X,Y,f].Surjective) (t : Over[Y,Z,g].Surjective)
+    : Over[X,Z,comp X Y Z g f].Surjective = \ z ->
+    TC.bind (Over[Y,Z,g].Fibre z) (Over[X,Z,comp X Y Z g f].Fibre z) (\ v ->
+      TC.map (Over[X,Y,f].Fibre v.1) (Over[X,Z,comp X Y Z g f].Fibre z)
+        (\ u -> (u.1, transH (apH g u.2) v.2)) (s v.1)) (t z) ;
+} ;

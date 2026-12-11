@@ -1,0 +1,140 @@
+-- Order.seg: Godement §7.6 Theorem 5, x^n = e in a finite group of order n.
+--
+-- Powers x^k (k in N) satisfy x^(a+b) = x^a x^b and x^(a b) = (x^a)^b
+-- (§7 Example 9). Let G be finite of order n and x in G.
+-- The n + 1 powers x^0, ..., x^n cannot be distinct (pigeonhole), so
+-- x^a = x^b for some a /= b, and x^d = e for some d >= 1; let r be the
+-- least such d. The powers of x form a subgroup H = {x^0, ..., x^(r-1)}
+-- (Euclidean division reduces any power to one of these), and they are
+-- distinct by minimality of r: H has r elements. H is decidable (G is
+-- discrete), so Lagrange applies: n = r q, and x^n = (x^r)^q = e.
+-- Godement's proof goes through the homomorphism Z -> G and the
+-- subgroups of Z; the argument is the same.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ; open NatRing[l] ;
+open Groups[l] ; open Discrete[l] ; open FinSets[l] ; open FiniteSets[l] ; open FinNat[l] ; open FinCount[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+
+module Powers (G : Group) {
+  open G ;
+  pow (x : C) : Nat -> C = split { zero -> e ; suc k | r -> mul r x } ;
+  pow-add (x : C) (a : Nat) : (b : Nat) -> Id C (pow x (plus a b)) (mul (pow x a) (pow x b)) = split {
+    zero -> symH (unitr (pow x a)) ;
+    suc b | r -> transH (apH (\ z -> mul z x) r) (assoc (pow x a) (pow x b) x) } ;
+  pow-mul (x : C) (a : Nat) : (b : Nat) -> Id C (pow x (times a b)) (pow (pow x a) b) = split {
+    zero -> refl e ;
+    suc b | r -> transH (pow-add x (times a b) a) (apH (\ z -> mul z (pow x a)) r) } ;
+  pow-e : (k : Nat) -> Id C (pow e k) e = split {
+    zero -> refl e ;
+    suc k | r -> transH (apH (\ z -> mul z e) r) (unitl e) } ;
+  cancel-e (y z : C) (h : Id C (mul y z) y) : Id C z e = calc C {
+    z =< symH (unitl z) > mul e z
+      =< apH (\ w -> mul w z) (symH (invl y)) > mul (mul (inv y) y) z
+      =< assoc (inv y) y z > mul (inv y) (mul y z)
+      =< apH (mul (inv y)) h > mul (inv y) y
+      =< invl y > e } ;
+  -- x^a = x^(a + c) gives x^c = e
+  period (x : C) (a c : Nat) (p : Id C (pow x a) (pow x (plus a c))) : Id C (pow x c) e =
+    cancel-e (pow x a) (pow x c) (transH (symH (pow-add x a c)) (symH p)) ;
+} ;
+
+module Theorem5 (G : Group) (fG : Finite G.C) (x : G.C) {
+  open G ;
+  module PW = Powers[G] ;
+  n : Nat = fG.1 ;
+  dG : DecEq C = finite-dec C fG ;
+
+  -- a positive period d + 1 <= k
+  Period (k : Nat) : U l = (d : Nat) * (Id C (PW.pow x (suc d)) e * Le (suc d) k) ;
+  period-at (a b k : Nat) (hb : Le b k) (ne : Not (Id Nat a b)) (p : Id C (PW.pow x a) (PW.pow x b))
+    : (c : Nat) -> Id Nat (plus a c) b -> Period k = split {
+    zero -> \ q -> efq (ne q) ;
+    suc c -> \ q -> (c, (PW.period x a (suc c) (transH p (apH (PW.pow x) (symH q))),
+                         le-trans (suc c) b k (a, transH (plus-comm (suc c) a) q) hb)) } ;
+  period-le (a b k : Nat) (ha : Le a k) (hb : Le b k) (ne : Not (Id Nat a b)) (p : Id C (PW.pow x a) (PW.pow x b))
+    : Plus (Le a b) (Lt b a) -> Period k = split {
+    inl h -> period-at a b k hb ne p h.1 h.2 ;
+    inr h -> period-at b a k ha (\ q -> ne (symH q)) (symH p) (lt-le b a h).1 (lt-le b a h).2 } ;
+  period-of (a b k : Nat) (ha : Le a k) (hb : Le b k) (ne : Not (Id Nat a b)) (p : Id C (PW.pow x a) (PW.pow x b)) : Period k =
+    period-le a b k ha hb ne p (le-dec a b) ;
+
+  -- the first n + 1 powers are not distinct
+  f (i : Fin (suc n)) : C = PW.pow x (toNat (suc n) i) ;
+  no-inj (inj : Injective (Fin (suc n)) C f) : Empty =
+    TC.rec (Equiv (Fin n) C) @l Empty isProp-Empty (\ c ->
+      not-suc-le-n n (pigeonhole (suc n) n (\ i -> c.2.sec (f i)) (\ i j p ->
+        inj i j (transH (symH (c.2.sec-eq (f i))) (transH (apH c.1 p) (c.2.sec-eq (f j))))))) fG.2 ;
+  first-at : Plus (Injective (Fin (suc n)) C f) (Collision (suc n) C f) -> Period (suc n) = split {
+    inl inj -> efq (no-inj inj) ;
+    inr c -> period-of (toNat (suc n) c.1) (toNat (suc n) c.2.1) (suc n)
+      (lt-le _ _ (to-lt (suc n) c.1)) (lt-le _ _ (to-lt (suc n) c.2.1))
+      (\ q -> c.2.2.1 (to-inj (suc n) c.1 c.2.1 q)) c.2.2.2 } ;
+  first : Period (suc n) = first-at (inj-or-coll (suc n) C dG f) ;
+
+  -- the order r of x: the least d + 1 with x^(d+1) = e
+  module L = Least[\ d -> Id C (PW.pow x (suc d)) e, \ d -> dG (PW.pow x (suc d)) e] ;
+  least : (d : Nat) * L.IsLeast d = L.least first.1 first.2.1 ;
+  r : Nat = suc least.1 ;
+  r-pos : Lt zero r = le-suc zero least.1 (zero-le least.1) ;
+  x-r : Id C (PW.pow x r) e = least.2.1 ;
+  no-smaller (k : Nat) (p : Period k) (h : Le k least.1) : Empty =
+    not-suc-le-n p.1 (le-trans (suc p.1) k p.1 p.2.2 (le-trans k least.1 p.1 h (least.2.2 p.1 p.2.1))) ;
+
+  -- H = {x^0, ..., x^(r-1)}
+  Pw (y : C) : U l = (i : Fin r) * Id C (PW.pow x (toNat r i)) y ;
+  module S = Sets[l].Over[C] ;
+  H : Sets[l].Subset C = \ y -> (Inhabited (Pw y), Tr.Trunc[Pw y].proposition) ;
+  reduce-at (k : Nat) (d : Div r k) : Pw (PW.pow x k) =
+    ((from-nat r d.2.1 d.2.2.1).1, calc C {
+      PW.pow x (toNat r (from-nat r d.2.1 d.2.2.1).1) =< apH (PW.pow x) (from-nat r d.2.1 d.2.2.1).2 > PW.pow x d.2.1
+        =< symH (unitl (PW.pow x d.2.1)) > mul e (PW.pow x d.2.1)
+        =< apH (\ z -> mul z (PW.pow x d.2.1)) (symH (transH (PW.pow-mul x r d.1) (transH (apH (\ z -> PW.pow z d.1) x-r) (PW.pow-e d.1))))
+        > mul (PW.pow x (times r d.1)) (PW.pow x d.2.1)
+        =< symH (PW.pow-add x (times r d.1) d.2.1) > PW.pow x (plus (times r d.1) d.2.1)
+        =< apH (PW.pow x) d.2.2.2 > PW.pow x k }) ;
+  reduce (k : Nat) : S.Mem H (PW.pow x k) = Tr.Trunc[Pw (PW.pow x k)].inc (reduce-at k (div r r-pos k)) ;
+  -- x^b x^c = e when b + c = r
+  inv-pow (b c : Nat) (q : Id Nat (plus b c) r) : Id C (PW.pow x c) (inv (PW.pow x b)) =
+    GL[G].inv-unique (PW.pow x b) (PW.pow x c) (transH (symH (PW.pow-add x b c)) (transH (apH (PW.pow x) q) x-r)) ;
+  -- for i < r, the c with i + c = r
+  rest (i : Fin r) : Le (toNat r i) r = lt-le (toNat r i) r (to-lt r i) ;
+  closed (y z : C) (u : Pw y) (v : Pw z) : S.Mem H (mul y (inv z)) =
+    substH (S.Mem H) (calc C {
+      PW.pow x (plus (toNat r u.1) (rest v.1).1)
+        =< PW.pow-add x (toNat r u.1) (rest v.1).1 > mul (PW.pow x (toNat r u.1)) (PW.pow x (rest v.1).1)
+        =< apH (mul (PW.pow x (toNat r u.1))) (inv-pow (toNat r v.1) (rest v.1).1 (rest v.1).2)
+        > mul (PW.pow x (toNat r u.1)) (inv (PW.pow x (toNat r v.1)))
+        =< apH (\ w -> mul w (inv (PW.pow x (toNat r v.1)))) u.2 > mul y (inv (PW.pow x (toNat r v.1)))
+        =< apH (\ w -> mul y (inv w)) v.2 > mul y (inv z) })
+      (reduce (plus (toNat r u.1) (rest v.1).1)) ;
+  h-sub : Sub[G].IsSubgroup H =
+    (reduce zero, \ y z a b -> TC.rec (Pw y) @l (S.Mem H (mul y (inv z))) (S.mem-prop H (mul y (inv z))) (\ u ->
+       TC.rec (Pw z) @l (S.Mem H (mul y (inv z))) (S.mem-prop H (mul y (inv z))) (\ v -> closed y z u v) b) a) ;
+  h-dec (y : C) : Dec (S.Mem H y) =
+    dec-trunc (Pw y) (exists-dec r (\ i -> Id C (PW.pow x (toNat r i)) y) (\ i -> dG (PW.pow x (toNat r i)) y)) ;
+
+  -- H has r elements
+  g (i : Fin r) : S.Elem H = (PW.pow x (toNat r i), Tr.Trunc[Pw (PW.pow x (toNat r i))].inc (i, refl (PW.pow x (toNat r i)))) ;
+  g-inj-at (i j : Fin r) (p : Id C (PW.pow x (toNat r i)) (PW.pow x (toNat r j)))
+    : Dec (Id Nat (toNat r i) (toNat r j)) -> Id (Fin r) i j = split {
+    inl q -> to-inj r i j q ;
+    inr ne -> efq (no-smaller least.1
+      (period-of (toNat r i) (toNat r j) least.1 (le-pred _ _ (to-lt r i)) (le-pred _ _ (to-lt r j)) ne p) (le-refl least.1)) } ;
+  g-inj : Injective (Fin r) (S.Elem H) g = \ i j p -> g-inj-at i j (apH (\ w -> w.1) p) (nat-dec (toNat r i) (toNat r j)) ;
+  g-surj : Maps[l].Over[Fin r, S.Elem H, g].Surjective = \ w ->
+    TC.map (Pw w.1) (Maps[l].Over[Fin r, S.Elem H, g].Fibre w)
+      (\ u -> (u.1, Sigma-eq C (S.Mem H) _ w.1 _ w.2 u.2 (S.mem-prop H w.1))) w.2 ;
+  elem-set : isSet (S.Elem H) = isSet-Sigma C (S.Mem H) set (\ y -> prop-to-set (S.Mem H y) (S.mem-prop H y)) ;
+  h-finite : Finite (S.Elem H) =
+    (r, Tr.Trunc[Equiv (Fin r) (S.Elem H)].inc Maps[l].Over[Fin r, S.Elem H, g].Bijection[elem-set, g-inj, g-surj].equiv) ;
+
+  -- Theorem 5
+  module D = Cosets[l].Cosets[G, H, h-sub].Decidable[fG, h-dec] ;
+  count-h : Id Nat D.sub-finite.1 r = apH (\ w -> w.1) (finite-prop (S.Elem H) D.sub-finite h-finite) ;
+  order : Id Nat n (times r D.q-finite.1) = transH D.lagrange (apH (\ k -> times k D.q-finite.1) count-h) ;
+  theorem5 : Id C (PW.pow x n) e = calc C {
+    PW.pow x n =< apH (PW.pow x) order > PW.pow x (times r D.q-finite.1)
+      =< PW.pow-mul x r D.q-finite.1 > PW.pow (PW.pow x r) D.q-finite.1
+      =< apH (\ z -> PW.pow z D.q-finite.1) x-r > PW.pow e D.q-finite.1
+      =< PW.pow-e D.q-finite.1 > e } ;
+} ;

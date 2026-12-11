@@ -1,0 +1,73 @@
+-- Cosets.seg: Godement §7.6, cosets and Lagrange's theorem.
+--
+-- For a subgroup H of G, x = y mod H iff y^-1 x in H, i.e. x in yH; the
+-- classes are the left cosets and G/H is the quotient (§4). The coset xH
+-- is in bijection with H by h |-> x h (coset-equiv).
+-- Theorem 4: if H and G/H are finite, then so is G, and
+-- Card(G) = Card(G/H) . Card(H) (§5 Theorem 7, FinCount.Uniform).
+-- Godement assumes only that G is finite; that H and G/H are then finite
+-- uses the decidability of membership in H, which we assume: if G is
+-- finite and H is decidable, H is a decidable subset of a finite set and
+-- G/H is a discrete image of G, so both are finite (lagrange-dec).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ; open Groups[l] ;
+open Discrete[l] ; open FinSets[l] ; open FiniteSets[l] ; open FinCount[l] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+
+module Cosets (G : Group) (H : Sets[l].Subset G.C) (hH : Sub[G].IsSubgroup H) {
+  open G ;
+  module S = Sets[l].Over[C] ;
+  module Cl = Sub[G].Closed[H, hH] ;
+  cancel-l (x y : C) : Id C (mul (inv x) (mul x y)) y =
+    transH (symH (assoc (inv x) x y)) (transH (apH (\ z -> mul z y) (invl x)) (unitl y)) ;
+  cancel-r (x y : C) : Id C (mul x (mul (inv x) y)) y =
+    transH (symH (assoc x (inv x) y)) (transH (apH (\ z -> mul z y) (invr x)) (unitl y)) ;
+
+  Rel (a b : C) : U l = S.Mem H (mul (inv b) a) ;
+  rs (a b : C) (h : Rel a b) : Rel b a =
+    substH (S.Mem H) (transH (GL[G].inv-mul (inv b) a) (apH (mul (inv a)) (GL[G].inv-inv b))) (Cl.inv-in (mul (inv b) a) h) ;
+  rt (a b c : C) (h : Rel a b) (k : Rel b c) : Rel a c =
+    substH (S.Mem H) (transH (assoc (inv c) b (mul (inv b) a)) (apH (mul (inv c)) (cancel-r b a)))
+      (Cl.mul-in (mul (inv c) b) (mul (inv b) a) k h) ;
+  R : Equivalence[l].EqRel[C] = new Equivalence[l].EqRel[C, rel := Rel, prop := \ a b -> S.mem-prop H (mul (inv b) a),
+    rr := \ a -> substH (S.Mem H) (symH (invl a)) hH.1, rs := rs, rt := rt] ;
+  module O = Equivalence[l].Over[C, R] ;
+  module Q = O.Q ;
+  Fib (c : Q.Q) : U l = (g : C) * Id Q.Q (Q.inc g) c ;
+
+  -- the coset xH
+  coset-equiv (x : C) : Equiv (Fib (Q.inc x)) (S.Elem H) =
+    ((\ u -> (mul (inv x) u.1, Q.effective u.1 x u.2)),
+     qinv _ _ (\ u -> (mul (inv x) u.1, Q.effective u.1 x u.2))
+       (\ v -> (mul x v.1, Q.relates (mul x v.1) x (substH (S.Mem H) (symH (cancel-l x v.1)) v.2)))
+       (\ v -> Sigma-eq C (S.Mem H) _ v.1 _ v.2 (cancel-l x v.1) (S.mem-prop H v.1))
+       (\ u -> Sigma-eq C (\ g -> Id Q.Q (Q.inc g) (Q.inc x)) _ u.1 _ u.2 (cancel-r x u.1) (Q.set (Q.inc u.1) (Q.inc x)))) ;
+  fib-count (fH : Finite (S.Elem H)) (c : Q.Q) : Inhabited (Equiv (Fin fH.1) (Fib c)) =
+    Q.induction @l (\ c -> Inhabited (Equiv (Fin fH.1) (Fib c))) (\ c -> Tr.Trunc[Equiv (Fin fH.1) (Fib c)].proposition)
+      (\ x -> TC.map (Equiv (Fin fH.1) (S.Elem H)) (Equiv (Fin fH.1) (Fib (Q.inc x)))
+         (\ d -> Equivs[l].compose _ _ _ d (Equivs[l].inverse _ _ (coset-equiv x))) fH.2) c ;
+
+  -- Theorem 4
+  module Lagrange (fH : Finite (S.Elem H)) (fQ : Finite Q.Q) {
+    module UF = Uniform[C, Q.Q, Q.inc, fQ, fH.1, fib-count fH] ;
+    finite : Finite C = UF.finite ;
+    order (fG : Finite C) : Id Nat fG.1 (times fH.1 fQ.1) = UF.count fG ;
+  } ;
+
+  -- H decidable: H and G/H are finite
+  module Decidable (fG : Finite C) (d : (x : C) -> Dec (S.Mem H x)) {
+    sub-finite : Finite (S.Elem H) = SubFinite[C, fG, S.Mem H, S.mem-prop H, d].finite ;
+    q-dec-at (a b : C) : Dec (Rel a b) -> Dec (Id Q.Q (Q.inc a) (Q.inc b)) = split {
+      inl r -> inl (Q.relates a b r) ; inr n -> inr (\ p -> n (Q.effective a b p)) } ;
+    q-dec : DecEq Q.Q = \ s t ->
+      Q.induction @l (\ s -> Dec (Id Q.Q s t)) (\ s -> dec-prop (Id Q.Q s t) (Q.set s t)) (\ a ->
+        Q.induction @l (\ t -> Dec (Id Q.Q (Q.inc a) t)) (\ t -> dec-prop (Id Q.Q (Q.inc a) t) (Q.set (Q.inc a) t))
+          (\ b -> q-dec-at a b (d (mul (inv b) a))) t) s ;
+    q-finite : Finite Q.Q =
+      TC.rec (Equiv (Fin fG.1) C) @l (Finite Q.Q) (finite-prop Q.Q) (\ e ->
+        surj-finite fG.1 Q.Q q-dec (\ i -> Q.inc (e.1 i)) (\ c ->
+          TC.map (Maps[l].Over[C, Q.Q, Q.inc].Fibre c) (Maps[l].Over[Fin fG.1, Q.Q, \ i -> Q.inc (e.1 i)].Fibre c)
+            (\ u -> (e.2.sec u.1, transH (apH Q.inc (e.2.sec-eq u.1)) u.2)) (O.surjective c))) fG.2 ;
+    lagrange : Id Nat fG.1 (times sub-finite.1 q-finite.1) = Lagrange[sub-finite, q-finite].order fG ;
+  } ;
+} ;

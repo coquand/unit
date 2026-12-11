@@ -1,0 +1,246 @@
+-- FinCount.seg: counting (Godement §5 Theorem 7 and its uses).
+--
+-- The number of elements of a disjoint union of finite sets A_i indexed
+-- by Fin n is the sum of the numbers of elements (sigma-fin): by
+-- induction on n, Sum_(Fin (n+1)) A = Sum_(Fin n) A + A_top. In particular a
+-- union of n sets of m elements each has m n elements (sigma-const).
+--
+-- A decidable subset of a finite set is finite (sub-finite): its
+-- characteristic family has 0 or 1 elements at each point.
+-- A discrete set which is the image of Fin n is finite (surj-finite): by
+-- induction on n, deciding whether f(top) is already some f(i).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Naturals[l] ; open NatRing[l] ;
+open Discrete[l] ; open FinSets[l] ; open FiniteSets[l] ;
+module P1 = Paths[l+] ;
+module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+module K = Cardinals[l] ;
+
+module SigmaPlus (A B : U l) (C : Plus A B -> U l) {
+  to-at : (x : Plus A B) -> C x -> Plus ((a : A) * C (inl a)) ((b : B) * C (inr b)) = split {
+    inl a -> \ c -> inl (a, c) ; inr b -> \ c -> inr (b, c) } ;
+  to (u : (x : Plus A B) * C x) : Plus ((a : A) * C (inl a)) ((b : B) * C (inr b)) = to-at u.1 u.2 ;
+  from : Plus ((a : A) * C (inl a)) ((b : B) * C (inr b)) -> (x : Plus A B) * C x = split {
+    inl w -> (inl w.1, w.2) ; inr w -> (inr w.1, w.2) } ;
+  to-from : (w : Plus ((a : A) * C (inl a)) ((b : B) * C (inr b))) -> Id (Plus ((a : A) * C (inl a)) ((b : B) * C (inr b))) (to (from w)) w = split {
+    inl w -> refl (inl w) ; inr w -> refl (inr w) } ;
+  from-to-at : (x : Plus A B) (c : C x) -> Id ((x : Plus A B) * C x) (from (to-at x c)) (x, c) = split {
+    inl a -> \ c -> refl (inl a, c) ; inr b -> \ c -> refl (inr b, c) } ;
+  equiv : Equiv ((x : Plus A B) * C x) (Plus ((a : A) * C (inl a)) ((b : B) * C (inr b))) =
+    (to, qinv _ _ to from to-from (\ u -> from-to-at u.1 u.2)) ;
+} ;
+module SigmaTop (C : Top -> U l) {
+  to-at : (t : Top) -> C t -> C tt = split { tt -> \ c -> c } ;
+  to (u : (t : Top) * C t) : C tt = to-at u.1 u.2 ;
+  from (c : C tt) : (t : Top) * C t = (tt, c) ;
+  from-to-at : (t : Top) (c : C t) -> Id ((t : Top) * C t) (from (to-at t c)) (t, c) = split { tt -> \ c -> refl (tt, c) } ;
+  equiv : Equiv ((t : Top) * C t) (C tt) = (to, qinv _ _ to from (\ c -> refl c) (\ u -> from-to-at u.1 u.2)) ;
+} ;
+sigma-empty (C : Empty -> U l) : Equiv ((x : Empty) * C x) Empty =
+  ((\ u -> u.1), qinv _ _ (\ u -> u.1) (\ x -> efq x) (\ x -> efq x) (\ u -> efq u.1)) ;
+
+sumF : (n : Nat) -> (Fin n -> Nat) -> Nat = split {
+  zero -> \ f -> zero ;
+  suc n | r -> \ f -> plus (r (\ i -> f (inl i))) (f (top n)) } ;
+
+K-add-ap2 (a a' b b' : K.Card) (p : Id K.Card a a') (q : Id K.Card b b') : Id K.Card (K.add a b) (K.add a' b') =
+  P1.transH (P1.apH (\ t -> K.add t b) p) (P1.apH (K.add a') q) ;
+
+-- Theorem 7
+sigma-fin : (n : Nat) (A : Fin n -> U l) (f : Fin n -> Nat) -> ((i : Fin n) -> Inhabited (Equiv (Fin (f i)) (A i)))
+  -> Id K.Card (K.card ((i : Fin n) * A i)) (nc (sumF n f)) = split {
+  zero -> \ A f h -> K.card-of-equiv ((i : Fin zero) * A i) Empty (sigma-empty A) ;
+  suc n | r -> \ A f h -> calc K.Card {
+    K.card ((i : Fin (suc n)) * A i)
+      =< K.card-of-equiv _ _ SigmaPlus[Fin n, Top, A].equiv > K.card (Plus ((i : Fin n) * A (inl i)) ((t : Top) * A (inr t)))
+      =< P1.symH (K.add-card ((i : Fin n) * A (inl i)) ((t : Top) * A (inr t)))
+      > K.add (K.card ((i : Fin n) * A (inl i))) (K.card ((t : Top) * A (inr t)))
+      =< K-add-ap2 _ _ _ _ (r (\ i -> A (inl i)) (\ i -> f (inl i)) (\ i -> h (inl i)))
+           (P1.transH (K.card-of-equiv _ _ SigmaTop[\ t -> A (inr t)].equiv)
+              (P1.symH ((K.card-eq (Fin (f (top n))) (A (top n))).1 (h (top n)))))
+      > K.add (nc (sumF n (\ i -> f (inl i)))) (nc (f (top n)))
+      =< P1.symH (nc-plus (sumF n (\ i -> f (inl i))) (f (top n))) > nc (sumF (suc n) f) } } ;
+
+sum-const (m : Nat) : (n : Nat) -> Id Nat (sumF n (\ i -> m)) (times m n) = split {
+  zero -> refl zero ;
+  suc n | r -> apH (\ k -> plus k m) r } ;
+
+finite-of-card (X : U l) (n : Nat) (p : Id K.Card (K.card X) (nc n)) : Finite X =
+  (n, (K.card-eq (Fin n) X).2 (P1.symH p)) ;
+card-of-finite (X : U l) (h : Finite X) : Id K.Card (K.card X) (nc h.1) =
+  P1.symH ((K.card-eq (Fin h.1) X).1 h.2) ;
+
+-- a set X over an enumerated set I is the disjoint union of its fibres
+module Partition (X I : U l) (sI : isSet I) (q : X -> I) (n : Nat) (e : Equiv (Fin n) I) {
+  Fib (j : Fin n) : U l = (x : X) * Id I (q x) (e.1 j) ;
+  Index (x : X) : U l = (j : Fin n) * Id I (q x) (e.1 j) ;
+  index-prop (x : X) : isProp (Index x) = \ u v ->
+    Sigma-eq (Fin n) (\ j -> Id I (q x) (e.1 j)) u.1 v.1 u.2 v.2
+      (equiv-injective (Fin n) I e u.1 v.1 (transH (symH u.2) v.2)) (sI (q x) (e.1 v.1)) ;
+  swap (u : (x : X) * Index x) : (j : Fin n) * Fib j = (u.2.1, (u.1, u.2.2)) ;
+  to (x : X) : (j : Fin n) * Fib j = (e.2.sec (q x), (x, symH (e.2.sec-eq (q x)))) ;
+  from (u : (j : Fin n) * Fib j) : X = u.2.1 ;
+  to-from (u : (j : Fin n) * Fib j) : Id ((j : Fin n) * Fib j) (to (from u)) u =
+    ap ((x : X) * Index x) ((j : Fin n) * Fib j) swap
+      (u.2.1, (e.2.sec (q u.2.1), symH (e.2.sec-eq (q u.2.1)))) (u.2.1, (u.1, u.2.2))
+      (ap (Index u.2.1) ((x : X) * Index x) (\ w -> (u.2.1, w)) (e.2.sec (q u.2.1), symH (e.2.sec-eq (q u.2.1))) (u.1, u.2.2)
+        (index-prop u.2.1 (e.2.sec (q u.2.1), symH (e.2.sec-eq (q u.2.1))) (u.1, u.2.2))) ;
+  equiv : Equiv X ((j : Fin n) * Fib j) = (to, qinv _ _ to from to-from (\ x -> refl x)) ;
+} ;
+
+-- Theorem 7, the case of equal parts: if X maps to a set I with k elements
+-- and every fibre has m elements, X has m k elements
+module Uniform (X I : U l) (q : X -> I) (fI : Finite I) (m : Nat)
+  (h : (i : I) -> Inhabited (Equiv (Fin m) ((x : X) * Id I (q x) i))) {
+  sI : isSet I = finite-set I fI ;
+  at (e : Equiv (Fin fI.1) I) : Id K.Card (K.card X) (nc (times m fI.1)) = calc K.Card {
+    K.card X =< K.card-of-equiv _ _ Partition[X,I,sI,q,fI.1,e].equiv > K.card ((j : Fin fI.1) * Partition[X,I,sI,q,fI.1,e].Fib j)
+      =< sigma-fin fI.1 Partition[X,I,sI,q,fI.1,e].Fib (\ j -> m) (\ j -> h (e.1 j)) > nc (sumF fI.1 (\ j -> m))
+      =< P1.apH nc (sum-const m fI.1) > nc (times m fI.1) } ;
+  card : Id K.Card (K.card X) (nc (times m fI.1)) =
+    TC.rec (Equiv (Fin fI.1) I) @l+ (Id K.Card (K.card X) (nc (times m fI.1))) (K.card-set _ _) at fI.2 ;
+  finite : Finite X = finite-of-card X (times m fI.1) card ;
+  count (fX : Finite X) : Id Nat fX.1 (times m fI.1) = nc-inj fX.1 (times m fI.1) (P1.transH (P1.symH (card-of-finite X fX)) card) ;
+} ;
+
+------------------------------------------------------------------------
+-- decidable subsets, and discrete images of Fin n
+
+exists-none (n : Nat) (P : Fin (suc n) -> U l) (nw : Not ((i : Fin n) * P (inl i))) (np : Not (P (top n)))
+  : (i : Fin (suc n)) -> P i -> Empty = split {
+  inl i -> \ p -> nw (i, p) ;
+  inr t -> \ p -> np (substH (\ s -> P (inr s)) (isTop t tt) p) } ;
+exists-step (n : Nat) (P : Fin (suc n) -> U l) : Dec ((i : Fin n) * P (inl i)) -> Dec (P (top n)) -> Dec ((i : Fin (suc n)) * P i) = split {
+  inl w -> \ t -> inl (inl w.1, w.2) ;
+  inr nw -> split { inl p -> inl (top n, p) ; inr np -> inr (\ u -> exists-none n P nw np u.1 u.2) } } ;
+-- a decidable property of the elements of Fin n either holds somewhere or nowhere
+exists-dec : (n : Nat) (P : Fin n -> U l) -> ((i : Fin n) -> Dec (P i)) -> Dec ((i : Fin n) * P i) = split {
+  zero -> \ P d -> inr (\ u -> efq u.1) ;
+  suc n | r -> \ P d -> exists-step n P (r (\ i -> P (inl i)) (\ i -> d (inl i))) (d (top n)) } ;
+
+-- a decidable proposition has 0 or 1 elements
+chi (P : U l) : Dec P -> Nat = split { inl p -> suc zero ; inr n -> zero } ;
+fin-one-prop : isProp (Fin (suc zero)) = split {
+  inl k -> \ y -> efq k ;
+  inr t -> split { inl k -> efq k ; inr t' -> apH (\ u -> inr u) (isTop t t') } } ;
+chi-equiv (P : U l) (pP : isProp P) : (u : Dec P) -> Equiv (Fin (chi P u)) P = split {
+  inl p -> ((\ i -> p), qinv _ _ (\ i -> p) (\ q -> top zero) (\ q -> pP p q) (\ i -> fin-one-prop (top zero) i)) ;
+  inr n -> ((\ i -> efq i), qinv _ _ (\ i -> efq i) (\ q -> efq (n q)) (\ q -> efq (n q)) (\ i -> efq i)) } ;
+
+-- a decidable subset of a finite set is finite
+module SubFinite (X : U l) (fX : Finite X) (P : X -> U l) (pP : (x : X) -> isProp (P x)) (d : (x : X) -> Dec (P x)) {
+  on-fin (e : Equiv (Fin fX.1) X) : Finite ((j : Fin fX.1) * P (e.1 j)) =
+    finite-of-card _ (sumF fX.1 (\ j -> chi (P (e.1 j)) (d (e.1 j))))
+      (sigma-fin fX.1 (\ j -> P (e.1 j)) (\ j -> chi (P (e.1 j)) (d (e.1 j)))
+         (\ j -> Tr.Trunc[Equiv (Fin (chi (P (e.1 j)) (d (e.1 j)))) (P (e.1 j))].inc (chi-equiv (P (e.1 j)) (pP (e.1 j)) (d (e.1 j))))) ;
+  -- reindexing a family of propositions along a bijection
+  reindex (e : Equiv (Fin fX.1) X) : Equiv ((j : Fin fX.1) * P (e.1 j)) ((x : X) * P x) =
+    ((\ u -> (e.1 u.1, u.2)),
+     qinv _ _ (\ u -> (e.1 u.1, u.2)) (\ u -> (e.2.sec u.1, substH P (symH (e.2.sec-eq u.1)) u.2))
+       (\ u -> Sigma-eq X P _ u.1 _ u.2 (e.2.sec-eq u.1) (pP u.1))
+       (\ u -> Sigma-eq (Fin fX.1) (\ j -> P (e.1 j)) _ u.1 _ u.2 (sec-ret (Fin fX.1) X e.1 e.2 u.1) (pP (e.1 u.1)))) ;
+  finite : Finite ((x : X) * P x) =
+    TC.rec (Equiv (Fin fX.1) X) @l (Finite ((x : X) * P x)) (finite-prop ((x : X) * P x)) (\ e ->
+      ((on-fin e).1, TC.map (Equiv (Fin (on-fin e).1) ((j : Fin fX.1) * P (e.1 j))) (Equiv (Fin (on-fin e).1) ((x : X) * P x))
+        (\ c -> Equivs[l].compose _ _ _ c (reindex e)) (on-fin e).2)) fX.2 ;
+} ;
+
+-- Y with one point added: Y = Y' + {y0} where Y' = Y - {y0}
+module AddPoint (Y : U l) (dY : DecEq Y) (y0 : Y) {
+  Y' : U l = (y : Y) * Not (Id Y y y0) ;
+  to-at (y : Y) : Dec (Id Y y y0) -> Plus Y' Top = split { inl p -> inr tt ; inr n -> inl (y, n) } ;
+  to (y : Y) : Plus Y' Top = to-at y (dY y y0) ;
+  from : Plus Y' Top -> Y = split { inl w -> w.1 ; inr t -> y0 } ;
+  from-to-at (y : Y) : (u : Dec (Id Y y y0)) -> Id Y (from (to-at y u)) y = split { inl p -> symH p ; inr n -> refl y } ;
+  to-from-l (w : Y') : (u : Dec (Id Y w.1 y0)) -> Id (Plus Y' Top) (to-at w.1 u) (inl w) = split {
+    inl p -> efq (w.2 p) ;
+    inr n -> apH (\ v -> inl v) (Sigma-eq Y (\ y -> Not (Id Y y y0)) w.1 w.1 n w.2 (refl w.1) (not-prop (Id Y w.1 y0))) } ;
+  to-from-r (t : Top) : (u : Dec (Id Y y0 y0)) -> Id (Plus Y' Top) (to-at y0 u) (inr t) = split {
+    inl p -> apH (\ v -> inr v) (isTop tt t) ; inr n -> efq (n (refl y0)) } ;
+  to-from : (v : Plus Y' Top) -> Id (Plus Y' Top) (to (from v)) v = split {
+    inl w -> to-from-l w (dY w.1 y0) ; inr t -> to-from-r t (dY y0 y0) } ;
+  equiv : Equiv (Plus Y' Top) Y = Equivs[l].inverse Y (Plus Y' Top) (to, qinv _ _ to from to-from (\ y -> from-to-at y (dY y y0))) ;
+  dec-at (a b : Y') : Dec (Id Y a.1 b.1) -> Dec (Id Y' a b) = split {
+    inl p -> inl (Sigma-eq Y (\ y -> Not (Id Y y y0)) a.1 b.1 a.2 b.2 p (not-prop (Id Y b.1 y0))) ;
+    inr n -> inr (\ q -> n (apH (\ v -> v.1) q)) } ;
+  dec : DecEq Y' = \ a b -> dec-at a b (dY a.1 b.1) ;
+} ;
+
+finite-plus-top (A : U l) (fA : Finite A) : Finite (Plus A Top) =
+  (suc fA.1, TC.map (Equiv (Fin fA.1) A) (Equiv (Fin (suc fA.1)) (Plus A Top))
+     (\ e -> Equivs[l].PlusMap[Fin fA.1, A, Top, Top, e, idEquiv Top].equiv) fA.2) ;
+finite-equiv (A B : U l) (e : Equiv A B) (fA : Finite A) : Finite B =
+  (fA.1, TC.map (Equiv (Fin fA.1) A) (Equiv (Fin fA.1) B) (\ d -> Equivs[l].compose _ _ _ d e) fA.2) ;
+
+module SurjStep (n : Nat) (Y : U l) (dY : DecEq Y) (f : Fin (suc n) -> Y)
+  (s : Maps[l].Over[Fin (suc n), Y, f].Surjective)
+  (ih : (Y' : U l) -> DecEq Y' -> (f' : Fin n -> Y') -> Maps[l].Over[Fin n, Y', f'].Surjective -> Finite Y') {
+  module M = Maps[l].Over[Fin (suc n), Y, f] ;
+  -- f(top) is already a value of f on Fin n
+  hit-fibre (w : (i : Fin n) * Id Y (f (inl i)) (f (top n))) (y : Y)
+    : (x : Fin (suc n)) -> Id Y (f x) y -> Maps[l].Over[Fin n, Y, \ i -> f (inl i)].Fibre y = split {
+    inl i -> \ p -> (i, p) ;
+    inr t -> \ p -> (w.1, transH w.2 (transH (apH (\ u -> f (inr u)) (isTop tt t)) p)) } ;
+  hit (w : (i : Fin n) * Id Y (f (inl i)) (f (top n))) : Finite Y =
+    ih Y dY (\ i -> f (inl i)) (\ y -> TC.map (M.Fibre y) (Maps[l].Over[Fin n, Y, \ i -> f (inl i)].Fibre y)
+      (\ u -> hit-fibre w y u.1 u.2) (s y)) ;
+  -- f(top) is new
+  module A = AddPoint[Y, dY, f (top n)] ;
+  miss-fibre (nw : Not ((i : Fin n) * Id Y (f (inl i)) (f (top n)))) (y : A.Y')
+    : (x : Fin (suc n)) -> Id Y (f x) y.1 -> Maps[l].Over[Fin n, A.Y', \ i -> (f (inl i), \ p -> nw (i, p))].Fibre y = split {
+    inl i -> \ p -> (i, Sigma-eq Y (\ z -> Not (Id Y z (f (top n)))) _ y.1 _ y.2 p (not-prop (Id Y y.1 (f (top n))))) ;
+    inr t -> \ p -> efq (y.2 (transH (symH p) (apH (\ u -> f (inr u)) (isTop t tt)))) } ;
+  miss (nw : Not ((i : Fin n) * Id Y (f (inl i)) (f (top n)))) : Finite Y =
+    finite-equiv (Plus A.Y' Top) Y A.equiv (finite-plus-top A.Y'
+      (ih A.Y' A.dec (\ i -> (f (inl i), \ p -> nw (i, p))) (\ y ->
+         TC.map (M.Fibre y.1) (Maps[l].Over[Fin n, A.Y', \ i -> (f (inl i), \ p -> nw (i, p))].Fibre y)
+           (\ u -> miss-fibre nw y u.1 u.2) (s y.1)))) ;
+  finite-at : Dec ((i : Fin n) * Id Y (f (inl i)) (f (top n))) -> Finite Y = split { inl w -> hit w ; inr nw -> miss nw } ;
+  finite : Finite Y = finite-at (exists-dec n (\ i -> Id Y (f (inl i)) (f (top n))) (\ i -> dY (f (inl i)) (f (top n)))) ;
+} ;
+
+-- a discrete set which is the image of Fin n is finite
+surj-finite : (n : Nat) (Y : U l) -> DecEq Y -> (f : Fin n -> Y) -> Maps[l].Over[Fin n, Y, f].Surjective -> Finite Y = split {
+  zero -> \ Y dY f s -> (zero, Tr.Trunc[Equiv (Fin zero) Y].inc ((\ i -> efq i),
+    qinv _ _ (\ i -> efq i) (\ y -> TC.rec (Maps[l].Over[Fin zero, Y, f].Fibre y) @l Empty isProp-Empty (\ u -> u.1) (s y))
+      (\ y -> efq (TC.rec (Maps[l].Over[Fin zero, Y, f].Fibre y) @l Empty isProp-Empty (\ u -> u.1) (s y))) (\ i -> efq i))) ;
+  suc n | r -> \ Y dY f s -> SurjStep[n, Y, dY, f, s, r].finite } ;
+
+-- a finite set is discrete
+dec-via (X : U l) (n : Nat) (e : Equiv (Fin n) X) (x y : X) : Dec (Id (Fin n) (e.2.sec x) (e.2.sec y)) -> Dec (Id X x y) = split {
+  inl p -> inl (transH (symH (e.2.sec-eq x)) (transH (apH e.1 p) (e.2.sec-eq y))) ;
+  inr k -> inr (\ q -> k (apH e.2.sec q)) } ;
+finite-dec (X : U l) (fX : Finite X) : DecEq X = \ x y ->
+  TC.rec (Equiv (Fin fX.1) X) @l (Dec (Id X x y)) (dec-prop (Id X x y) (finite-set X fX x y))
+    (\ e -> dec-via X fX.1 e x y (fin-dec fX.1 (e.2.sec x) (e.2.sec y))) fX.2 ;
+dec-trunc (A : U l) : Dec A -> Dec (Inhabited A) = split {
+  inl a -> inl (Tr.Trunc[A].inc a) ;
+  inr k -> inr (\ h -> TC.rec A @l Empty isProp-Empty k h) } ;
+
+-- a map on Fin m into a discrete set is injective or identifies two points
+Collision (m : Nat) (Y : U l) (f : Fin m -> Y) : U l =
+  (i : Fin m) * ((j : Fin m) * (Not (Id (Fin m) i j) * Id Y (f i) (f j))) ;
+inj-glue (m : Nat) (Y : U l) (f : Fin (suc m) -> Y) (inj : Injective (Fin m) Y (\ i -> f (inl i)))
+  (nw : Not ((i : Fin m) * Id Y (f (inl i)) (f (top m)))) : (i j : Fin (suc m)) -> Id Y (f i) (f j) -> Id (Fin (suc m)) i j = split {
+  inl i -> split {
+    inl j -> \ p -> apH (\ k -> inl k) (inj i j p) ;
+    inr t -> \ p -> efq (nw (i, transH p (apH (\ u -> f (inr u)) (isTop t tt)))) } ;
+  inr t -> split {
+    inl j -> \ p -> efq (nw (j, transH (symH p) (apH (\ u -> f (inr u)) (isTop t tt)))) ;
+    inr t' -> \ p -> apH (\ u -> inr u) (isTop t t') } } ;
+coll-step (m : Nat) (Y : U l) (f : Fin (suc m) -> Y)
+  : Plus (Injective (Fin m) Y (\ i -> f (inl i))) (Collision m Y (\ i -> f (inl i)))
+    -> Dec ((i : Fin m) * Id Y (f (inl i)) (f (top m))) -> Plus (Injective (Fin (suc m)) Y f) (Collision (suc m) Y f) = split {
+  inl inj -> split {
+    inl w -> inr (inl w.1, (top m, (\ p -> Sum[Fin m, Top].inl-inr w.1 tt p, w.2))) ;
+    inr nw -> inl (inj-glue m Y f inj nw) } ;
+  inr c -> \ u -> inr (inl c.1, (inl c.2.1, (\ p -> c.2.2.1 (Sum[Fin m, Top].inl-inj c.1 c.2.1 p), c.2.2.2))) } ;
+inj-or-coll : (m : Nat) (Y : U l) -> DecEq Y -> (f : Fin m -> Y) -> Plus (Injective (Fin m) Y f) (Collision m Y f) = split {
+  zero -> \ Y d f -> inl (\ i j p -> efq i) ;
+  suc m | r -> \ Y d f -> coll-step m Y f (r Y d (\ i -> f (inl i)))
+    (exists-dec m (\ i -> Id Y (f (inl i)) (f (top m))) (\ i -> d (f (inl i)) (f (top m)))) } ;
+
+-- a finite set with one element has all its elements equal
+one-point (X : U l) (fX : Finite X) (h : Id Nat fX.1 (suc zero)) (s t : X) : Id X s t =
+  TC.rec (Equiv (Fin fX.1) X) @l (Id X s t) (finite-set X fX s t) (\ e ->
+    transH (symH (e.2.sec-eq s)) (transH (apH e.1 (substH (\ k -> isProp (Fin k)) (symH h) fin-one-prop (e.2.sec s) (e.2.sec t))) (e.2.sec-eq t))) fX.2 ;
