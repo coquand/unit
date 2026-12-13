@@ -1,0 +1,78 @@
+-- Decide.seg (PLAN-NBE, section 4, step (e)): Corollary 4.2, judgemental
+-- equality is decidable.  Raw expressions have a decided equality (by
+-- their trees, RawCode.enc); two elements of a type of the term model are
+-- equal exactly when their reified normal forms are, since a raw term
+-- denotes at most one element (tm-functional).  Likewise for types.
+-- Free names l, TM0, EC, NB, N, fe, I, and Section's and Reify's.
+open Base ;
+open Lib[l] ;
+open Prelude[l] ;
+open NB.S.TEInterpBase ;
+open NB.S.TEDenote ;
+module B0 = BoundedSyntax[N] ;
+open B0.GAT[l] ;
+open RawCode[l] ;
+open Reify ;
+module J = NB.S.TEInterpJudgement ;
+
+------------------------------------------------------------------------
+-- decided equality of trees and of raw expressions
+
+andB : Bool -> Bool -> Bool = split { true -> \ b -> b ; false -> \ b -> false } ;
+
+andT1 : (a b : Bool) -> IsT (andB a b) -> IsT a = split { true -> \ b h -> tt ; false -> \ b h -> h } ;
+andT2 : (a b : Bool) -> IsT (andB a b) -> IsT b = split { true -> \ b h -> h ; false -> \ b h -> efq h } ;
+andTI : (a b : Bool) -> IsT a -> IsT b -> IsT (andB a b) = split { true -> \ b h k -> k ; false -> \ b h k -> h } ;
+
+eqT : Tree -> Tree -> Bool = split {
+  leaf n -> split { leaf m -> eqN n m ; node s t -> false } ;
+  node s t | rs rt -> split { leaf m -> false ; node s' t' -> andB (rs s') (rt t') } } ;
+
+eqT-refl : (t : Tree) -> IsT (eqT t t) = split {
+  leaf n -> eqN-refl n ;
+  node s t | rs rt -> andTI (eqT s s) (eqT t t) rs rt } ;
+
+eqT-sound : (t : Tree) -> (t' : Tree) -> IsT (eqT t t') -> Id Tree t t' = split {
+  leaf n -> split {
+    leaf m -> \ h -> ap Nat Tree (\ k -> leaf k) n m (eqN-sound n m h) ;
+    node s t -> \ h -> efq h } ;
+  node s t | rs rt -> split {
+    leaf m -> \ h -> efq h ;
+    node s' t' -> \ h -> EC.node-eq s t s' t' (rs s' (andT1 (eqT s s') (eqT t t') h)) (rt t' (andT2 (eqT s s') (eqT t t') h)) } } ;
+
+eqGE (g g' : GE) : Bool = eqT (enc g) (enc g') ;
+
+eqGE-sound (g g' : GE) (h : IsT (eqGE g g')) : Id GE g g' = enc-inj g g' (eqT-sound (enc g) (enc g') h) ;
+
+eqGE-refl (g g' : GE) (e : Id GE g g') : IsT (eqGE g g') =
+  subst GE (\ z -> IsT (eqGE g z)) g g' e (eqT-refl (enc g)) ;
+
+------------------------------------------------------------------------
+-- Corollary 4.2
+
+-- two elements of T are equal iff their normal forms are
+decEl (X : Tel) (T : C.Ty (ctx X)) (t t' : C.El (ctx X) T) : Bool = eqGE (reifyTm X T t) (reifyTm X T t') ;
+
+decEl-sound (X : Tel) (T : C.Ty (ctx X)) (t t' : C.El (ctx X) T) (h : IsT (decEl X T t t')) :
+    Id (C.El (ctx X) T) t t' =
+  fibre (C.Ty (ctx X)) (C.isSetTy (ctx X)) (C.El (ctx X)) T t t'
+    (J.tm-functional (reifyTm X T t) X (T, t) (T, t') (thm41-tm X T t)
+      (subst GE (\ z -> TmDown z X T t') (reifyTm X T t') (reifyTm X T t)
+        (sym GE (reifyTm X T t) (reifyTm X T t') (eqGE-sound (reifyTm X T t) (reifyTm X T t') h))
+        (thm41-tm X T t'))) ;
+
+decEl-complete (X : Tel) (T : C.Ty (ctx X)) (t t' : C.El (ctx X) T) (e : Id (C.El (ctx X) T) t t') :
+    IsT (decEl X T t t') =
+  eqGE-refl (reifyTm X T t) (reifyTm X T t') (ap (C.El (ctx X) T) GE (reifyTm X T) t t' e) ;
+
+-- two types are equal iff their normal forms are
+decTy (X : Tel) (T T' : C.Ty (ctx X)) : Bool = eqGE (reifyTy X T) (reifyTy X T') ;
+
+decTy-sound (X : Tel) (T T' : C.Ty (ctx X)) (h : IsT (decTy X T T')) : Id (C.Ty (ctx X)) T T' =
+  J.ty-functional (reifyTy X T) X T T' (thm41-ty X T)
+    (subst GE (\ z -> TyDown z X T') (reifyTy X T') (reifyTy X T)
+      (sym GE (reifyTy X T) (reifyTy X T') (eqGE-sound (reifyTy X T) (reifyTy X T') h))
+      (thm41-ty X T')) ;
+
+decTy-complete (X : Tel) (T T' : C.Ty (ctx X)) (e : Id (C.Ty (ctx X)) T T') : IsT (decTy X T T') =
+  eqGE-refl (reifyTy X T) (reifyTy X T') (ap (C.Ty (ctx X)) GE (reifyTy X) T T' e) ;

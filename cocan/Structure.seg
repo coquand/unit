@@ -1,0 +1,117 @@
+-- Structure.seg (PLAN-NBE §4, cocan1 §3.1 externally): computability
+-- structures at stage s over a type T of a telescope X.  Free names l, N,
+-- M, encTy, injTy, encEl, injEl.
+--
+-- At each point a lying over (X, T) a structure gives a predicate P (an
+-- iterative set of level s), a quote  P -> Nf a  and a reflect
+-- NeF a -> P (Loc a); P acts along the order of points (act, with its
+-- two laws, and reflect commutes with it); and at each type point over
+-- (X, T) it gives a normal type.
+-- Every component takes the proof that its point lies over (X, T) as an
+-- argument; that proof is a proposition, and the types never depend on
+-- it, so the proofs can be chosen freely to make types meet.
+--
+--   Res m c     restriction along a map m of "lying over": precomposition
+--               of every component with m.  Res (Res c m1) m2 is
+--               Res c (m1 o m2) by definition (res-o), Res along the
+--               identity is c (res-id), and Res c m depends on m only
+--               up to the proposition OverMap (res-irr).
+--   neStruct K  the structure of a neutral type with normal types K: the
+--               predicate at a is the set of families NeF a, quote reads
+--               the family at a, reflect is the identity
+level s ;
+constraint l <= s ;
+open Base ; open Prelude[s+] ; open Paths[s+] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module FS = Axioms[s].FunExtLemmas[fe @s] ;
+open S.TEInterpBase ;
+open Telescopes ; open Points ;
+module W = VM.IterativeSets[s] ;
+module CS = Coding[s] ;
+
+------------------------------------------------------------------------
+-- the four components
+
+-- the predicate at a point with its quote and reflect
+Loc (a : TPt) : U s+ = (P : W.V) * ((W.Ix P -> Nf a) * (NeF a -> W.Ix P)) ;
+
+LocF (X : Tel) (T : C.Ty (ctx X)) : U s+ = (a : TPt) -> OverT a X T -> Loc a ;
+
+ActF (X : Tel) (T : C.Ty (ctx X)) (L : LocF X T) : U s =
+  (a b : TPt) (oa : OverT a X T) (ob : OverT b X T) -> Points.Le a b -> W.Ix (L b ob).1 -> W.Ix (L a oa).1 ;
+
+ActId (X : Tel) (T : C.Ty (ctx X)) (L : LocF X T) (act : ActF X T L) : U s =
+  (a : TPt) (o : OverT a X T) (e : Points.Le a a) (x : W.Ix (L a o).1) ->
+    Id (W.Ix (L a o).1) (act a a o o e x) x ;
+
+ActO (X : Tel) (T : C.Ty (ctx X)) (L : LocF X T) (act : ActF X T L) : U s =
+  (a b c : TPt) (oa : OverT a X T) (ob : OverT b X T) (oc : OverT c X T)
+    (e1 : Points.Le a b) (e2 : Points.Le b c) (e3 : Points.Le a c) (x : W.Ix (L c oc).1) ->
+    Id (W.Ix (L a oa).1) (act a c oa oc e3 x) (act a b oa ob e1 (act b c ob oc e2 x)) ;
+
+-- reflect is natural: acting on a reflected family reflects the
+-- restricted family
+RNat (X : Tel) (T : C.Ty (ctx X)) (L : LocF X T) (act : ActF X T L) : U s =
+  (a b : TPt) (oa : OverT a X T) (ob : OverT b X T) (e : Points.Le a b) (k : NeF b) ->
+    Id (W.Ix (L a oa).1) (act a b oa ob e ((L b ob).2.2 k)) ((L a oa).2.2 (nef-res a b e k)) ;
+
+KFam (X : Tel) (T : C.Ty (ctx X)) : U l = (b : TyPt) -> OverTy b X T -> NfTy b ;
+
+Struct (X : Tel) (T : C.Ty (ctx X)) : U s+ =
+  (L : LocF X T) * (act : ActF X T L) * (ActId X T L act * (ActO X T L act * RNat X T L act)) * KFam X T ;
+
+------------------------------------------------------------------------
+-- restriction
+
+Res (Y : Tel) (T' : C.Ty (ctx Y)) (X : Tel) (T : C.Ty (ctx X)) (m : OverMap Y T' X T)
+    (c : Struct X T) : Struct Y T' =
+  (\ a o -> c.1 a (m (a.1,a.2.1) o),
+   (\ a b oa ob e x -> c.2.1 a b (m (a.1,a.2.1) oa) (m (b.1,b.2.1) ob) e x,
+    ((\ a o e x -> c.2.2.1.1 a (m (a.1,a.2.1) o) e x,
+      (\ a b d oa ob od e1 e2 e3 x ->
+         c.2.2.1.2.1 a b d (m (a.1,a.2.1) oa) (m (b.1,b.2.1) ob) (m (d.1,d.2.1) od) e1 e2 e3 x,
+       \ a b oa ob e k -> c.2.2.1.2.2 a b (m (a.1,a.2.1) oa) (m (b.1,b.2.1) ob) e k)),
+     \ b o -> c.2.2.2 b (m b o)))) ;
+
+-- by definition: restricting twice is restricting along the composite
+res-o (Z : Tel) (T'' : C.Ty (ctx Z)) (Y : Tel) (T' : C.Ty (ctx Y)) (X : Tel) (T : C.Ty (ctx X))
+    (m2 : OverMap Z T'' Y T') (m1 : OverMap Y T' X T) (c : Struct X T) :
+    Id (Struct Z T'') (Res Z T'' Y T' m2 (Res Y T' X T m1 c)) (Res Z T'' X T (\ b o -> m1 b (m2 b o)) c) =
+  refl (Res Z T'' X T (\ b o -> m1 b (m2 b o)) c) ;
+
+-- by definition: restricting along the identity map is the identity
+res-id (X : Tel) (T : C.Ty (ctx X)) (c : Struct X T) :
+    Id (Struct X T) (Res X T X T (\ b o -> o) c) c = refl c ;
+
+overmap-prop (Y : Tel) (T' : C.Ty (ctx Y)) (X : Tel) (T : C.Ty (ctx X)) : isProp (OverMap Y T' X T) =
+  FL.isProp-Pi TyPt (\ b -> OverTy b Y T' -> OverTy b X T) (\ b ->
+    FL.isProp-Pi (OverTy b Y T') (\ o -> OverTy b X T) (\ o -> overty-prop b X T)) ;
+
+-- Res depends on the map only up to the proposition OverMap
+res-irr (Y : Tel) (T' : C.Ty (ctx Y)) (X : Tel) (T : C.Ty (ctx X)) (m m' : OverMap Y T' X T)
+    (c : Struct X T) : Id (Struct Y T') (Res Y T' X T m c) (Res Y T' X T m' c) =
+  apH (\ n -> Res Y T' X T n c) (overmap-prop Y T' X T m m') ;
+
+------------------------------------------------------------------------
+-- neutral families form a presheaf: precomposition
+
+-- restricting along a' <= a' itself: the proofs of the order agree
+nef-id (a : TPt) (e : Points.Le a a) (k : NeF a) : Id (NeF a) (nef-res a a e k) k =
+  FS.funext TPt (\ a' -> Points.Le a' a -> Nf a') (nef-res a a e k) k (\ a' ->
+    FS.funext (Points.Le a' a) (\ e' -> Nf a') (nef-res a a e k a') (k a') (\ e' ->
+      apH (k a') (le-is-prop a' a (le-trans a' a a e' e) e'))) ;
+
+nef-o (a b c : TPt) (e1 : Points.Le a b) (e2 : Points.Le b c) (e3 : Points.Le a c) (k : NeF c) :
+    Id (NeF a) (nef-res a c e3 k) (nef-res a b e1 (nef-res b c e2 k)) =
+  FS.funext TPt (\ a' -> Points.Le a' a -> Nf a') (nef-res a c e3 k) (nef-res a b e1 (nef-res b c e2 k)) (\ a' ->
+    FS.funext (Points.Le a' a) (\ e' -> Nf a') (nef-res a c e3 k a') (nef-res a b e1 (nef-res b c e2 k) a') (\ e' ->
+      apH (k a') (le-is-prop a' c (le-trans a' a c e' e3) (le-trans a' b c (le-trans a' a b e' e1) e2)))) ;
+
+-- the structure of a neutral type, given its normal types
+neStruct (X : Tel) (T : C.Ty (ctx X)) (K : KFam X T) : Struct X T =
+  (\ a o -> (CS.nefV a,(\ k -> k a (le-refl a),\ k -> k)),
+   (\ a b oa ob e k -> nef-res a b e k,
+    ((\ a o e k -> nef-id a e k,
+      (\ a b d oa ob od e1 e2 e3 k -> nef-o a b d e1 e2 e3 k,
+       \ a b oa ob e k -> refl (nef-res a b e k))),
+     K))) ;

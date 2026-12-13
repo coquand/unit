@@ -1,0 +1,175 @@
+-- ElemCode.seg: the elements of a type of the term model form an
+-- iterative set, whose index type IS the set of elements (elV).
+--
+-- Informal account.  Trees are coded injectively by iterative sets
+-- (as core/Cat.seg: leaf n = <0, n>, node s t = <1, <s, t>>), so raw
+-- expressions are too, through RawCode.enc.  An element t of El c T is
+-- coded by the iterative set of the codes of the raw terms of its
+-- representatives (elemV).  This code is injective: if t and t' have the
+-- same code, a representative r of t has its raw term a in the code of
+-- t', so a is the raw term of a representative r' of t'; two
+-- representatives with the same raw term have the same class (clsEl-eq,
+-- at the reflexivity derivation), so t = t'.  elV c T is then the
+-- iterative set with index type El c T and these codes as elements.
+level l ;
+open Base ; open Prelude[l] ;
+module P1 = Prelude[l+] ;
+module W = VM.IterativeSets[l] ;
+module B = BoundedSyntax[N] ;
+open B.GAT[l] ;
+open RawCode[l] ;
+open I.InitQuot[l] ;
+open I.InitSorts[l] ;
+
+------------------------------------------------------------------------
+-- trees as iterative sets
+
+treeV : Tree -> W.V = split {
+  leaf n -> W.pairV (W.num zero) (W.num n) ;
+  node s t | es et -> W.pairV (W.num (suc zero)) (W.pairV es et) } ;
+
+FZ : Nat -> U l = split { zero -> Top ; suc n -> Empty } ;
+
+zero-suc (n : Nat) (P : Id Nat zero (suc n)) : Empty = subst Nat (\ m -> FZ m) zero (suc n) P tt ;
+
+node-eq (s t s' t' : Tree) (ps : Id Tree s s') (pt : Id Tree t t') : Id Tree (node s t) (node s' t') =
+  trans Tree (node s t) (node s' t) (node s' t')
+    (ap Tree Tree (\ x -> node x t) s s' ps) (ap Tree Tree (\ y -> node s' y) t t' pt) ;
+
+-- the case  node , node  of treeV-inj, given its recursive results on s, t
+treeV-inj-nn (s t s' t' : Tree)
+  (ihs : (a' : Tree) -> Id W.M (treeV s).1 (treeV a').1 -> Id Tree s a')
+  (iht : (a' : Tree) -> Id W.M (treeV t).1 (treeV a').1 -> Id Tree t a')
+  (P : Id W.M (treeV (node s t)).1 (treeV (node s' t')).1) : Id Tree (node s t) (node s' t') =
+  node-eq s t s' t' (ihs s' (W.pair-inj (treeV s) (treeV t) (treeV s') (treeV t') Q).1)
+                    (iht t' (W.pair-inj (treeV s) (treeV t) (treeV s') (treeV t') Q).2)
+ where { Q : Id W.M (W.pairV (treeV s) (treeV t)).1 (W.pairV (treeV s') (treeV t')).1 =
+           (W.pair-inj (W.num (suc zero)) (W.pairV (treeV s) (treeV t))
+                       (W.num (suc zero)) (W.pairV (treeV s') (treeV t')) P).2 ; } ;
+
+treeV-inj : W.Inj Tree treeV = split {
+  leaf m -> split {
+    leaf n -> \ P -> ap Nat Tree (\ k -> leaf k) m n
+                        (W.num-inj m n (W.pair-inj (W.num zero) (W.num m) (W.num zero) (W.num n) P).2) ;
+    node c d -> \ P -> absurd (Id Tree (leaf m) (node c d))
+                        (zero-suc zero (W.num-inj zero (suc zero)
+                           (W.pair-inj (W.num zero) (W.num m) (W.num (suc zero)) (W.pairV (treeV c) (treeV d)) P).1)) } ;
+  node s t | ih-s ih-t -> split {
+    leaf n -> \ P -> absurd (Id Tree (node s t) (leaf n))
+                        (zero-suc zero (W.num-inj zero (suc zero)
+                           (P1.sym W.M (W.num (suc zero)).1 (W.num zero).1
+                              (W.pair-inj (W.num (suc zero)) (W.pairV (treeV s) (treeV t)) (W.num zero) (W.num n) P).1))) ;
+    node c d -> treeV-inj-nn s t c d ih-s ih-t } } ;
+
+-- raw expressions as iterative sets
+rawV (g : GE) : W.V = treeV (enc g) ;
+
+rawV-inj : W.Inj GE rawV = \ g g' p -> enc-inj g g' (treeV-inj (enc g) (enc g') p) ;
+
+------------------------------------------------------------------------
+-- elements of the term model as iterative sets
+
+-- the raw terms of the representatives of t
+Terms (c : Ctx) (T : Ty c) (t : El c T) : U l =
+  (a : GE) * Sq ((r : RepEl c T t) * Id GE (rea c T t r) a) ;
+
+terms-inj (c : Ctx) (T : Ty c) (t : El c T) : W.Inj (Terms c T t) (\ x -> rawV x.1) = \ x y p ->
+  Sigma-eq GE (\ a -> Sq ((r : RepEl c T t) * Id GE (rea c T t r) a)) x.1 y.1 x.2 y.2
+    (rawV-inj x.1 y.1 p) (sq-prop ((r : RepEl c T t) * Id GE (rea c T t r) y.1)) ;
+
+elemV (c : Ctx) (T : Ty c) (t : El c T) : W.V = W.mkV (Terms c T t) (\ x -> rawV x.1) (terms-inj c T t) ;
+
+-- two representatives with the same raw term have the same class
+same-term (c : Ctx) (T : Ty c) (t t' : El c T) (r : RepEl c T t) (r' : RepEl c T t')
+  (e : Id GE (rea c T t r) (rea c T t' r')) : Id (El c T) t t' =
+  trans (El c T) t (clsEl c T (reG c T t r) (reA c T t r) (rea c T t r) (reH c T t r) (reHA c T t r)
+      (reW c T t r) (reP c T t r) (reT c T t r)) t'
+    (sym (El c T) (clsEl c T (reG c T t r) (reA c T t r) (rea c T t r) (reH c T t r) (reHA c T t r)
+      (reW c T t r) (reP c T t r) (reT c T t r)) t (reE c T t r))
+    (trans (El c T)
+      (clsEl c T (reG c T t r) (reA c T t r) (rea c T t r) (reH c T t r) (reHA c T t r)
+        (reW c T t r) (reP c T t r) (reT c T t r))
+      (clsEl c T (reG c T t' r') (reA c T t' r') (rea c T t' r') (reH c T t' r') (reHA c T t' r')
+        (reW c T t' r') (reP c T t' r') (reT c T t' r'))
+      t'
+      (clsEl-eq c T (reG c T t r) (reA c T t r) (rea c T t r) (reH c T t r) (reHA c T t r)
+        (reW c T t r) (reP c T t r) (reT c T t r)
+        (reG c T t' r') (reA c T t' r') (rea c T t' r') (reH c T t' r') (reHA c T t' r')
+        (reW c T t' r') (reP c T t' r') (reT c T t' r')
+        (subst GE (\ z -> Pf (gjeqtm (reG c T t r) (rea c T t r) z (reA c T t r)))
+          (rea c T t r) (rea c T t' r') e
+          (pf-map (gjtm (reG c T t r) (rea c T t r) (reA c T t r))
+            (gjeqtm (reG c T t r) (rea c T t r) (rea c T t r) (reA c T t r))
+            (\ k -> gm-refl (reG c T t r) (rea c T t r) (reA c T t r) k) (reH c T t r))))
+      (reE c T t' r')) ;
+
+module ElemInj (c : Ctx) (T : Ty c) (t t' : El c T) (p : Id W.M (elemV c T t).1 (elemV c T t').1) {
+  goal-prop : isProp (Id (El c T) t t') = isSetEl c T t t' ;
+  -- from a representative r of t, the raw term of r is the raw term of a representative of t'
+  at (r : RepEl c T t) : Id (El c T) t t' =
+    sq-rec ((r' : RepEl c T t') * Id GE (rea c T t' r') y.1) (Id (El c T) t t') goal-prop
+      (\ q -> same-term c T t t' r q.1
+        (sym GE (rea c T t' q.1) (rea c T t r)
+          (trans GE (rea c T t' q.1) y.1 (rea c T t r) q.2 (rawV-inj y.1 (rea c T t r) m.2))))
+      y.2
+   where {
+    x : Terms c T t = (rea c T t r, sq ((r0 : RepEl c T t) * Id GE (rea c T t r0) (rea c T t r)) (r, refl (rea c T t r))) ;
+    m : W.Mem (rawV (rea c T t r)).1 (elemV c T t').1 = W.memT (elemV c T t).1 (elemV c T t').1 p x ;
+    y : Terms c T t' = m.1 ;
+   } ;
+  result : Id (El c T) t t' = sq-rec (RepEl c T t) (Id (El c T) t t') goal-prop at (rep-el c T t) ;
+} ;
+
+elemV-inj (c : Ctx) (T : Ty c) : W.Inj (El c T) (elemV c T) = \ t t' p -> ElemInj[c,T,t,t',p].result ;
+
+-- the elements of T as an iterative set: its index type is El c T
+elV (c : Ctx) (T : Ty c) : W.V = W.mkV (El c T) (elemV c T) (elemV-inj c T) ;
+
+elV-Ix (c : Ctx) (T : Ty c) : Id (U l) (W.Ix (elV c T)) (El c T) = refl (El c T) ;
+
+------------------------------------------------------------------------
+-- types of the term model as iterative sets, in the same way: a type is
+-- coded by the raw types of its representatives
+
+TypesOf (c : Ctx) (T : Ty c) : U l =
+  (A : GE) * Sq ((r : RepTy c T) * Id GE (rtA c T r) A) ;
+
+types-inj (c : Ctx) (T : Ty c) : W.Inj (TypesOf c T) (\ x -> rawV x.1) = \ x y p ->
+  Sigma-eq GE (\ A -> Sq ((r : RepTy c T) * Id GE (rtA c T r) A)) x.1 y.1 x.2 y.2
+    (rawV-inj x.1 y.1 p) (sq-prop ((r : RepTy c T) * Id GE (rtA c T r) y.1)) ;
+
+typeV (c : Ctx) (T : Ty c) : W.V = W.mkV (TypesOf c T) (\ x -> rawV x.1) (types-inj c T) ;
+
+-- representatives of T and T' with the same raw type give T = T'
+same-ty-raw (c : Ctx) (T T' : Ty c) (r : RepTy c T) (r' : RepTy c T')
+    (e : Id GE (rtA c T r) (rtA c T' r')) : Id (Ty c) T T' =
+  trans (Ty c) T (clsTy c (rtG c T r) (rtA c T r) (rtH c T r) (rtW c T r) (rtP c T r)) T'
+    (sym (Ty c) (clsTy c (rtG c T r) (rtA c T r) (rtH c T r) (rtW c T r) (rtP c T r)) T (rtE c T r))
+    (trans (Ty c) (clsTy c (rtG c T r) (rtA c T r) (rtH c T r) (rtW c T r) (rtP c T r))
+      (clsTy c (rtG c T' r') (rtA c T' r') (rtH c T' r') (rtW c T' r') (rtP c T' r')) T'
+      (subst GE (\ z -> (hz : Pf (gjty (rtG c T' r') z)) ->
+          Id (Ty c) (clsTy c (rtG c T r) (rtA c T r) (rtH c T r) (rtW c T r) (rtP c T r))
+            (clsTy c (rtG c T' r') z hz (rtW c T' r') (rtP c T' r')))
+        (rtA c T r) (rtA c T' r') e
+        (\ hz -> clsTy-move c (rtG c T r) (rtA c T r) (rtH c T r) (rtW c T r) (rtP c T r)
+          (rtG c T' r') hz (rtW c T' r') (rtP c T' r'))
+        (rtH c T' r'))
+      (rtE c T' r')) ;
+
+module TypeInj (c : Ctx) (T T' : Ty c) (p : Id W.M (typeV c T).1 (typeV c T').1) {
+  goal-prop : isProp (Id (Ty c) T T') = isSetTy c T T' ;
+  at (r : RepTy c T) : Id (Ty c) T T' =
+    sq-rec ((r' : RepTy c T') * Id GE (rtA c T' r') y.1) (Id (Ty c) T T') goal-prop
+      (\ q -> same-ty-raw c T T' r q.1
+        (sym GE (rtA c T' q.1) (rtA c T r)
+          (trans GE (rtA c T' q.1) y.1 (rtA c T r) q.2 (rawV-inj y.1 (rtA c T r) m.2))))
+      y.2
+   where {
+    x : TypesOf c T = (rtA c T r, sq ((r0 : RepTy c T) * Id GE (rtA c T r0) (rtA c T r)) (r, refl (rtA c T r))) ;
+    m : W.Mem (rawV (rtA c T r)).1 (typeV c T').1 = W.memT (typeV c T).1 (typeV c T').1 p x ;
+    y : TypesOf c T' = m.1 ;
+   } ;
+  result : Id (Ty c) T T' = sq-rec (RepTy c T) (Id (Ty c) T T') goal-prop at (rep-ty c T) ;
+} ;
+
+typeV-inj (c : Ctx) : W.Inj (Ty c) (typeV c) = \ T T' p -> TypeInj[c,T,T',p].result ;

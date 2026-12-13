@@ -1,0 +1,105 @@
+-- Coding.seg (PLAN-NBE §3): the sets the structures quantify over, as
+-- iterative sets of any level s >= l whose index types are these sets on
+-- the nose.  Free names l, N, M, encTy, injTy, encEl, injEl.
+--
+-- A type A : U l with an injective map into V[s] is the index type of
+-- mkV A f inj.  The maps: types and elements of M by the parameters
+-- encTy, encEl lifted to level s (liftV is injective), raw expressions by
+-- their trees (ElemCode.rawV), Nat by num, propositions by the constant
+-- map, pairs by pairV (sig-inj).  Then telescopes, terms, points, normal
+-- forms and neutral families are coded; SigV, PiV of codes made by mkV have
+-- the Sigma and Pi types as index types, so all equalities below are refl.
+level s ;
+constraint l <= s ;
+open Base ; open Prelude[s] ;
+open S.TEInterpBase ; open S.TEDenote ;
+module B = BoundedSyntax[N] ;
+open B.GAT[l] ;
+open Telescopes ; open Points ;
+module W = VM.IterativeSets[s] ;
+module L0 = VM.IterativeSetLift[l,s] ;
+module W0 = VM.IterativeSets[l] ;
+
+------------------------------------------------------------------------
+-- injective maps into V[s]
+
+-- a dependent pair is coded by the pair of codes (as in SigV)
+sig-inj (A : U s) (B : A -> U s) (fA : A -> W.V) (iA : W.Inj A fA)
+    (fB : (a : A) -> B a -> W.V) (iB : (a : A) -> W.Inj (B a) (fB a)) :
+    W.Inj ((a : A) * B a) (\ x -> W.pairV (fA x.1) (fB x.1 x.2)) = \ x y P ->
+  aux x.1 y.1 (iA x.1 y.1 (W.pair-inj (fA x.1) (fB x.1 x.2) (fA y.1) (fB y.1 y.2) P).1)
+    x.2 y.2 (W.pair-inj (fA x.1) (fB x.1 x.2) (fA y.1) (fB y.1 y.2) P).2
+ where {
+  aux (a a' : A) (p : Id A a a') : (b : B a) (b' : B a') ->
+      Id W.M (fB a b).1 (fB a' b').1 -> Id ((z : A) * B z) (a,b) (a',b') =
+    idJ A a (\ a1 p1 -> (b : B a) (b' : B a1) -> Id W.M (fB a b).1 (fB a1 b').1 -> Id ((z : A) * B z) (a,b) (a1,b'))
+      (\ b b' Q -> ap (B a) ((z : A) * B z) (\ u -> (a,u)) b b' (iB a b b' Q)) a' p ;
+ } ;
+
+-- a proposition is coded by the constant map
+propV (P : U s) (pP : isProp P) : W.V = W.mkV P (\ x -> W.emptyV) (\ x y Q -> pP x y) ;
+
+------------------------------------------------------------------------
+-- the sorts of M and raw expressions, at level s
+
+encTyS (G : C.Ctx) (T : C.Ty G) : W.V = L0.liftV (encTy G T) ;
+
+injTyS (G : C.Ctx) : W.Inj (C.Ty G) (encTyS G) = \ T T' P ->
+  injTy G T T' (L0.liftV-inj (encTy G T) (encTy G T') P) ;
+
+encElS (G : C.Ctx) (A : C.Ty G) (t : C.El G A) : W.V = L0.liftV (encEl G A t) ;
+
+injElS (G : C.Ctx) (A : C.Ty G) : W.Inj (C.El G A) (encElS G A) = \ t t' P ->
+  injEl G A t t' (L0.liftV-inj (encEl G A t) (encEl G A t') P) ;
+
+tyV (G : C.Ctx) : W.V = W.mkV (C.Ty G) (encTyS G) (injTyS G) ;
+
+elV (G : C.Ctx) (A : C.Ty G) : W.V = W.mkV (C.El G A) (encElS G A) (injElS G A) ;
+
+geV : W.V = W.mkV GE (\ g -> L0.liftV (ElemCode[l].rawV g))
+  (\ g g' P -> ElemCode[l].rawV-inj g g' (L0.liftV-inj (ElemCode[l].rawV g) (ElemCode[l].rawV g') P)) ;
+
+------------------------------------------------------------------------
+-- telescopes
+
+layerEnc : (k : Nat) -> (layer k).carrier -> W.V = split {
+  zero -> \ w -> W.emptyV ;
+  suc k | r -> \ w -> W.pairV (r w.1) (encTyS ((layer k).at w.1) w.2) } ;
+
+layerInj : (k : Nat) -> W.Inj ((layer k).carrier) (layerEnc k) = split {
+  zero -> \ w w' P -> isTop w w' ;
+  suc k | r -> sig-inj ((layer k).carrier) (\ g -> C.Ty ((layer k).at g)) (layerEnc k) r
+    (\ g -> encTyS ((layer k).at g)) (\ g -> injTyS ((layer k).at g)) } ;
+
+telV : W.V = W.mkV Tel (\ X -> W.pairV (W.num X.1) (layerEnc X.1 X.2))
+  (sig-inj Nat (\ k -> (layer k).carrier) W.num (\ m n P -> W.num-inj m n P) layerEnc layerInj) ;
+
+------------------------------------------------------------------------
+-- terms, points, normal forms, neutral families
+
+termV (Z : Tel) : W.V = W.SigV (tyV (ctx Z)) (\ T -> elV (ctx Z) T) ;
+
+tptV : W.V = W.SigV telV termV ;
+
+typtV : W.V = W.SigV telV (\ Z -> tyV (ctx Z)) ;
+
+leV (a b : TPt) : W.V = propV (Points.Le a b) (le-is-prop a b) ;
+
+overV (b : TyPt) (X : Tel) (T : C.Ty (ctx X)) : W.V = propV (OverTy b X T) (overty-prop b X T) ;
+
+homV (Y X : Tel) : W.V = propV (Hom Y X) (hom-prop Y X) ;
+
+tmdown-prop (t : GE) (a : TPt) : isProp (TmDown t a.1 a.2.1 a.2.2) =
+  denotes-prop ((meaning t).term-at a.1) (term-set a.1) a.2 ;
+
+tydown-prop (K : GE) (b : TyPt) : isProp (TyDown K b.1 b.2) =
+  denotes-prop ((meaning K).type-at b.1) (C.isSetTy (ctx b.1)) b.2 ;
+
+nfV (a : TPt) : W.V = W.SigV geV (\ t -> propV (TmDown t a.1 a.2.1 a.2.2) (tmdown-prop t a)) ;
+
+nftyV (b : TyPt) : W.V = W.SigV geV (\ K -> propV (TyDown K b.1 b.2) (tydown-prop K b)) ;
+
+nefV (a : TPt) : W.V = W.PiV tptV (\ a' -> W.PiV (leV a' a) (\ e -> nfV a')) ;
+
+-- by definition, the index types are the sets
+nefV-Ix (a : TPt) : Id (U s) (W.Ix (nefV a)) (NeF a) = refl (NeF a) ;

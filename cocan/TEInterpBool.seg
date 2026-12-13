@@ -1,0 +1,244 @@
+-- TEInterpBool.seg (cocan fork, PLAN-N2): the denotations of N2, tt2,
+-- ff2 and if2, and soundness of the eleven N2 rules.  The eliminator is
+-- interpreted over g.N2 (if-down: the guard of eval-if-at at refl); a
+-- rule whose conclusion lives over G.N2 is proved over the extension of a
+-- witness of G, and moved to any denotation of G.N2 by at-context.  The
+-- substitution rule uses the record's paths: cast-lift along N2-nat is
+-- n2up, and a branch moved along s is brMv.
+open Base ; open Prelude[l] ; open Paths[l] ;
+open TEInterpBase ; open TEDenote ; open TEInterpIntro ; open TEInterpJudgement ; open B.GAT[ls] ;
+
+n2 (g : Tel) : C.Ty (ctx g) = M.bools.N2 (ctx g) ;
+tt-at (g : Tel) : C.El (ctx g) (n2 g) = M.bools.tt2 (ctx g) ;
+ff-at (g : Tel) : C.El (ctx g) (n2 g) = M.bools.ff2 (ctx g) ;
+gN (g : Tel) : Tel = extend g (n2 g) ;
+BrT (g : Tel) (Cm : C.Ty (ctx (gN g))) (b : C.El (ctx g) (n2 g)) : C.Ty (ctx g) = M.bools.BrT (ctx g) Cm b ;
+
+------------------------------------------------------------------------
+-- denotations
+
+bool-down (g : Tel) : TyDown gbool g (n2 g) = return-denotes (n2 g) ;
+tt-down (g : Tel) : TmDown gtt g (n2 g) (tt-at g) = return-denotes (n2 g,tt-at g) ;
+ff-down (g : Tel) : TmDown gff g (n2 g) (ff-at g) = return-denotes (n2 g,ff-at g) ;
+ext-bool-down (G : GE) (g : Tel) (hg : CtxDown G g) : CtxDown (gext G gbool) (gN g) =
+  ext-down G gbool g (n2 g) hg (bool-down g) ;
+
+-- the type of a branch denotes the branch type of the record
+br-down (C0 b0 : GE) (g : Tel) (Cm : C.Ty (ctx (gN g))) (b : C.El (ctx g) (n2 g))
+    (hC : TyDown C0 (gN g) Cm) (hb : TmDown b0 g (n2 g) b) : TyDown (gsb C0 (gsec gbool b0)) g (BrT g Cm b) =
+  ty-sub-down C0 (gsec gbool b0) g (gN g) Cm (C.sec (ctx g) (n2 g) b) hC
+    (sec-down gbool b0 g (n2 g) b (bool-down g) hb) ;
+
+if-down (C0 c0 c1 : GE) (g : Tel) (Cm : C.Ty (ctx (gN g)))
+    (v0 : C.El (ctx g) (BrT g Cm (tt-at g))) (v1 : C.El (ctx g) (BrT g Cm (ff-at g)))
+    (hC : TyDown C0 (gN g) Cm) (h0 : TmDown c0 g (BrT g Cm (tt-at g)) v0) (h1 : TmDown c1 g (BrT g Cm (ff-at g)) v1) :
+    TmDown (gif C0 c0 c1) (gN g) Cm (M.bools.if2 (ctx g) Cm v0 v1) =
+  bind-denotes (guard (Id (C.Ty (ctx g)) (n2 g) (n2 g)) (C.isSetTy (ctx g) (n2 g) (n2 g)) (\ e -> e))
+    (\ e -> bind (eval-if-N2 (meaning C0) (meaning c0) (meaning c1) g) (\ t ->
+      return (subst (C.Ty (ctx g)) (\ Y -> Term (extend g Y)) (n2 g) (n2 g) e t)))
+    (refl (n2 g)) w (refl (n2 g),refl (refl (n2 g)))
+    (bind-denotes (eval-if-N2 (meaning C0) (meaning c0) (meaning c1) g)
+      (\ t -> return (subst (C.Ty (ctx g)) (\ Y -> Term (extend g Y)) (n2 g) (n2 g) (refl (n2 g)) t))
+      w w inner (return-denotes w))
+ where {
+  w : Term (gN g) = (Cm,M.bools.if2 (ctx g) Cm v0 v1) ;
+  inner : Denotes (eval-if-N2 (meaning C0) (meaning c0) (meaning c1) g) w =
+    bind-denotes ((meaning C0).type-at (gN g))
+      (\ Cm' -> bind (term-check (meaning c0) g (BrT g Cm' (tt-at g))) (\ v0' ->
+        bind (term-check (meaning c1) g (BrT g Cm' (ff-at g))) (\ v1' ->
+          return (Cm',M.bools.if2 (ctx g) Cm' v0' v1'))))
+      Cm w hC
+      (bind-denotes (term-check (meaning c0) g (BrT g Cm (tt-at g)))
+        (\ v0' -> bind (term-check (meaning c1) g (BrT g Cm (ff-at g))) (\ v1' ->
+          return (Cm,M.bools.if2 (ctx g) Cm v0' v1')))
+        v0 w (check-down c0 g (BrT g Cm (tt-at g)) v0 h0)
+        (map-down (term-check (meaning c1) g (BrT g Cm (ff-at g))) (\ v1' -> (Cm,M.bools.if2 (ctx g) Cm v0 v1'))
+          v1 (check-down c1 g (BrT g Cm (ff-at g)) v1 h1))) ;
+ } ;
+
+------------------------------------------------------------------------
+-- formation and introduction
+
+case-gt-bool (G : GE) (r : SoundJ (gjwf G)) : SoundJ (gjty G gbool) =
+  (r,\ g hg -> (n2 g,bool-down g)) ;
+
+case-gm-tt (G : GE) (r : SoundJ (gjwf G)) : SoundJ (gjtm G gtt gbool) =
+  (r,\ g hg -> (n2 g,(bool-down g,(tt-at g,tt-down g)))) ;
+
+case-gm-ff (G : GE) (r : SoundJ (gjwf G)) : SoundJ (gjtm G gff gbool) =
+  (r,\ g hg -> (n2 g,(bool-down g,(ff-at g,ff-down g)))) ;
+
+case-ge-bool-sb (D G s : GE) (r : SoundJ (gjsub D s G)) : SoundJ (gjeqty D (gsb gbool s) gbool) =
+  (r.1,\ d hd -> build d (r.2.2 d g hd r.2.1.2))
+ where {
+  g : Tel = r.2.1.1 ;
+  build (d : Tel) (f : SubValue d g s) : TypeEquality d (gsb gbool s) gbool =
+    same-type d (gsb gbool s) gbool (C.subT (ctx d) (ctx g) (n2 g) f.1) (n2 d)
+      (ty-sub-down gbool s d g (n2 g) f.1 (bool-down g) f.2) (bool-down d) (M.bools.N2-nat (ctx d) (ctx g) f.1) ;
+ } ;
+
+case-gm-tt-sb (D G s : GE) (r : SoundJ (gjsub D s G)) : SoundJ (gjeqtm D (gsb gtt s) gtt gbool) =
+  (r.1,\ d hd -> build d (r.2.2 d g hd r.2.1.2))
+ where {
+  g : Tel = r.2.1.1 ;
+  build (d : Tel) (f : SubValue d g s) : TermEquality d gbool (gsb gtt s) gtt =
+    same-term d gbool (gsb gtt s) gtt
+      (C.subT (ctx d) (ctx g) (n2 g) f.1,C.subt (ctx d) (ctx g) (n2 g) (tt-at g) f.1) (n2 d,tt-at d) (bool-down d)
+      (tm-sub-down gtt s d g (n2 g) (tt-at g) f.1 (tt-down g) f.2) (tt-down d)
+      (term-path d (C.subT (ctx d) (ctx g) (n2 g) f.1) (n2 d) (C.subt (ctx d) (ctx g) (n2 g) (tt-at g) f.1) (tt-at d)
+        (M.bools.N2-nat (ctx d) (ctx g) f.1) (M.bools.tt2-nat (ctx d) (ctx g) f.1)) ;
+ } ;
+
+case-gm-ff-sb (D G s : GE) (r : SoundJ (gjsub D s G)) : SoundJ (gjeqtm D (gsb gff s) gff gbool) =
+  (r.1,\ d hd -> build d (r.2.2 d g hd r.2.1.2))
+ where {
+  g : Tel = r.2.1.1 ;
+  build (d : Tel) (f : SubValue d g s) : TermEquality d gbool (gsb gff s) gff =
+    same-term d gbool (gsb gff s) gff
+      (C.subT (ctx d) (ctx g) (n2 g) f.1,C.subt (ctx d) (ctx g) (n2 g) (ff-at g) f.1) (n2 d,ff-at d) (bool-down d)
+      (tm-sub-down gff s d g (n2 g) (ff-at g) f.1 (ff-down g) f.2) (ff-down d)
+      (term-path d (C.subT (ctx d) (ctx g) (n2 g) f.1) (n2 d) (C.subt (ctx d) (ctx g) (n2 g) (ff-at g) f.1) (ff-at d)
+        (M.bools.N2-nat (ctx d) (ctx g) f.1) (M.bools.ff2-nat (ctx d) (ctx g) f.1)) ;
+ } ;
+
+------------------------------------------------------------------------
+-- the eliminator: its data over g.N2
+
+module IfData (G C0 c0 c1 : GE) (rC : SoundJ (gjty (gext G gbool) C0))
+    (r0 : SoundJ (gjtm G c0 (gsb C0 (gsec gbool gtt)))) (r1 : SoundJ (gjtm G c1 (gsb C0 (gsec gbool gff))))
+    (g : Tel) (hg : CtxDown G g) {
+  Cm : TypeValue (gN g) C0 = rC.2 (gN g) (ext-bool-down G g hg) ;
+  u0 : TermAt g (BrT g Cm.1 (tt-at g)) c0 =
+    at-type g (gsb C0 (gsec gbool gtt)) c0 (BrT g Cm.1 (tt-at g)) (br-down C0 gtt g Cm.1 (tt-at g) Cm.2 (tt-down g))
+      (r0.2 g hg) ;
+  u1 : TermAt g (BrT g Cm.1 (ff-at g)) c1 =
+    at-type g (gsb C0 (gsec gbool gff)) c1 (BrT g Cm.1 (ff-at g)) (br-down C0 gff g Cm.1 (ff-at g) Cm.2 (ff-down g))
+      (r1.2 g hg) ;
+  v : C.El (ctx (gN g)) Cm.1 = M.bools.if2 (ctx g) Cm.1 u0.1 u1.1 ;
+  hv : TmDown (gif C0 c0 c1) (gN g) Cm.1 v = if-down C0 c0 c1 g Cm.1 u0.1 u1.1 Cm.2 u0.2 u1.2 ;
+} ;
+
+case-gm-if (G C0 c0 c1 : GE) (rC : SoundJ (gjty (gext G gbool) C0))
+    (r0 : SoundJ (gjtm G c0 (gsb C0 (gsec gbool gtt)))) (r1 : SoundJ (gjtm G c1 (gsb C0 (gsec gbool gff)))) :
+    SoundJ (gjtm (gext G gbool) (gif C0 c0 c1) C0) =
+  (w,\ g' hg' -> at-context (gext G gbool) (\ x -> TermValue x C0 (gif C0 c0 c1)) w
+     (IfData[G,C0,c0,c1,rC,r0,r1,g,r0.1.2].Cm.1,(IfData[G,C0,c0,c1,rC,r0,r1,g,r0.1.2].Cm.2,(IfData[G,C0,c0,c1,rC,r0,r1,g,r0.1.2].v,IfData[G,C0,c0,c1,rC,r0,r1,g,r0.1.2].hv))) g' hg')
+ where {
+  g : Tel = r0.1.1 ;
+  w : CtxValue (gext G gbool) = (gN g,ext-bool-down G g r0.1.2) ;
+ } ;
+
+case-gm-if-tt (G C0 c0 c1 : GE) (rC : SoundJ (gjty (gext G gbool) C0))
+    (r0 : SoundJ (gjtm G c0 (gsb C0 (gsec gbool gtt)))) (r1 : SoundJ (gjtm G c1 (gsb C0 (gsec gbool gff)))) :
+    SoundJ (gjeqtm G (gsb (gif C0 c0 c1) (gsec gbool gtt)) c0 (gsb C0 (gsec gbool gtt))) =
+  (r0.1,\ g hg -> build g hg)
+ where {
+  build (g : Tel) (hg : CtxDown G g) : TermEquality g (gsb C0 (gsec gbool gtt)) (gsb (gif C0 c0 c1) (gsec gbool gtt)) c0 =
+    same-term g (gsb C0 (gsec gbool gtt)) (gsb (gif C0 c0 c1) (gsec gbool gtt)) c0
+      (B0,C.subt (ctx g) (ctx (gN g)) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].v sc) (B0,IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.1)
+      (br-down C0 gtt g IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 (tt-at g) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.2 (tt-down g))
+      (tm-sub-down (gif C0 c0 c1) (gsec gbool gtt) g (gN g) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].v sc IfData[G,C0,c0,c1,rC,r0,r1,g,hg].hv
+        (sec-down gbool gtt g (n2 g) (tt-at g) (bool-down g) (tt-down g)))
+      IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.2
+      (term-path g B0 B0 (C.subt (ctx g) (ctx (gN g)) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].v sc) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.1 (refl B0)
+        (M.bools.if2-tt (ctx g) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.1))
+   where {
+    sc : C.Sub (ctx g) (ctx (gN g)) = C.sec (ctx g) (n2 g) (tt-at g) ;
+    B0 : C.Ty (ctx g) = BrT g IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 (tt-at g) ;
+   } ;
+ } ;
+
+case-gm-if-ff (G C0 c0 c1 : GE) (rC : SoundJ (gjty (gext G gbool) C0))
+    (r0 : SoundJ (gjtm G c0 (gsb C0 (gsec gbool gtt)))) (r1 : SoundJ (gjtm G c1 (gsb C0 (gsec gbool gff)))) :
+    SoundJ (gjeqtm G (gsb (gif C0 c0 c1) (gsec gbool gff)) c1 (gsb C0 (gsec gbool gff))) =
+  (r0.1,\ g hg -> build g hg)
+ where {
+  build (g : Tel) (hg : CtxDown G g) : TermEquality g (gsb C0 (gsec gbool gff)) (gsb (gif C0 c0 c1) (gsec gbool gff)) c1 =
+    same-term g (gsb C0 (gsec gbool gff)) (gsb (gif C0 c0 c1) (gsec gbool gff)) c1
+      (B1,C.subt (ctx g) (ctx (gN g)) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].v sc) (B1,IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.1)
+      (br-down C0 gff g IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 (ff-at g) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.2 (ff-down g))
+      (tm-sub-down (gif C0 c0 c1) (gsec gbool gff) g (gN g) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].v sc IfData[G,C0,c0,c1,rC,r0,r1,g,hg].hv
+        (sec-down gbool gff g (n2 g) (ff-at g) (bool-down g) (ff-down g)))
+      IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.2
+      (term-path g B1 B1 (C.subt (ctx g) (ctx (gN g)) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].v sc) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.1 (refl B1)
+        (M.bools.if2-ff (ctx g) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.1))
+   where {
+    sc : C.Sub (ctx g) (ctx (gN g)) = C.sec (ctx g) (n2 g) (ff-at g) ;
+    B1 : C.Ty (ctx g) = BrT g IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 (ff-at g) ;
+   } ;
+ } ;
+
+case-gm-eif (G C0 C1 c0 c0' c1 c1' : GE) (rC : SoundJ (gjty (gext G gbool) C0))
+    (r0 : SoundJ (gjtm G c0 (gsb C0 (gsec gbool gtt)))) (r1 : SoundJ (gjtm G c1 (gsb C0 (gsec gbool gff))))
+    (eC : SoundJ (gjeqty (gext G gbool) C0 C1))
+    (e0 : SoundJ (gjeqtm G c0 c0' (gsb C0 (gsec gbool gtt)))) (e1 : SoundJ (gjeqtm G c1 c1' (gsb C0 (gsec gbool gff)))) :
+    SoundJ (gjeqtm (gext G gbool) (gif C0 c0 c1) (gif C1 c0' c1') C0) =
+  (w,\ g' hg' -> at-context (gext G gbool) (\ x -> TermEquality x C0 (gif C0 c0 c1) (gif C1 c0' c1')) w val g' hg')
+ where {
+  g : Tel = r0.1.1 ;
+  hg : CtxDown G g = r0.1.2 ;
+  w : CtxValue (gext G gbool) = (gN g,ext-bool-down G g hg) ;
+  Cm : TypeEquality (gN g) C0 C1 = eC.2 (gN g) (ext-bool-down G g hg) ;
+  v0 : (u : C.El (ctx g) (BrT g Cm.1 (tt-at g))) * (TmDown c0 g (BrT g Cm.1 (tt-at g)) u * TmDown c0' g (BrT g Cm.1 (tt-at g)) u) =
+    equal-at-type g (gsb C0 (gsec gbool gtt)) c0 c0' (BrT g Cm.1 (tt-at g))
+      (br-down C0 gtt g Cm.1 (tt-at g) Cm.2.1 (tt-down g)) (e0.2 g hg) ;
+  v1 : (u : C.El (ctx g) (BrT g Cm.1 (ff-at g))) * (TmDown c1 g (BrT g Cm.1 (ff-at g)) u * TmDown c1' g (BrT g Cm.1 (ff-at g)) u) =
+    equal-at-type g (gsb C0 (gsec gbool gff)) c1 c1' (BrT g Cm.1 (ff-at g))
+      (br-down C0 gff g Cm.1 (ff-at g) Cm.2.1 (ff-down g)) (e1.2 g hg) ;
+  val : TermEquality (gN g) C0 (gif C0 c0 c1) (gif C1 c0' c1') =
+    (Cm.1,(Cm.2.1,(M.bools.if2 (ctx g) Cm.1 v0.1 v1.1,
+      (if-down C0 c0 c1 g Cm.1 v0.1 v1.1 Cm.2.1 v0.2.1 v1.2.1,
+       if-down C1 c0' c1' g Cm.1 v0.1 v1.1 Cm.2.2 v0.2.2 v1.2.2)))) ;
+ } ;
+
+------------------------------------------------------------------------
+-- the eliminator under substitution
+
+case-gm-if-sb (D G C0 c0 c1 s : GE) (rC : SoundJ (gjty (gext G gbool) C0))
+    (r0 : SoundJ (gjtm G c0 (gsb C0 (gsec gbool gtt)))) (r1 : SoundJ (gjtm G c1 (gsb C0 (gsec gbool gff))))
+    (rs : SoundJ (gjsub D s G)) :
+    SoundJ (gjeqtm (gext D gbool) (gsb (gif C0 c0 c1) (glift gbool s))
+      (gif (gsb C0 (glift gbool s)) (gsb c0 s) (gsb c1 s)) (gsb C0 (glift gbool s))) =
+  (w,\ d' hd' -> at-context (gext D gbool) (\ x -> TermEquality x (gsb C0 (glift gbool s)) L R) w val d' hd')
+ where {
+  L : GE = gsb (gif C0 c0 c1) (glift gbool s) ;
+  R : GE = gif (gsb C0 (glift gbool s)) (gsb c0 s) (gsb c1 s) ;
+  d : Tel = rs.1.1 ;
+  hd : CtxDown D d = rs.1.2 ;
+  g : Tel = rs.2.1.1 ;
+  hg : CtxDown G g = rs.2.1.2 ;
+  w : CtxValue (gext D gbool) = (gN d,ext-bool-down D d hd) ;
+  f : SubValue d g s = rs.2.2 d g hd hg ;
+  e : Id (C.Ty (ctx d)) (C.subT (ctx d) (ctx g) (n2 g) f.1) (n2 d) = M.bools.N2-nat (ctx d) (ctx g) f.1 ;
+  up : C.Sub (ctx (gN d)) (ctx (gN g)) = cast-lift d g (n2 g) f.1 (n2 d) e ;
+  hup : SubDown (glift gbool s) (gN d) (gN g) up = lift-down-as gbool s d g (n2 g) f.1 (bool-down g) f.2 (n2 d) e ;
+  CmS : C.Ty (ctx (gN d)) = C.subT (ctx (gN d)) (ctx (gN g)) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 up ;
+  hCmS : TyDown (gsb C0 (glift gbool s)) (gN d) CmS =
+    ty-sub-down C0 (glift gbool s) (gN d) (gN g) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 up IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.2 hup ;
+  -- the branches moved along s, at the branch types of the moved motive
+  B0 : C.Ty (ctx g) = BrT g IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 (tt-at g) ;
+  B1 : C.Ty (ctx g) = BrT g IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 (ff-at g) ;
+  p0 : Id (C.Ty (ctx d)) (C.subT (ctx d) (ctx g) B0 f.1) (BrT d CmS (tt-at d)) =
+    EhrhardTEModel[l].N2Paths[C,M.bools.N2,M.bools.N2-nat].brS (ctx d) (ctx g) f.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 (tt-at g) (tt-at d)
+      (M.bools.tt2-nat (ctx d) (ctx g) f.1) ;
+  p1 : Id (C.Ty (ctx d)) (C.subT (ctx d) (ctx g) B1 f.1) (BrT d CmS (ff-at d)) =
+    EhrhardTEModel[l].N2Paths[C,M.bools.N2,M.bools.N2-nat].brS (ctx d) (ctx g) f.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 (ff-at g) (ff-at d)
+      (M.bools.ff2-nat (ctx d) (ctx g) f.1) ;
+  m0 : C.El (ctx d) (BrT d CmS (tt-at d)) = cast-term d (C.subT (ctx d) (ctx g) B0 f.1) (BrT d CmS (tt-at d)) p0
+    (C.subt (ctx d) (ctx g) B0 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.1 f.1) ;
+  m1 : C.El (ctx d) (BrT d CmS (ff-at d)) = cast-term d (C.subT (ctx d) (ctx g) B1 f.1) (BrT d CmS (ff-at d)) p1
+    (C.subt (ctx d) (ctx g) B1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.1 f.1) ;
+  hm0 : TmDown (gsb c0 s) d (BrT d CmS (tt-at d)) m0 =
+    tm-cast-down (gsb c0 s) d (C.subT (ctx d) (ctx g) B0 f.1) (BrT d CmS (tt-at d)) p0 (C.subt (ctx d) (ctx g) B0 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.1 f.1)
+      (tm-sub-down c0 s d g B0 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.1 f.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.2 f.2) ;
+  hm1 : TmDown (gsb c1 s) d (BrT d CmS (ff-at d)) m1 =
+    tm-cast-down (gsb c1 s) d (C.subT (ctx d) (ctx g) B1 f.1) (BrT d CmS (ff-at d)) p1 (C.subt (ctx d) (ctx g) B1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.1 f.1)
+      (tm-sub-down c1 s d g B1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.1 f.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.2 f.2) ;
+  lhs : C.El (ctx (gN d)) CmS = C.subt (ctx (gN d)) (ctx (gN g)) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].v up ;
+  rhs : C.El (ctx (gN d)) CmS = M.bools.if2 (ctx d) CmS m0 m1 ;
+  val : TermEquality (gN d) (gsb C0 (glift gbool s)) L R =
+    same-term (gN d) (gsb C0 (glift gbool s)) L R (CmS,lhs) (CmS,rhs) hCmS
+      (tm-sub-down (gif C0 c0 c1) (glift gbool s) (gN d) (gN g) IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].v up IfData[G,C0,c0,c1,rC,r0,r1,g,hg].hv hup)
+      (if-down (gsb C0 (glift gbool s)) (gsb c0 s) (gsb c1 s) d CmS m0 m1 hCmS hm0 hm1)
+      (term-path (gN d) CmS CmS lhs rhs (refl CmS) (M.bools.if2-nat (ctx d) (ctx g) f.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].Cm.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u0.1 IfData[G,C0,c0,c1,rC,r0,r1,g,hg].u1.1)) ;
+ } ;

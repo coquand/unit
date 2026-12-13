@@ -969,10 +969,15 @@ compareBy c structural u v =
   in if (not (same u u1) || not (same v v1)) && eqVal u1 v1 then countConv (ccCount c) 0 u1 v1 True
      else step u1 v1
  where
-  -- after a head step only strict equality is tried before the next step
+  -- after a head step the names are tried again (strict equality, or the
+  -- same definition at convertible arguments) before the next step: two
+  -- chains of definitions that meet at one definition applied to arguments
+  -- equal only up to conversion (levels of two instances of a model, e.g.
+  -- down[l] n0 and down[l+++] (zero,h) in cocan) stop there instead of
+  -- opening that definition and comparing its unfolding
   step u v = case headStep c u v of
-    Just (u2, v2) | eqVal u2 v2 -> countConv (ccCount c) 0 u2 v2 True
-                  | otherwise   -> step u2 v2
+    Just (u2, v2) | convNames c u2 v2 -> True
+                  | otherwise         -> step u2 v2
     Nothing -> structural u v
 
 -- weak head normal form without unfolding any definition: only beta,
