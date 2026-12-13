@@ -1,0 +1,75 @@
+-- The de Bruijn action preserves and reflects equality, even on open
+-- unscoped syntax. The left inverse is used only on raw terms.
+open Base ; open Prelude[l] ; open Paths[l] ; open Lib[l] ;
+open S.TEInterpBase ; open EmbBase ; open EmbVars ; open EmbLaws ;
+
+category : Category[l,l].Precategory =
+  new Category[l,l].Precategory[ob := Tel, hom := Hom, hom-set := hom-set,
+    idn := unit, comp := \ Z Y X h g -> o Z Y X g h,
+    unit-l := idl, unit-r := idr, assoc := assoc] ;
+
+plus-zero : (i : Nat) -> Id Nat (add i zero) i = split {
+  zero -> refl zero ; suc i | r -> apH (\ n -> suc n) r } ;
+in-scope (Y X : Tel) (h : Hom Y X) (i : Nat) (p : LeN (suc i) X.1) : LeN (suc (h.1 i)) Y.1 =
+  subst Nat (\ j -> LeN (suc (h.1 i)) j) (h.1 X.1) Y.1
+    (transH (apH h.1 (symH (plus-zero X.1))) (transH (tail Y X h zero) (plus-zero Y.1)))
+    (strict Y X h i X.1 p) ;
+
+Inj (r : Ren) : U l = (i j : Nat) -> Id Nat (r i) (r j) -> Id Nat i j ;
+up-inj (r : Ren) (p : Inj r) : Inj (upR r) = split {
+  zero -> split {
+    zero -> \ e -> refl zero ;
+    suc j -> \ e -> efq (eqN-ne zero (suc (r j)) tt e) } ;
+  suc i -> split {
+    zero -> \ e -> efq (eqN-ne (suc (r i)) zero tt e) ;
+    suc j -> \ e -> apH shift (p i j (apH pred e)) } } ;
+inj-gen : (Y X : Tel) (r : Ren) (s : Sub Y X) -> Gen Y X r s -> Inj r = split {
+  eid X -> \ i j e -> e ;
+  ep X A -> \ i j e -> apH pred e ;
+  eup Y X r s d A | ih -> up-inj r ih ;
+  eo Z Y X g h t s a b | ig ih -> \ i j e -> ih i j (ig (h i) (h j) e) } ;
+inj (Y X : Tel) (h : Hom Y X) : Inj h.1 = \ i j e ->
+  Q.sq-rec (Gen Y X h.1 h.2.1) (Id Nat i j) (nat-set i j)
+    (\ d -> inj-gen Y X h.1 h.2.1 d i j e) h.2.2 ;
+
+-- Search downwards. Strict increase guarantees i <= r(i).
+lower (r : Ren) (p : Strict r) : (i : Nat) -> LeN i (r i) = split {
+  zero -> tt ;
+  suc i | ih -> leN-trans (suc i) (suc (r i)) (r (suc i)) ih (p i (suc i) (leN-refl (suc i))) } ;
+small : (i : Nat) -> LeN i zero -> Id Nat zero i = split {
+  zero -> \ h -> refl zero ; suc i -> \ h -> efq h } ;
+bound : (n : Nat) (i : Nat) -> LeN i (suc n) -> Not (Id Nat (suc n) i) -> LeN i n = split {
+  zero -> split {
+    zero -> \ p e -> tt ;
+    suc i -> \ p e -> efq (e (apH shift (small i p))) } ;
+  suc n | r -> split {
+    zero -> \ p e -> tt ;
+    suc i -> \ p e -> r i p (\ q -> e (apH shift q)) } } ;
+search (r : Ren) (j : Nat) : Nat -> Nat = split {
+  zero -> zero ;
+  suc n | ih -> ifB Nat (eqN (r (suc n)) j) (suc n) ih } ;
+choose (r : Ren) (p : Inj r) (n i : Nat) (b : LeN i (suc n))
+    (ih : LeN i n -> Id Nat (search r (r i) n) i) :
+    (c : Bool) -> Id Bool c (eqN (r (suc n)) (r i)) ->
+    Id Nat (ifB Nat c (suc n) (search r (r i) n)) i = split {
+  true -> \ e -> p (suc n) i (eqN-sound (r (suc n)) (r i)
+    (subst Bool IsT true (eqN (r (suc n)) (r i)) e tt)) ;
+  false -> \ e -> ih (bound n i b (\ q -> eqN-ne (r (suc n)) (r i)
+    (subst Bool IsF false (eqN (r (suc n)) (r i)) e tt) (apH r q))) } ;
+found (r : Ren) (p : Inj r) : (n i : Nat) -> LeN i n -> Id Nat (search r (r i) n) i = split {
+  zero -> split { zero -> \ b -> refl zero ; suc i -> \ b -> efq b } ;
+  suc n | ih -> \ i b -> choose r p n i b (ih i) (eqN (r (suc n)) (r i)) (refl (eqN (r (suc n)) (r i))) } ;
+
+ren-id (t : T.Tm) : Id T.Tm (T.ren t one) t = transH (T.ren-as-sub t one) (T.sub-id t) ;
+module Along (Y X : Tel) (h : Hom Y X) {
+  rename (t : T.Tm) : T.Tm = T.ren t h.1 ;
+  back : Ren = \ j -> search h.1 j j ;
+  undo (t : T.Tm) : Id T.Tm (T.ren (rename t) back) t =
+    transH (T.ren-ren t h.1 back)
+      (transH (T.RL.trav-ext t (comp back h.1) one
+        (\ i -> found h.1 (inj Y X h) (h.1 i) i (lower h.1 (strict Y X h) i))) (ren-id t)) ;
+  cancel (t u : T.Tm) (e : Id T.Tm (rename t) (rename u)) : Id T.Tm t u =
+    transH (symH (undo t)) (transH (apH (\ a -> T.ren a back) e) (undo u)) ;
+  ren-o (Z : Tel) (g : Hom Z Y) (t : T.Tm) :
+      Id T.Tm (T.ren (rename t) g.1) (T.ren t (o Z Y X g h).1) = T.ren-ren t h.1 g.1 ;
+} ;

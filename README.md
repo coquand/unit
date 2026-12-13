@@ -10,6 +10,23 @@ records and recursion.
 
 ## Featured developments
 
+### Normalisation and telescope embeddings
+
+A telescope with two Boolean variables admits two embeddings into the
+one-variable telescope. They select different variables, even when the
+argument is the same constant. A [checked example](cocan/EmbExample.seg)
+shows how a dependent function can distinguish them.
+
+The [embedding development](cocan/EMBEDDINGS.md) proves the
+[empty, skip and keep induction principle](cocan/EmbSteps.seg),
+[β and η for dependent products](cocan/EmbIso.seg) and
+[stability of the generic variable under lifting](cocan/EmbBinder.seg).
+It uses ordinary identity types and the standard Unit checker.
+The [full normalisation proof](cocan/All.seg) still uses prefix weakenings.
+
+Run `seg CheckEmbeddings.seg` from `cocan/` to check
+[both developments](cocan/CheckEmbeddings.seg).
+
 ### Initiality for Russell type theory
 
 At each fixed universe bound `N`, the term model of Ehrhard’s explicit-substitution

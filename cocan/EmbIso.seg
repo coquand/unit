@@ -1,0 +1,85 @@
+-- Abstraction and application on sections over the category of elements.
+level s ;
+constraint l <= s ;
+open Base ; open Prelude[s] ; open Paths[s] ; open S.TEInterpBase ;
+open EmbBase ; open EmbVars ; open EmbSlice ;
+module W = VM.IterativeSets[s] ;
+module FS = Axioms[s].FunExtLemmas[fe @s] ;
+
+module Sections (X : Tel) (A : C.Ty (ctx X)) (d : EmbStructure[s].Struct X A) {
+  module Pr = EmbPi[s].Product[X,A,d] ;
+  open Pr ; open Pr.D ;
+  module IsoB (B : Family) (act : Action B) {
+    module R = OverB[B,act] ;
+    open R ;
+    Body : U s = (Y : Tel) (y : Arg Y) -> Val Y y ;
+    Test : U s = (Z : Tel) * (Y : Tel) * (x : Arg Z) * (y : Arg Y) * Step Z Y x y ;
+    module AtStep (b : Body) (j : Test) {
+      Z : Tel = j.1 ; Y : Tel = j.2.1 ; x : Arg Z = j.2.2.1 ; y : Arg Y = j.2.2.2.1 ;
+      e : Step Z Y x y = j.2.2.2.2 ;
+      law : U s = Id (Val Z x) (b Z x) (act Z Y x y e (b Y y)) ;
+      prop : isProp law = W.isSetIx (B Z x) (b Z x) (act Z Y x y e (b Y y)) ;
+    } ;
+    Stable (b : Body) : U s = (j : Test) -> AtStep[b,j].law ;
+    stable-prop (b : Body) : isProp (Stable b) =
+      FS.isProp-Pi Test (\ j -> AtStep[b,j].law) (\ j -> AtStep[b,j].prop) ;
+    Bodies : U s = (b : Body) * Stable b ;
+
+    Fn : U s = (Y : Tel) (r : Hom Y X) -> KPi Y r ;
+    Triangle : U l =
+      (Z : Tel) * (Y : Tel) * (g : Hom Z Y) * (r : Hom Y X) * (t : Hom Z X) * Tri t.1 g.1 r.1 ;
+    module AtTri (f : Fn) (j : Triangle) {
+      Z : Tel = j.1 ; Y : Tel = j.2.1 ; g : Hom Z Y = j.2.2.1 ;
+      r : Hom Y X = j.2.2.2.1 ; t : Hom Z X = j.2.2.2.2.1 ;
+      down : KPi Z t = restrict Z Y g r t j.2.2.2.2.2 (f Y r) ;
+      law : U s = Id (KPi Z t) (f Z t) down ;
+      prop : isProp law = W.isSetIx At[Z,t].code (f Z t) down ;
+    } ;
+    Natural (f : Fn) : U s = (j : Triangle) -> AtTri[f,j].law ;
+    natural-prop (f : Fn) : isProp (Natural f) =
+      FS.isProp-Pi Triangle (\ j -> AtTri[f,j].law) (\ j -> AtTri[f,j].prop) ;
+    Functions : U s = (f : Fn) * Natural f ;
+
+    module Lam (b : Bodies) {
+      module Forget (Y : Tel) (r : Hom Y X) (j : At[Y,r].Test) {
+        module J = At[Y,r].Data[j] ;
+        step : Test = (J.Z,(J.U0,(J.x,(J.y,J.e)))) ;
+      } ;
+      fn : Fn = \ Y r -> ((\ Z x p -> b.1 Z x),
+        \ j -> b.2 Forget[Y,r,j].step) ;
+      module Check (j : Triangle) {
+        open AtTri[fn,j] ;
+        proof : law = At[Z,t].equal (fn Z t) down (\ U0 x p -> refl (b.1 U0 x)) ;
+      } ;
+      section : Functions = (fn,\ j -> Check[j].proof) ;
+    } ;
+    module App (f : Functions) {
+      body : Body = \ Y y -> ev Y y (f.1 Y (base Y y)) ;
+      module Check (j : Test) {
+        open AtStep[body,j] ;
+        proof : law =
+          transH (apH (ev Z x) (f.2 (Z,(Y,(arrow Z Y x y e,(base Y y,(base Z x,e.1.2)))))))
+            (apply-nat Z Y x y e (f.1 Y (base Y y))) ;
+      } ;
+      section : Bodies = (body,\ j -> Check[j].proof) ;
+    } ;
+    lam (b : Bodies) : Functions = Lam[b].section ;
+    app (f : Functions) : Bodies = App[f].section ;
+    beta (b : Bodies) : Id Bodies (app (lam b)) b =
+      Sigma-eq Body Stable (app (lam b)).1 b.1 (app (lam b)).2 b.2 (refl b.1) (stable-prop b.1) ;
+    module Eta (f : Functions) {
+      k : Functions = lam (app f) ;
+      entry (Y : Tel) (r : Hom Y X) (Z : Tel) (x : Arg Z) (p : Factor Y r Z x) :
+          Id (Val Z x) ((k.1 Y r).1 Z x p) ((f.1 Y r).1 Z x p) =
+        transH (apH (ev Z x) (f.2 (Z,(Y,(p.1,(r,(base Z x,p.2)))))))
+          (apH ((f.1 Y r).1 Z x) (factor-eq Y r Z x
+            (via Z Y p.1 r (base Z x) p.2 Z x (here Z x)) p (refl p.1.1))) ;
+      law : Id Functions k f = Sigma-eq Fn Natural k.1 f.1 k.2 f.2
+        (FS.funext Tel (\ Y -> (r : Hom Y X) -> KPi Y r) k.1 f.1 (\ Y ->
+          FS.funext (Hom Y X) (KPi Y) (k.1 Y) (f.1 Y) (\ r ->
+            At[Y,r].equal (k.1 Y r) (f.1 Y r) (entry Y r)))) (natural-prop f.1) ;
+    } ;
+    eta (f : Functions) : Id Functions (lam (app f)) f = Eta[f].law ;
+    abstraction : Equiv Bodies Functions = (lam,qinv Bodies Functions lam app eta beta) ;
+  } ;
+} ;

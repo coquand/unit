@@ -1,0 +1,67 @@
+-- Interpretation of an embedding is determined by the variables it selects.
+open Base ; open Prelude[l] ; open Paths[l] ; open Lib[l] ;
+open S.TEInterpBase ; open EmbBase ;
+module G = GluedCwF2[l] ;
+module P = Points ;
+
+-- Total lookup simplifies extensionality. Values past the end are
+-- padding, never used to interpret in-scope variables.
+extend-vars (X : Tel) (A : C.Ty (ctx X)) (v : Nat -> Term X) :
+    Nat -> Term (extend X A) = split {
+  zero -> G.qtm (ctx X) A ;
+  suc i -> P.tact (extend X A) X (C.p (ctx X) A) (v i) } ;
+vars : (n : Nat) -> (w : (layer n).carrier) -> Nat -> Term (n,w) = split {
+  zero -> \ w i -> (M.bools.N2 C.nil,M.bools.tt2 C.nil) ;
+  suc n | r -> \ w -> extend-vars (n,w.1) w.2 (r w.1) } ;
+v (X : Tel) : Nat -> Term X = vars X.1 X.2 ;
+
+Preserves (Y X : Tel) (r : Ren) (s : Sub Y X) : U l =
+  (i : Nat) -> Id (Term Y) (P.tact Y X s (v X i)) (v Y (r i)) ;
+module Keep (Y X : Tel) (r : Ren) (s : Sub Y X) (A : C.Ty (ctx X)) (p : Preserves Y X r s) {
+  B : C.Ty (ctx Y) = pull Y X s A ;
+  Y1 : Tel = extend Y B ;
+  X1 : Tel = extend X A ;
+  u : Sub Y1 X1 = C.lift (ctx Y) (ctx X) A s ;
+  law : Preserves Y1 X1 (upR r) u = split {
+    zero -> G.qlift-path (ctx Y) (ctx X) A s ;
+    suc i -> transH (symH (P.tact-o Y1 X1 X (C.p (ctx X) A) u (v X i)))
+      (transH (apH (\ f -> P.tact Y1 X f (v X i)) (C.p-lift (ctx Y) (ctx X) A s))
+        (transH (P.tact-o Y1 Y X s (C.p (ctx Y) B) (v X i))
+          (apH (P.tact Y1 Y (C.p (ctx Y) B)) (p i)))) } ;
+} ;
+act-gen : (Y X : Tel) (r : Ren) (s : Sub Y X) -> Gen Y X r s -> Preserves Y X r s = split {
+  eid X -> \ i -> P.tact-id X (v X i) ;
+  ep X A -> \ i -> refl (v (extend X A) (suc i)) ;
+  eup Y X r s d A | ih -> Keep[Y,X,r,s,A,ih].law ;
+  eo Z Y X g h t s a b | ig ih -> \ i -> transH (P.tact-o Z Y X s t (v X i))
+    (transH (apH (P.tact Z Y t) (ih i)) (ig (h i))) } ;
+act (Y X : Tel) (h : Hom Y X) : Preserves Y X h.1 h.2.1 =
+  Q.sq-rec (Gen Y X h.1 h.2.1) (Preserves Y X h.1 h.2.1)
+    (F.isProp-Pi Nat (\ i -> Id (Term Y) (P.tact Y X h.2.1 (v X i)) (v Y (h.1 i)))
+      (\ i -> term-set Y (P.tact Y X h.2.1 (v X i)) (v Y (h.1 i)))) (act-gen Y X h.1 h.2.1) h.2.2 ;
+
+Agree (Y X : Tel) (s t : Sub Y X) : U l =
+  (i : Nat) -> Id (Term Y) (P.tact Y X s (v X i)) (P.tact Y X t (v X i)) ;
+pr (Y X : Tel) (A : C.Ty (ctx X)) (s : Sub Y (extend X A)) : Sub Y X =
+  C.o (ctx Y) (ctx (extend X A)) (ctx X) (C.p (ctx X) A) s ;
+earlier (Y X : Tel) (A : C.Ty (ctx X)) (s t : Sub Y (extend X A)) (p : Agree Y (extend X A) s t) :
+    Agree Y X (pr Y X A s) (pr Y X A t) = \ i ->
+  transH (P.tact-o Y (extend X A) X (C.p (ctx X) A) s (v X i))
+    (transH (p (suc i)) (symH (P.tact-o Y (extend X A) X (C.p (ctx X) A) t (v X i)))) ;
+
+sub-ext : (n : Nat) (w : (layer n).carrier) (Y : Tel) (s t : Sub Y (n,w)) ->
+    Agree Y (n,w) s t -> Id (Sub Y (n,w)) s t = split {
+  zero -> \ w Y s t p -> transH (C.eps-uniq (ctx Y) s) (symH (C.eps-uniq (ctx Y) t)) ;
+  suc n | ih -> \ w Y s t p -> IfBase.ext-sub-eq Y (ctx (n,w.1)) w.2 s t
+    (ih w.1 Y (pr Y (n,w.1) w.2 s) (pr Y (n,w.1) w.2 t) (earlier Y (n,w.1) w.2 s t p)) (p zero) } ;
+
+map-prop (Y X : Tel) (r : Ren) : isProp (Map Y X r) = \ a b ->
+  Sigma-eq (Sub Y X) (\ s -> Q.Sq (Gen Y X r s)) a.1 b.1 a.2 b.2
+    (sub-ext X.1 X.2 Y a.1 b.1 (\ i -> transH (act Y X (r,a) i) (symH (act Y X (r,b) i))))
+    (Q.sq-prop (Gen Y X r b.1)) ;
+hom-set (Y X : Tel) : isSet (Hom Y X) =
+  isSet-Sigma Ren (Map Y X) (F.isSet-Pi Nat (\ i -> Nat) (\ i -> nat-set))
+    (\ r -> prop-to-set (Map Y X r) (map-prop Y X r)) ;
+ext (Y X : Tel) (g h : Hom Y X) (p : (i : Nat) -> Id Nat (g.1 i) (h.1 i)) :
+    Id (Hom Y X) g h =
+  Sigma-eq Ren (Map Y X) g.1 h.1 g.2 h.2 (F.funext Nat (\ i -> Nat) g.1 h.1 p) (map-prop Y X h.1) ;

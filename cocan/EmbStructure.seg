@@ -1,0 +1,75 @@
+-- A computability structure over the slice of embeddings.
+-- The local term stays fixed under change of base. Only its arrow to
+-- the base changes. The action requires a commuting triangle.
+level s ;
+constraint l <= s ;
+open Base ; open Prelude[s+] ; open Paths[s+] ;
+open S.TEInterpBase ;
+open EmbBase ; open EmbVars ; open EmbLaws ; open EmbSlice ;
+module W = VM.IterativeSets[s] ;
+module K = EmbSmall[s] ;
+
+Loc (a : TPt) : U s+ = (V : W.V) * (W.Ix V -> P.Nf a) * (K.Fam a -> W.Ix V) ;
+Local (X : Tel) (A : C.Ty (ctx X)) : U s+ = (a : TPt) -> Over (ty a) X A -> Loc a ;
+Names (X : Tel) (A : C.Ty (ctx X)) : U l = (b : TyPt) -> Over b X A -> P.NfTy b ;
+Action (X : Tel) (A : C.Ty (ctx X)) (L : Local X A) : U s =
+  (a b : TPt) (u : Over (ty a) X A) (v : Over (ty b) X A) (e : Edge a b) ->
+    Tri u.1.1 e.1.1 v.1.1 -> W.Ix (L b v).1 -> W.Ix (L a u).1 ;
+module Laws (X : Tel) (A : C.Ty (ctx X)) (L : Local X A) (act : Action X A L) {
+  IdAct : U s = (a : TPt) (u : Over (ty a) X A) (p : Tri u.1.1 one u.1.1) (x : W.Ix (L a u).1) ->
+    Id (W.Ix (L a u).1) (act a a u u (eid0 a) p x) x ;
+  CompAct : U s = (a b c : TPt) (u : Over (ty a) X A) (v : Over (ty b) X A) (w : Over (ty c) X A)
+    (e : Edge a b) (f : Edge b c) (p : Tri u.1.1 e.1.1 v.1.1) (q : Tri v.1.1 f.1.1 w.1.1)
+    (r : Tri u.1.1 (comp e.1.1 f.1.1) w.1.1) (x : W.Ix (L c w).1) ->
+    Id (W.Ix (L a u).1) (act a c u w (chain a b c e f) r x) (act a b u v e p (act b c v w f q x)) ;
+  Reflect : U s = (a b : TPt) (u : Over (ty a) X A) (v : Over (ty b) X A)
+    (e : Edge a b) (p : Tri u.1.1 e.1.1 v.1.1) (k : K.Fam b) ->
+    Id (W.Ix (L a u).1) (act a b u v e p ((L b v).2.2 k)) ((L a u).2.2 (K.res a b e k)) ;
+  AllLaws : U s = IdAct * CompAct * Reflect ;
+} ;
+Struct (X : Tel) (A : C.Ty (ctx X)) : U s+ =
+  (L : Local X A) * (act : Action X A L) * Laws[X,A,L,act].AllLaws * Names X A ;
+
+neutral (X : Tel) (A : C.Ty (ctx X)) (n : Names X A) : Struct X A =
+  (\ a u -> (K.famV a,(\ k -> k a (eid0 a),\ k -> k)),
+   (\ a b u v e p k -> K.res a b e k,
+    ((\ a u p k -> K.res-id a k,(\ a b c u v w e f p q r k -> K.res-o a b c e f k,
+      \ a b u v e p k -> refl (K.res a b e k))),n))) ;
+
+Res (Y : Tel) (B : C.Ty (ctx Y)) (X : Tel) (A : C.Ty (ctx X)) (m : Change Y B X A)
+    (d : Struct X A) : Struct Y B =
+  (\ a u -> d.1 a (m.1 (ty a) u),
+   (\ a b u v e p -> d.2.1 a b (m.1 (ty a) u) (m.1 (ty b) v) e (m.2 (ty a) (ty b) u v e.1.1 p),
+    ((\ a u p -> d.2.2.1.1 a (m.1 (ty a) u) (m.2 (ty a) (ty a) u u one p),
+      (\ a b c u v w e f p q r -> d.2.2.1.2.1 a b c (m.1 (ty a) u) (m.1 (ty b) v) (m.1 (ty c) w)
+          e f (m.2 (ty a) (ty b) u v e.1.1 p) (m.2 (ty b) (ty c) v w f.1.1 q)
+          (m.2 (ty a) (ty c) u w (comp e.1.1 f.1.1) r),
+       \ a b u v e p -> d.2.2.1.2.2 a b (m.1 (ty a) u) (m.1 (ty b) v) e (m.2 (ty a) (ty b) u v e.1.1 p))),
+     \ b u -> d.2.2.2 b (m.1 b u)))) ;
+
+-- These two laws compute, for the entire structure including proofs.
+res-id (X : Tel) (A : C.Ty (ctx X)) (d : Struct X A) :
+    Id (Struct X A) (Res X A X A (stay X A) d) d = refl d ;
+res-o (Z : Tel) (D : C.Ty (ctx Z)) (Y : Tel) (B : C.Ty (ctx Y)) (X : Tel) (A : C.Ty (ctx X))
+    (m : Change Z D Y B) (n : Change Y B X A) (d : Struct X A) :
+    Id (Struct Z D) (Res Z D Y B m (Res Y B X A n d)) (Res Z D X A (compose Z D Y B X A m n) d) =
+  refl (Res Z D X A (compose Z D Y B X A m n) d) ;
+
+-- For actual embeddings the canonical changes agree by their index maps.
+restrict-id (X : Tel) (A : C.Ty (ctx X)) (d : Struct X A) :
+    Id (Struct X A) (Res X A X A (along X X (unit X) A A (symH (C.subT-id (ctx X) A))) d) d =
+  apH (\ m -> Res X A X A m d)
+    (change-eq X A X A (along X X (unit X) A A (symH (C.subT-id (ctx X) A))) (stay X A)
+      (\ b u -> refl u.1.1)) ;
+module Restrict (Z Y X : Tel) (g : Hom Z Y) (h : Hom Y X) (A : C.Ty (ctx X)) {
+  module Ch = Chain[Z,Y,X,g,h,A] ;
+  B : C.Ty (ctx Y) = Ch.B ;
+  D : C.Ty (ctx Z) = Ch.D ;
+  m : Change Z D Y B = along Z Y g B D (refl D) ;
+  n : Change Y B X A = along Y X h A B (refl B) ;
+  mn : Change Z D X A = along Z X (o Z Y X g h) A D (symH Ch.path) ;
+  law (d : Struct X A) :
+      Id (Struct Z D) (Res Z D Y B m (Res Y B X A n d)) (Res Z D X A mn d) =
+    apH (\ k -> Res Z D X A k d)
+      (change-eq Z D X A (compose Z D Y B X A m n) mn (\ b u -> refl (comp u.1.1 (comp g.1 h.1)))) ;
+} ;

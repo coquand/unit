@@ -1,0 +1,102 @@
+-- The explicit identities and composites of Gen add no index maps.
+-- Every arrow admits a derivation by the three rules of cocan1 §2.1.
+open Base ; open Prelude[l] ; open Paths[l] ; open Lib[l] ;
+open S.TEInterpBase ; open EmbBase ; open EmbVars ; open EmbLaws ;
+
+data Steps : (Y X : Tel) -> Ren -> U l =
+    end0 (Y : Tel) : Steps Y empty-tel (add Y.1)
+  | skip (Y X : Tel) (r : Ren) (d : Steps Y X r) (B : C.Ty (ctx Y)) :
+      Steps (extend Y B) X (comp shift r)
+  | keep (Y X : Tel) (h : Hom Y X) (d : Steps Y X h.1) (A : C.Ty (ctx X)) :
+      Steps (extend Y (pull Y X h.2.1 A)) (extend X A) (upR h.1) ;
+
+change (Y X : Tel) (r t : Ren) (p : (i : Nat) -> Id Nat (r i) (t i)) :
+    Steps Y X r -> Steps Y X t = subst Ren (Steps Y X) r t (F.funext Nat (\ i -> Nat) r t p) ;
+cast (Y X : Tel) (A B : C.Ty (ctx Y)) (e : Id (C.Ty (ctx Y)) A B) (r : Ren) :
+    Steps (extend Y A) X r -> Steps (extend Y B) X r =
+  subst (C.Ty (ctx Y)) (\ D -> Steps (extend Y D) X r) A B e ;
+ident : (n : Nat) (w : (layer n).carrier) -> Steps (n,w) (n,w) one = split {
+  zero -> split { tt -> end0 empty-tel } ;
+  suc n | ih -> \ w -> change (suc n,w) (suc n,w) (upR one) one up-one
+    (cast (n,w.1) (suc n,w) (pull (n,w.1) (n,w.1) (C.id (ctx (n,w.1))) w.2) w.2
+      (C.subT-id (ctx (n,w.1)) w.2) (upR one) (keep (n,w.1) (n,w.1) (unit (n,w.1)) (ih w.1) w.2)) } ;
+
+-- An index map acts on derivations by postcomposition.
+Works (Y X : Tel) (r : Ren) : U l =
+  (Z : Tel) (t : Ren) -> Steps Z Y t -> Steps Z X (comp t r) ;
+
+-- If the target is extended, one can either drop the last variable
+-- or keep it and postcompose the earlier variables by a working map.
+Last (Z Y : Tel) (B : C.Ty (ctx Y)) (t : Ren) : U l =
+  Steps Z Y (comp t shift) *
+  ((X : Tel) (h : Hom Y X) (A : C.Ty (ctx X)) -> Works Y X h.1 ->
+    Id (C.Ty (ctx Y)) (pull Y X h.2.1 A) B -> Steps Z (extend X A) (comp t (upR h.1))) ;
+Goal (Z : Tel) : (n : Nat) (w : (layer n).carrier) -> Ren -> U l = split {
+  zero -> \ w t -> Top ;
+  suc n -> \ w t -> Last Z (n,w.1) w.2 t } ;
+pass (Z : Tel) (D : C.Ty (ctx Z)) : (n : Nat) (w : (layer n).carrier) (t : Ren) ->
+    Goal Z n w t -> Goal (extend Z D) n w (comp shift t) = split {
+  zero -> \ w t p -> tt ;
+  suc n -> \ w t p -> (skip Z (n,w.1) (comp t shift) p.1 D,
+    \ X h A a e -> skip Z (extend X A) (comp t (upR h.1)) (p.2 X h A a e) D) } ;
+
+module Both (Z Y : Tel) (g : Hom Z Y) (d : Steps Z Y g.1) (B : C.Ty (ctx Y)) {
+  D : C.Ty (ctx Z) = pull Z Y g.2.1 B ;
+  module Up (X : Tel) (h : Hom Y X) (A : C.Ty (ctx X)) (a : Works Y X h.1)
+      (e : Id (C.Ty (ctx Y)) (pull Y X h.2.1 A) B) {
+    k : Hom Z X = o Z Y X g h ;
+    path : Id (C.Ty (ctx Z)) (pull Z X k.2.1 A) D =
+      transH Chain[Z,Y,X,g,h,A].path (apH (pull Z Y g.2.1) e) ;
+    result : Steps (extend Z D) (extend X A) (comp (upR g.1) (upR h.1)) =
+      change (extend Z D) (extend X A) (upR k.1) (comp (upR g.1) (upR h.1)) (up-comp g.1 h.1)
+        (cast Z (extend X A) (pull Z X k.2.1 A) D path (upR k.1)
+          (keep Z X k (a Z g.1 d) A)) ;
+  } ;
+  last : Last (extend Z D) Y B (upR g.1) =
+    (skip Z Y g.1 d D,\ X h A a e -> Up[X,h,A,a,e].result) ;
+} ;
+last-rule : (Z Y : Tel) (t : Ren) -> Steps Z Y t -> Goal Z Y.1 Y.2 t = split {
+  end0 Z -> tt ;
+  skip Z Y t d D | ih -> pass Z D Y.1 Y.2 t ih ;
+  keep Z Y g d B | ih -> Both[Z,Y,g,d,B].last } ;
+
+works : (Y X : Tel) (r : Ren) (s : Sub Y X) -> Gen Y X r s -> Works Y X r = split {
+  eid X -> \ Z t d -> d ;
+  ep X A -> \ Z t d -> (last-rule Z (extend X A) t d).1 ;
+  eup Y X r s b A | ih -> \ Z t d -> (last-rule Z (extend Y (pull Y X s A)) t d).2
+    X (r,(s,Q.sq (Gen Y X r s) b)) A ih (refl (pull Y X s A)) ;
+  eo Z Y X g h t s b c | ig ih -> \ W u d -> ih W (comp u g) (ig W u d) } ;
+
+decompose (Y X : Tel) (h : Hom Y X) : Q.Sq (Steps Y X h.1) =
+  Q.sq-map (Gen Y X h.1 h.2.1) (Steps Y X h.1)
+    (\ d -> works Y X h.1 h.2.1 d Y one (ident Y.1 Y.2)) h.2.2 ;
+
+-- Conversely, each derivation gives an arrow with this index action.
+Real (Y X : Tel) (r : Ren) : U l = (h : Hom Y X) * Id Ren h.1 r ;
+realise : (Y X : Tel) (r : Ren) -> Steps Y X r -> Real Y X r = split {
+  end0 Y -> (empty Y,F.funext Nat (\ i -> Nat) (empty Y).1 (add Y.1) (tail Y empty-tel (empty Y))) ;
+  skip Y X r d B | ih -> (o (extend Y B) Y X (proj Y B) ih.1,apH (comp shift) ih.2) ;
+  keep Y X h d A | ih -> (lift Y X h A,refl (upR h.1)) } ;
+roundtrip (Y X : Tel) (h : Hom Y X) (d : Steps Y X h.1) : Id (Hom Y X) (realise Y X h.1 d).1 h =
+  ext Y X (realise Y X h.1 d).1 h (\ i -> apH (\ z -> z i) (realise Y X h.1 d).2) ;
+
+-- Reason about embeddings by the paper's three cases. The motive can
+-- depend on the whole embedding, including the semantic substitution.
+module Induction (R : (Y X : Tel) -> Hom Y X -> U l)
+    (prop : (Y X : Tel) (h : Hom Y X) -> isProp (R Y X h))
+    (nilCase : (Y : Tel) -> R Y empty-tel (empty Y))
+    (skipCase : (Y X : Tel) (h : Hom Y X) -> R Y X h -> (B : C.Ty (ctx Y)) ->
+      R (extend Y B) X (o (extend Y B) Y X (proj Y B) h))
+    (keepCase : (Y X : Tel) (h : Hom Y X) -> R Y X h -> (A : C.Ty (ctx X)) ->
+      R (extend Y (pull Y X h.2.1 A)) (extend X A) (lift Y X h A)) {
+  at (Y X : Tel) (h : Hom Y X) (d : Steps Y X h.1) :
+      R Y X (realise Y X h.1 d).1 -> R Y X h =
+    subst (Hom Y X) (R Y X) (realise Y X h.1 d).1 h (roundtrip Y X h d) ;
+  on-steps : (Y X : Tel) (r : Ren) (d : Steps Y X r) -> R Y X (realise Y X r d).1 = split {
+    end0 Y -> nilCase Y ;
+    skip Y X r d B | ih -> skipCase Y X (realise Y X r d).1 ih B ;
+    keep Y X h d A | ih -> keepCase Y X h (at Y X h d ih) A } ;
+  induction (Y X : Tel) (h : Hom Y X) : R Y X h =
+    Q.sq-rec (Steps Y X h.1) (R Y X h) (prop Y X h)
+      (\ d -> at Y X h d (on-steps Y X h.1 d)) (decompose Y X h) ;
+} ;
