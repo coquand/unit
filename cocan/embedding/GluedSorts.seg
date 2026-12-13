@@ -1,0 +1,301 @@
+-- A glued context over G assigns a small set to each substitution
+-- r : ctx X -> G. Its action takes an embedding h : Y -> X and a path
+-- r o <h> = r1. The path is immaterial, but h is part of the data.
+-- Composition requires a commuting triangle of embeddings.
+--
+-- gres restricts a point (r,x). The comparison gpt-eq fixes h.
+-- sres and eres restrict a type with its structure (STot) and a term
+-- with its witness (ETot). The comparisons stot-eq and etot-eq use
+-- slice maps with the same action on indices, recorded by Maps.
+level s ;
+constraint l <= s ;
+open Base ; open Prelude[s+] ; open Paths[s+] ;
+open S.TEInterpBase ; open S.TEInterpJudgement ;
+open Telescopes ; open Points ;
+module W = VM.IterativeSets[s] ;
+module St = Structure[s] ;
+module SC = StructCode[s] ;
+
+------------------------------------------------------------------------
+-- contexts
+
+CSub (X : Tel) (G : C.Ctx) : U l = C.Sub (ctx X) G ;
+
+-- r restricted along h
+rres (G : C.Ctx) (Y X : Tel) (h : Hom Y X) (r : CSub X G) : CSub Y G = C.o (ctx Y) (ctx X) G r (sub Y X h) ;
+
+CObF (G : C.Ctx) : U s+ = (X : Tel) -> CSub X G -> W.V ;
+
+CActF (G : C.Ctx) (ob : CObF G) : U s =
+  (Y X : Tel) (h : Hom Y X) (r : CSub X G) (r1 : CSub Y G) ->
+    Id (CSub Y G) (rres G Y X h r) r1 -> W.Ix (ob X r) -> W.Ix (ob Y r1) ;
+
+CActId (G : C.Ctx) (ob : CObF G) (act : CActF G ob) : U s =
+  (X : Tel) (h : Hom X X) (r : CSub X G) (e : Id (CSub X G) (rres G X X h r) r) (x : W.Ix (ob X r)) ->
+    Id (W.Ix (ob X r)) (act X X h r r e x) x ;
+
+CActO (G : C.Ctx) (ob : CObF G) (act : CActF G ob) : U s =
+  (Z Y X : Tel) (g : Hom Z Y) (h : Hom Y X) (k : Hom Z X) (r : CSub X G) (r1 : CSub Y G) (r2 : CSub Z G)
+    (e1 : Id (CSub Y G) (rres G Y X h r) r1) (e2 : Id (CSub Z G) (rres G Z Y g r1) r2)
+    (e3 : Id (CSub Z G) (rres G Z X k r) r2) (triangle : Id (Hom Z X) (hom-o Z Y X g h) k) (x : W.Ix (ob X r)) ->
+    Id (W.Ix (ob Z r2)) (act Z X k r r2 e3 x) (act Z Y g r1 r2 e2 (act Y X h r r1 e1 x)) ;
+
+CFam (G : C.Ctx) : U s+ =
+  (ob : CObF G) * (act : CActF G ob) * (CActId G ob act * CActO G ob act) ;
+
+GCtx : U s+ = (G : C.Ctx) * CFam G ;
+
+-- accessors
+gob (D : GCtx) (X : Tel) (r : CSub X D.1) : W.V = D.2.1 X r ;
+gact (D : GCtx) : CActF D.1 D.2.1 = D.2.2.1 ;
+
+------------------------------------------------------------------------
+-- points of a context, and their restriction
+
+GPt (D : GCtx) (X : Tel) : U s = (r : CSub X D.1) * W.Ix (gob D X r) ;
+
+gres (D : GCtx) (Y X : Tel) (h : Hom Y X) (p : GPt D X) : GPt D Y =
+  (rres D.1 Y X h p.1,gact D Y X h p.1 (rres D.1 Y X h p.1) (refl (rres D.1 Y X h p.1)) p.2) ;
+
+gpt-set (D : GCtx) (X : Tel) : isSet (GPt D X) =
+  isSet-Sigma (CSub X D.1) (\ r -> W.Ix (gob D X r)) (C.isSetSub (ctx X) D.1) (\ r -> W.isSetIx (gob D X r)) ;
+
+-- one member acted on along one embedding to two equal substitutions
+gpt-eq (D : GCtx) (Y X : Tel) (h : Hom Y X) (r : CSub X D.1) (r1 r1' : CSub Y D.1)
+    (P : Id (CSub Y D.1) r1 r1') (e : Id (CSub Y D.1) (rres D.1 Y X h r) r1)
+    (e' : Id (CSub Y D.1) (rres D.1 Y X h r) r1') (x : W.Ix (gob D X r)) :
+    Id (GPt D Y) (r1,gact D Y X h r r1 e x) (r1',gact D Y X h r r1' e' x) =
+  idJ (CSub Y D.1) r1
+    (\ r2 P2 -> (e2 : Id (CSub Y D.1) (rres D.1 Y X h r) r2) ->
+       Id (GPt D Y) (r1,gact D Y X h r r1 e x) (r2,gact D Y X h r r2 e2 x))
+    (\ e2 -> apH (\ z -> (r1,gact D Y X h r r1 z x)) (C.isSetSub (ctx Y) D.1 (rres D.1 Y X h r) r1 e e2))
+    r1' P e' ;
+
+-- a member acted on along an endomorphism to an equal substitution is
+-- the member: gpt-eq, then the identity law
+gpt-id (D : GCtx) (X : Tel) (h : Hom X X) (r r1 : CSub X D.1) (P : Id (CSub X D.1) r r1)
+    (e : Id (CSub X D.1) (rres D.1 X X h r) r1) (x : W.Ix (gob D X r)) :
+    Id (GPt D X) (r1,gact D X X h r r1 e x) (r,x) =
+  transH (gpt-eq D X X h r r1 r (symH P) e e0 x) (apH (\ y -> (r,y)) (D.2.2.2.1 X h r e0 x))
+ where {
+  e0 : Id (CSub X D.1) (rres D.1 X X h r) r =
+    transH (apH (\ k -> rres D.1 X X k r) (endo X h)) (C.o-idr (ctx X) D.1 r) ;
+ } ;
+
+-- equal points acted on along one embedding to equal substitutions
+gpt-act (D : GCtx) (Y X : Tel) (h : Hom Y X) (p p' : GPt D X) (P : Id (GPt D X) p p')
+    (r1 r1' : CSub Y D.1) (P1 : Id (CSub Y D.1) r1 r1')
+    (e : Id (CSub Y D.1) (rres D.1 Y X h p.1) r1) (e' : Id (CSub Y D.1) (rres D.1 Y X h p'.1) r1') :
+    Id (GPt D Y) (r1,gact D Y X h p.1 r1 e p.2) (r1',gact D Y X h p'.1 r1' e' p'.2) =
+  idJ (GPt D X) p
+    (\ p3 P3 -> (e3 : Id (CSub Y D.1) (rres D.1 Y X h p3.1) r1') ->
+      Id (GPt D Y) (r1,gact D Y X h p.1 r1 e p.2) (r1',gact D Y X h p3.1 r1' e3 p3.2))
+    (\ e3 -> gpt-eq D Y X h p.1 r1 r1' P1 e e3 p.2)
+    p' P e' ;
+
+-- restriction is functorial on points
+gres-id (D : GCtx) (X : Tel) (p : GPt D X) : Id (GPt D X) (gres D X X (hom-id X) p) p =
+  gpt-id D X (hom-id X) p.1 (rres D.1 X X (hom-id X) p.1) (symH (C.o-idr (ctx X) D.1 p.1))
+    (refl (rres D.1 X X (hom-id X) p.1)) p.2 ;
+
+-- the substitution of the composite weakening
+rres-o (G : C.Ctx) (Z Y X : Tel) (g : Hom Z Y) (h : Hom Y X) (r : CSub X G) :
+    Id (CSub Z G) (rres G Z X (hom-o Z Y X g h) r) (rres G Z Y g (rres G Y X h r)) =
+  transH (apH (\ t -> C.o (ctx Z) (ctx X) G r t) (sub-o Z Y X g h))
+    (symH (C.o-assoc (ctx Z) (ctx Y) (ctx X) G r (sub Y X h) (sub Z Y g))) ;
+
+gres-o (D : GCtx) (Z Y X : Tel) (g : Hom Z Y) (h : Hom Y X) (p : GPt D X) :
+    Id (GPt D Z) (gres D Z Y g (gres D Y X h p)) (gres D Z X (hom-o Z Y X g h) p) =
+  transH (apH (\ y -> (r2,y))
+      (symH (D.2.2.2.2 Z Y X g h (hom-o Z Y X g h) p.1 r1 r2 (refl r1) (refl r2) (rres-o D.1 Z Y X g h p.1) (refl (hom-o Z Y X g h)) p.2)))
+    (gpt-eq D Z X (hom-o Z Y X g h) p.1 r2 (rres D.1 Z X (hom-o Z Y X g h) p.1)
+      (symH (rres-o D.1 Z Y X g h p.1)) (rres-o D.1 Z Y X g h p.1)
+      (refl (rres D.1 Z X (hom-o Z Y X g h) p.1)) p.2)
+ where {
+  r1 : CSub Y D.1 = rres D.1 Y X h p.1 ;
+  r2 : CSub Z D.1 = rres D.1 Z Y g r1 ;
+ } ;
+
+------------------------------------------------------------------------
+-- glued data of types: a type with a structure
+
+STot (X : Tel) : U s+ = (T : C.Ty (ctx X)) * St.Struct X T ;
+
+stot-set (X : Tel) : isSet (STot X) =
+  isSet-Sigma (C.Ty (ctx X)) (\ T -> St.Struct X T) (C.isSetTy (ctx X)) (\ T -> SC.struct-set X T) ;
+
+tysub (Y X : Tel) (h : Hom Y X) (T : C.Ty (ctx X)) : C.Ty (ctx Y) = C.subT (ctx Y) (ctx X) T (sub Y X h) ;
+
+sres (Y X : Tel) (h : Hom Y X) (c : STot X) : STot Y =
+  (tysub Y X h c.1,St.Res Y (tysub Y X h c.1) X c.1 (om-wk Y X h c.1) c.2) ;
+
+module Sl = Seed.EmbSlice ;
+-- Compare changes with a common action on indices, also over a type path.
+Maps (Y X : Tel) (T : C.Ty (ctx X)) (r : Ren -> Ren) (D : C.Ty (ctx Y)) : U l =
+  (m : OverMap Y D X T) * ((b : TyPt) (u : OverTy b Y D) -> Id Ren (m.1 b u).1.1 (r u.1.1)) ;
+maps-prop (Y X : Tel) (T : C.Ty (ctx X)) (r : Ren -> Ren) (D : C.Ty (ctx Y)) :
+    isProp (Maps Y X T r D) = \ m n ->
+  Sigma-eq (OverMap Y D X T) (\ f -> (b : TyPt) (u : OverTy b Y D) -> Id Ren (f.1 b u).1.1 (r u.1.1))
+    m.1 n.1 m.2 n.2 (Sl.change-eq Y D X T m.1 n.1 (\ b u -> transH (m.2 b u) (symH (n.2 b u))))
+    (Seed.EmbBase.F.isProp-Pi TyPt (\ b -> (u : OverTy b Y D) -> Id Ren (n.1.1 b u).1.1 (r u.1.1))
+      (\ b -> Seed.EmbBase.F.isProp-Pi (OverTy b Y D) (\ u -> Id Ren (n.1.1 b u).1.1 (r u.1.1))
+        (\ u -> Sl.ren-set (n.1.1 b u).1.1 (r u.1.1)))) ;
+stot-eq (Y X : Tel) (T : C.Ty (ctx X)) (c : St.Struct X T) (T1 T2 : C.Ty (ctx Y))
+    (P : Id (C.Ty (ctx Y)) T1 T2) (r : Ren -> Ren)
+    (m1 : Maps Y X T r T1) (m2 : Maps Y X T r T2) :
+    Id (STot Y) (T1,St.Res Y T1 X T m1.1 c) (T2,St.Res Y T2 X T m2.1 c) =
+  apH (\ z -> (z.1,St.Res Y z.1 X T z.2.1 c))
+    (Prelude[l].Sigma-eq (C.Ty (ctx Y)) (Maps Y X T r) T1 T2 m1 m2 P (maps-prop Y X T r T2)) ;
+
+-- glued data of elements
+
+own-over (X : Tel) (T : C.Ty (ctx X)) : OverTy (X,T) X T = (hom-id X,symH (C.subT-id (ctx X) T)) ;
+
+-- the predicate of a structure at its own point (X, (T, u))
+predAt (X : Tel) (c : STot X) (u : C.El (ctx X) c.1) : W.V = (c.2.1 (X,(c.1,u)) (own-over X c.1)).1 ;
+
+ETot (X : Tel) : U s+ = (c : STot X) * (u : C.El (ctx X) c.1) * W.Ix (predAt X c u) ;
+
+etot-set (X : Tel) : isSet (ETot X) =
+  isSet-Sigma (STot X) (\ c -> (u : C.El (ctx X) c.1) * W.Ix (predAt X c u)) (stot-set X) (\ c ->
+    isSet-Sigma (C.El (ctx X) c.1) (\ u -> W.Ix (predAt X c u)) (C.isSetEl (ctx X) c.1) (\ u ->
+      W.isSetIx (predAt X c u))) ;
+
+-- the term of an element datum
+eterm (X : Tel) (t : ETot X) : Term X = (t.1.1,t.2.1) ;
+
+-- the element data over one structure, and an element datum moved along a
+-- path of structures (by definition, a transport)
+EF (X : Tel) (c : STot X) : U s = (u : C.El (ctx X) c.1) * W.Ix (predAt X c u) ;
+
+tr-pair (X : Tel) (c1 c2 : STot X) (P : Id (STot X) c1 c2) (z : EF X c1) :
+    Id (ETot X) (c2,subst (STot X) (\ c -> EF X c) c1 c2 P z) (c1,z) =
+  idJ (STot X) c1 (\ c3 P3 -> Id (ETot X) (c3,subst (STot X) (\ c -> EF X c) c1 c3 P3 z) (c1,z)) (refl (c1,z)) c2 P ;
+
+-- in a set, a path of pairs with the same first component gives a path
+-- of second components
+set-fib (A : U s+) (sA : isSet A) (B : A -> U s+) (a : A) (b b' : B a)
+    (Q : Id ((x : A) * B x) (a,b) (a,b')) : Id (B a) b b' =
+  transH (apH (\ e -> subst A B a a e b)
+      (sA a a (refl a) (ap ((x : A) * B x) A (\ w -> w.1) (a,b) (a,b') Q)))
+    (Sigma-snd A B a a b b' Q) ;
+
+-- restriction of an element datum: the member is acted on along the
+-- weakening, from the own point at X to the own point at Y
+eres (Y X : Tel) (h : Hom Y X) (t : ETot X) : ETot Y =
+  (sres Y X h t.1,
+   (C.subt (ctx Y) (ctx X) t.1.1 t.2.1 (sub Y X h),
+    t.1.2.2.1 (Y,tsub Y X h (eterm X t)) (X,eterm X t)
+      ((om-wk Y X h t.1.1).1 (Y,tysub Y X h t.1.1) (own-over Y (tysub Y X h t.1.1)))
+      (own-over X t.1.1) (h,refl (tsub Y X h (eterm X t))) (refl h.1) t.2.2)) ;
+
+------------------------------------------------------------------------
+-- laws of restriction for structures and elements
+
+-- by definition: along the identity map, Res is the identity
+sres-id (X : Tel) (c : STot X) : Id (STot X) (sres X X (hom-id X) c) c =
+  stot-eq X X c.1 c.2 (tysub X X (hom-id X) c.1) c.1 (C.subT-id (ctx X) c.1)
+    (\ t -> t) (om-wk X X (hom-id X) c.1,\ b u -> refl u.1.1) (Sl.stay X c.1,\ b u -> refl u.1.1) ;
+
+sres-o (Z Y X : Tel) (g : Hom Z Y) (h : Hom Y X) (c : STot X) :
+    Id (STot Z) (sres Z Y g (sres Y X h c)) (sres Z X (hom-o Z Y X g h) c) =
+  stot-eq Z X c.1 c.2 (tysub Z Y g (tysub Y X h c.1)) (tysub Z X (hom-o Z Y X g h) c.1)
+    (symH (subT-hom-o Z Y X g h c.1))
+    (\ t -> E.comp t (E.comp g.1 h.1))
+    (Sl.compose Z (tysub Z Y g (tysub Y X h c.1)) Y (tysub Y X h c.1) X c.1
+      (om-wk Z Y g (tysub Y X h c.1)) (om-wk Y X h c.1),\ b u -> refl (E.comp u.1.1 (E.comp g.1 h.1)))
+    (om-wk Z X (hom-o Z Y X g h) c.1,\ b u -> refl (E.comp u.1.1 (E.comp g.1 h.1))) ;
+
+-- the identity edge between two points with equal terms over one telescope
+le-of (Y : Tel) (w w' : Term Y) (P : Id (Term Y) w w') : Points.Le (Y,w') (Y,w) =
+  (hom-id Y,transH (symH P) (symH (tact-id Y w))) ;
+
+-- Moving an element along an equality of its term and a change of slice.
+etot-eq (Y X : Tel) (T : C.Ty (ctx X)) (c : St.Struct X T) (r : Ren -> Ren)
+    (v : Term Y) (m : Maps Y X T r v.1)
+    (x : W.Ix (c.1 (Y,v) (m.1.1 (Y,v.1) (own-over Y v.1))).1)
+    (w : Term Y) (P : Id (Term Y) v w) (n : Maps Y X T r w.1)
+    (e : Points.Le (Y,w) (Y,v)) (u : Id Ren e.1.1 E.one)
+    (p : Tri (n.1.1 (Y,w.1) (own-over Y w.1)).1.1 e.1.1 (m.1.1 (Y,v.1) (own-over Y v.1)).1.1) :
+    Id (ETot Y) ((v.1,St.Res Y v.1 X T m.1 c),(v.2,x))
+      ((w.1,St.Res Y w.1 X T n.1 c),
+       (w.2,c.2.1 (Y,w) (Y,v) (n.1.1 (Y,w.1) (own-over Y w.1)) (m.1.1 (Y,v.1) (own-over Y v.1)) e p x)) =
+  trans (ETot Y) ((v.1,St.Res Y v.1 X T m.1 c),(v.2,x))
+    ((v.1,St.Res Y v.1 X T m.1 c),(v.2,c.2.1 (Y,v) (Y,v) ov ov (le-refl (Y,v)) (refl ov.1.1) x))
+    ((w.1,St.Res Y w.1 X T n.1 c),(w.2,c.2.1 (Y,w) (Y,v) (n.1.1 (Y,w.1) (own-over Y w.1)) ov e p x))
+    (apH (\ t -> ((v.1,St.Res Y v.1 X T m.1 c),(v.2,t))) (symH (c.2.2.1.1 (Y,v) ov (refl ov.1.1) x)))
+   (apH (\ z -> ((z.1.1,St.Res Y z.1.1 X T z.2.1.1 c),
+    (z.1.2,c.2.1 (Y,z.1) (Y,v) (z.2.1.1.1 (Y,z.1.1) (own-over Y z.1.1)) ov z.2.2.1 z.2.2.2.2 x)))
+    (Prelude[l].Sigma-eq (Term Y) Data v w (m,(le-refl (Y,v),(refl E.one,refl ov.1.1))) (n,(e,(u,p))) P prop))
+  where {
+    ov : OverT (Y,v) X T = m.1.1 (Y,v.1) (own-over Y v.1) ;
+    EqE (t : Term Y) (j : Maps Y X T r t.1) (f : Points.Le (Y,t) (Y,v)) : U l =
+      Id Ren f.1.1 E.one * Tri (j.1.1 (Y,t.1) (own-over Y t.1)).1.1 f.1.1 ov.1.1 ;
+    Ed (t : Term Y) (j : Maps Y X T r t.1) : U l = (f : Points.Le (Y,t) (Y,v)) * EqE t j f ;
+    Data (t : Term Y) : U l = (j : Maps Y X T r t.1) * Ed t j ;
+    prop : isProp (Data w) =
+      Prelude[l].isProp-Sigma (Maps Y X T r w.1) (Ed w) (maps-prop Y X T r w.1) (\ j a b ->
+        Prelude[l].Sigma-eq (Points.Le (Y,w) (Y,v)) (EqE w j) a.1 b.1 a.2 b.2
+          (le-eq (Y,w) (Y,v) a.1 b.1 (transH a.2.1 (symH b.2.1)))
+          (Prelude[l].isProp-Sigma (Id Ren b.1.1.1 E.one)
+            (\ q -> Tri (j.1.1 (Y,w.1) (own-over Y w.1)).1.1 b.1.1.1 ov.1.1)
+            (Sl.ren-set b.1.1.1 E.one) (\ q -> Sl.ren-set (j.1.1 (Y,w.1) (own-over Y w.1)).1.1 (E.comp b.1.1.1 ov.1.1)))) ;
+  } ;
+
+eres-id (X : Tel) (t : ETot X) : Id (ETot X) (eres X X (hom-id X) t) t =
+  symH (etot-eq X X t.1.1 t.1.2 (\ u -> u) (eterm X t) (Sl.stay X t.1.1,\ b u -> refl u.1.1)
+    t.2.2 (tsub X X (hom-id X) (eterm X t)) (symH (tact-id X (eterm X t)))
+    (om-wk X X (hom-id X) t.1.1,\ b u -> refl u.1.1)
+    (hom-id X,refl (tsub X X (hom-id X) (eterm X t))) (refl E.one) (refl E.one)) ;
+
+step-eq (a b : TPt) (X : Tel) (T : C.Ty (ctx X)) (d : St.Struct X T)
+    (u : OverT a X T) (v : OverT b X T) (e f : Points.Le a b) (q : Id Ren e.1.1 f.1.1)
+    (p : Tri u.1.1 e.1.1 v.1.1) (r : Tri u.1.1 f.1.1 v.1.1) (x : W.Ix (d.1 b v).1) :
+    Id (W.Ix (d.1 a u).1) (d.2.1 a b u v e p x) (d.2.1 a b u v f r x) =
+  apH (\ z -> d.2.1 a b u v z.1 z.2 x)
+    (Prelude[l].Sigma-eq (Points.Le a b) (\ g -> Tri u.1.1 g.1.1 v.1.1)
+      e f p r (le-eq a b e f q) (Sl.ren-set u.1.1 (E.comp f.1.1 v.1.1))) ;
+
+-- restricting twice is restricting along the composite: the member at Z
+-- is acted on from X in one step (composition law of the action), then
+-- moved to the equal term at Z (etot-eq), and the two actions agree by the
+-- composition law again
+eres-o (Z Y X : Tel) (g : Hom Z Y) (h : Hom Y X) (t : ETot X) :
+    Id (ETot Z) (eres Z Y g (eres Y X h t)) (eres Z X (hom-o Z Y X g h) t) =
+  trans (ETot Z) (eres Z Y g (eres Y X h t)) mid1 (eres Z X k t)
+    (apH (\ y -> ((T2,St.Res Z T2 X T0 mL c),(u2,y)))
+      (symH (c.2.2.1.2.1 aZ aY aX oL oY ownX (g,refl (tsub Z Y g w1)) (h,refl w1) (refl k.1) (refl h.1) (refl k.1) t.2.2)))
+    (trans (ETot Z) mid1 mid2 (eres Z X k t)
+      (etot-eq Z X T0 c (\ r -> E.comp r k.1) (T2,u2) (mL,\ b u -> refl (E.comp u.1.1 k.1)) x2
+        w3 P (mR,\ b u -> refl (E.comp u.1.1 k.1)) (le-of Z (T2,u2) w3 P) (refl E.one) (refl k.1))
+      (apH (\ y -> ((w3.1,St.Res Z w3.1 X T0 mR c),(w3.2,y)))
+        (symH (transH (step-eq aZ' aX X T0 c oR ownX (k,refl w3)
+          (le-trans aZ' aZ aX (le-of Z (T2,u2) w3 P) e3) (refl k.1) (refl k.1) (refl k.1) t.2.2)
+          (c.2.2.1.2.1 aZ' aZ aX oR oL ownX (le-of Z (T2,u2) w3 P) e3
+            (refl k.1) (refl k.1) (refl k.1) t.2.2)))))
+ where {
+  T0 : C.Ty (ctx X) = t.1.1 ;
+  c : St.Struct X T0 = t.1.2 ;
+  w0 : Term X = eterm X t ;
+  w1 : Term Y = tsub Y X h w0 ;
+  T1 : C.Ty (ctx Y) = w1.1 ;
+  T2 : C.Ty (ctx Z) = tysub Z Y g T1 ;
+  u2 : C.El (ctx Z) T2 = (tsub Z Y g w1).2 ;
+  k : Hom Z X = hom-o Z Y X g h ;
+  w3 : Term Z = tsub Z X k w0 ;
+  P : Id (Term Z) (T2,u2) w3 = symH (tsub-o Z Y X g h w0) ;
+  mL : OverMap Z T2 X T0 = Sl.compose Z T2 Y T1 X T0 (om-wk Z Y g T1) (om-wk Y X h T0) ;
+  mR : OverMap Z w3.1 X T0 = om-wk Z X k T0 ;
+  aX : TPt = (X,w0) ;
+  aY : TPt = (Y,w1) ;
+  aZ : TPt = (Z,(T2,u2)) ;
+  aZ' : TPt = (Z,w3) ;
+  ownX : OverT aX X T0 = own-over X T0 ;
+  oY : OverT aY X T0 = (om-wk Y X h T0).1 (Y,T1) (own-over Y T1) ;
+  oL : OverT aZ X T0 = mL.1 (Z,T2) (own-over Z T2) ;
+  oR : OverT aZ' X T0 = mR.1 (Z,w3.1) (own-over Z w3.1) ;
+  e3 : Points.Le aZ aX = le-trans aZ aY aX (g,refl (tsub Z Y g w1)) (h,refl w1) ;
+  x2 : W.Ix (c.1 aZ oL).1 = c.2.1 aZ aX oL ownX e3 (refl k.1) t.2.2 ;
+  mid1 : ETot Z = ((T2,St.Res Z T2 X T0 mL c),(u2,x2)) ;
+  mid2 : ETot Z = ((w3.1,St.Res Z w3.1 X T0 mR c),(w3.2,c.2.1 aZ' aZ oR oL (le-of Z (T2,u2) w3 P) (refl k.1) x2)) ;
+ } ;

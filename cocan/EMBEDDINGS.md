@@ -1,9 +1,15 @@
 # Telescope embeddings in Unit
 
-Run `seg CheckEmbeddings.seg` from `unit/cocan`. This checks the original
-development and the new modules together. They use the existing model
-and coding parameters, univalence, images and surjectivity. There is no
-strict proposition and no change to Unit.
+The [normalisation model over embeddings](embedding/README.md) is
+checked by running `python3 embedding/check.py` from `unit/cocan`.
+Its [entry point](embedding/All.seg) goes through the section,
+reification, decidable equality and injectivity of Π.
+
+This page explains the underlying category and the standalone product
+construction. Run `seg CheckEmbeddings.seg` to check these lemmas
+together with the original prefix model. Both models use the same
+parameters for univalence, images and surjectivity, with the standard
+Unit checker and no strict propositions.
 
 This development follows the category of telescopes in §2.1 of
 Thierry Coquand's [*Reduction free normalization for a proof-irrelevant
@@ -81,15 +87,16 @@ Two checks exercise the places where thinness might have mattered.
    applying stability to this step, as in the binder calculation of
    Lemma 2.1.
 
-## Scope
+## From the slice to normalisation
 
-The [original normalization development](All.seg) still uses
-[prefix weakenings](Telescopes.seg). The new results cover the base,
-restriction, the dependent product of small families and the generic
-argument. The next integration step is to construct the codomain family
-from the glued model's actual application operation, and supply product
-quotation, reflection and their change of base laws. The universe and
-Boolean structures and the normalization section still need porting.
-The existing definition of representatives by denotation remains in
-use. An independent grammar of long normal forms and naturality of
-reification for the full annotated syntax are separate obligations.
+In the [glued model](embedding/GluedSorts.seg), context actions
+compose along commuting triangles. The [product](embedding/PiFibre.seg)
+specialises the slice construction to a codomain determined by
+application in the model. Its members retain the equation with that
+application. [Representable](embedding/Representable.seg) checks
+that the distinction between parallel embeddings survives in the
+glued model itself.
+
+See the [proof guide](embedding/README.md) for the universe and Boolean
+constructions, the precise reification theorem and its scope.
+The [original proof](All.seg) remains available for comparison.

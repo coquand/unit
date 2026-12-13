@@ -12,20 +12,20 @@ records and recursion.
 
 ### Normalisation and telescope embeddings
 
-A telescope with two Boolean variables admits two embeddings into the
-one-variable telescope. They select different variables, even when the
-argument is the same constant. A [checked example](cocan/EmbExample.seg)
-shows how a dependent function can distinguish them.
-
-The [embedding development](cocan/EMBEDDINGS.md) proves the
-[empty, skip and keep induction principle](cocan/EmbSteps.seg),
-[β and η for dependent products](cocan/EmbIso.seg) and
-[stability of the generic variable under lifting](cocan/EmbBinder.seg).
+The [normalisation proof](cocan/embedding/README.md) for Ehrhard’s
+calculus with two Tarski universes now works over all order-preserving
+[telescope embeddings](cocan/EMBEDDINGS.md). The [glued model](cocan/embedding/All.seg)
+gives a section by initiality, [decidable equality](cocan/Decide.seg)
+and [injectivity of dependent products](cocan/embedding/PiInjective.seg).
 It uses ordinary identity types and the standard Unit checker.
-The [full normalisation proof](cocan/All.seg) still uses prefix weakenings.
 
-Run `seg CheckEmbeddings.seg` from `cocan/` to check
-[both developments](cocan/CheckEmbeddings.seg).
+Two embeddings from a two-Boolean telescope to a one-Boolean telescope
+select different variables. A [checked example](cocan/embedding/Representable.seg)
+shows how the glued context distinguishes them even when the underlying
+substitutions into the empty context agree.
+
+From `cocan/`, run `python3 embedding/check.py` for the embedding proof
+or `seg All.seg` for the [original prefix version](cocan/All.seg).
 
 ### Initiality for Russell type theory
 

@@ -1,0 +1,158 @@
+-- A product over the existing interface. Store only members at the given
+-- domain and codomain. Evaluate on total arguments, so that comparison of
+-- values accounts for both the element and its embedding. The naturality condition
+-- is small because the path of codomains is already supplied by PVI.
+level s ;
+constraint l <= s ;
+open Base ; open Prelude[s+] ; open Paths[s+] ;
+open S.TEInterpBase ; open S.TEInterpJudgement ; open S.TEInterpFormers ;
+open Telescopes ; open Points ; open PiTerms ; open GluedSorts[s] ; open PiIface1[s] ;
+module F = Axioms[s].FunExtLemmas[fe @s] ;
+module V = VM.IterativeSets[s] ;
+module Codes = Seed.Coding[s] ;
+
+-- Given the path of bases, the equality of total elements has a small
+-- presentation. Only conversion back to the fibre uses that STot is a set.
+module Compare (Y : Tel) (u v : ETot Y) (p : Id (STot Y) u.1 v.1) {
+  moved : EF Y v.1 = subst (STot Y) (\ d -> EF Y d) u.1 v.1 p u.2 ;
+  Same : U s = Id (EF Y v.1) moved v.2 ;
+  prop : isProp Same = ef-set Y v.1 moved v.2 ;
+  path : Id (ETot Y) (v.1,moved) u = tr-pair Y u.1 v.1 p u.2 ;
+  small (q : Id (ETot Y) u v) : Same =
+    set-fib (STot Y) (stot-set Y) (\ d -> EF Y d) v.1 moved v.2 (transH path q) ;
+  total (q : Same) : Id (ETot Y) u v =
+    transH (symH path) (apH (\ z -> (v.1,z)) q) ;
+} ;
+
+module Family (a : TPt) (i : Iface a.1)
+    (ea : Id (C.Ty (ctx a.1)) a.2.1 (pi-at a.1 (i.2.1 a.1 (hom-id a.1)).1 (i.2.1 a.1 (hom-id a.1)).2)) {
+  module P = PiP[a,i,ea] ;
+  -- At a fixed world Y, the argument retains its embedding.
+  Fits (Y : Tel) (u : ETot Y) : U s+ = (g : Hom Y a.1) * Id (STot Y) (i.1 Y g) u.1 ;
+  Arg (Y : Tel) : U s+ = (u : ETot Y) * Fits Y u ;
+  arg-eq (Y : Tel) (x y : Arg Y) (p : Id (ETot Y) x.1 y.1) (tr : Id Ren x.2.1.1 y.2.1.1) :
+      Id (Arg Y) x y =
+    idJ (ETot Y) x.1
+      (\ z e -> (u : Fits Y z) -> Id Ren x.2.1.1 u.1.1 -> Id (Arg Y) x (z,u))
+      (\ u t -> apH (\ w -> (x.1,w))
+        (Sigma-eq (Hom Y a.1) (\ g -> Id (STot Y) (i.1 Y g) x.1.1)
+          x.2.1 u.1 x.2.2 u.2 (heq Y a.1 x.2.1 u.1 t) (stot-set Y (i.1 Y u.1) x.1.1)))
+      y.1 p y.2 tr ;
+
+  cod (Y : Tel) (x : Arg Y) : STot Y = i.2.2.1 Y x.2.1 x.1.1 x.2.2 x.1.2 ;
+  dom-path (Y : Tel) (x : Arg Y) : Id (C.Ty (ctx Y)) x.1.1.1 (i.2.1 Y x.2.1).1 =
+    transH (apH (\ d -> d.1) (symH x.2.2)) (i.2.2.2.1 Y x.2.1) ;
+  target (Y : Tel) (x : Arg Y) : Term Y =
+    P.appA (Y,eterm Y x.1) x.2.1 (dom-path Y x) ;
+
+  -- Small arguments and values. At a canonical input the codomain is
+  -- known, so a value need only store its fibre and the term equation.
+  Input (Y : Tel) : U s = (g : Hom Y a.1) * EF Y (i.1 Y g) ;
+  inc (Y : Tel) (b : Input Y) : Arg Y = ((i.1 Y b.1,b.2),(b.1,refl (i.1 Y b.1))) ;
+  Match (Y : Tel) (x : Arg Y) (v : EF Y (cod Y x)) : U s =
+    Id (Term Y) ((cod Y x).1,v.1) (target Y x) ;
+  match-prop (Y : Tel) (x : Arg Y) (v : EF Y (cod Y x)) : isProp (Match Y x v) =
+    term-set Y ((cod Y x).1,v.1) (target Y x) ;
+  Val (Y : Tel) (x : Arg Y) : U s = (v : EF Y (cod Y x)) * Match Y x v ;
+  Table : U s = (Y : Tel) (b : Input Y) -> Val Y (inc Y b) ;
+
+  -- Induction on the equation of the domain. In the reflexive case
+  -- we have exactly the small inputs used to index the table.
+  cases (Y : Tel) (Q : Arg Y -> U s+) (q : (b : Input Y) -> Q (inc Y b))
+      (x : Arg Y) : Q x =
+    idJ (STot Y) (i.1 Y x.2.1) (\ d p -> (z : EF Y d) -> Q ((d,z),(x.2.1,p)))
+      (\ z -> q (x.2.1,z)) x.1.1 x.2.2 x.1.2 ;
+  read (f : Table) (Y : Tel) : (x : Arg Y) -> Val Y x =
+    cases Y (\ x -> Val Y x) (f Y) ;
+  ev (f : Table) (Y : Tel) (x : Arg Y) : ETot Y = (cod Y x,(read f Y x).1) ;
+  ev-inc (f : Table) (Y : Tel) (b : Input Y) :
+      Id (ETot Y) (ev f Y (inc Y b)) (cod Y (inc Y b),(f Y b).1) = refl (ev f Y (inc Y b)) ;
+  ev-eq (f : Table) (Y : Tel) (x y : Arg Y) (p : Id (ETot Y) x.1 y.1) (tr : Id Ren x.2.1.1 y.2.1.1) :
+      Id (ETot Y) (ev f Y x) (ev f Y y) = apH (ev f Y) (arg-eq Y x y p tr) ;
+
+  -- Restrict an argument. PIII and PVI are exactly the two base paths.
+  down (Z Y : Tel) (h : Hom Z Y) (x : Arg Y) : Arg Z =
+    (eres Z Y h x.1,(hom-o Z Y a.1 h x.2.1,
+      transH (i.2.2.2.2.2.1 Z Y h x.2.1 (hom-o Z Y a.1 h x.2.1) (refl (E.comp h.1 x.2.1.1)))
+        (apH (sres Z Y h) x.2.2))) ;
+  cod-down (Z Y : Tel) (h : Hom Z Y) (x : Arg Y) :
+      Id (STot Z) (cod Z (down Z Y h x)) (sres Z Y h (cod Y x)) =
+    i.2.2.2.2.2.2.2.2 (pviArg a.1 i.1 Z Y h x.2.1 (down Z Y h x).2.1 x.1.1 x.2.2 x.1.2
+      (sres Z Y h x.1.1) (down Z Y h x).2.2 (eres Z Y h x.1).2 (refl (eres Z Y h x.1)) (refl (E.comp h.1 x.2.1.1))) ;
+
+  Edge : U s = (Z : Tel) * (Y : Tel) * Hom Z Y * Input Y ;
+  module Test (f : Table) (e : Edge) {
+    Z : Tel = e.1 ;
+    Y : Tel = e.2.1 ;
+    h : Hom Z Y = e.2.2.1 ;
+    x : Arg Y = inc Y e.2.2.2 ;
+    module Cmp = Compare[Z,ev f Z (down Z Y h x),eres Z Y h (ev f Y x),cod-down Z Y h x] ;
+  } ;
+  Natural (f : Table) : U s = (e : Edge) -> Test[f,e].Cmp.Same ;
+  nat-prop (f : Table) : isProp (Natural f) =
+    F.isProp-Pi Edge (\ e -> Test[f,e].Cmp.Same) (\ e -> Test[f,e].Cmp.prop) ;
+  K : U s = (f : Table) * Natural f ;
+
+  -- Naturality on arbitrary arguments, stated entirely in the total space.
+  square (k : K) (Z Y : Tel) (h : Hom Z Y) (x : Arg Y) :
+      Id (ETot Z) (ev k.1 Z (down Z Y h x)) (eres Z Y h (ev k.1 Y x)) =
+    cases Y (\ y -> Id (ETot Z) (ev k.1 Z (down Z Y h y)) (eres Z Y h (ev k.1 Y y)))
+      (\ b -> Test[k.1,(Z,(Y,(h,b)))].Cmp.total (k.2 (Z,(Y,(h,b))))) x ;
+
+  ext (k m : K) (H : (Y : Tel) (x : Arg Y) -> Id (ETot Y) (ev k.1 Y x) (ev m.1 Y x)) :
+      Id K k m =
+    Prelude[s].Sigma-eq Table Natural k.1 m.1 k.2 m.2
+      (F.funext Tel (\ Y -> (b : Input Y) -> Val Y (inc Y b)) k.1 m.1 (\ Y ->
+        F.funext (Input Y) (\ b -> Val Y (inc Y b)) (k.1 Y) (m.1 Y) (\ b ->
+          Prelude[s].Sigma-eq (EF Y (cod Y (inc Y b))) (Match Y (inc Y b))
+            (k.1 Y b).1 (m.1 Y b).1 (k.1 Y b).2 (m.1 Y b).2
+            (set-fib (STot Y) (stot-set Y) (\ d -> EF Y d) (cod Y (inc Y b))
+               (k.1 Y b).1 (m.1 Y b).1 (H Y (inc Y b))) (match-prop Y (inc Y b) (m.1 Y b).1))))
+      (nat-prop m.1) ;
+
+  -- Introduce a member by giving a natural operation on total arguments.
+  -- Its computation and uniqueness laws are equalities in ETot and K.
+  Op : U s+ = (Y : Tel) -> Arg Y -> ETot Y ;
+  Stable (v : Op) : U s+ = (Z Y : Tel) (h : Hom Z Y) (x : Arg Y) ->
+    Id (ETot Z) (v Z (down Z Y h x)) (eres Z Y h (v Y x)) ;
+
+  module Tabulate (v : Op)
+      (base : (Y : Tel) (x : Arg Y) -> Id (STot Y) (v Y x).1 (cod Y x))
+      (term : (Y : Tel) (x : Arg Y) -> Id (Term Y) (eterm Y (v Y x)) (target Y x))
+      (stable : Stable v) {
+    module At (Y : Tel) (x : Arg Y) {
+      z : EF Y (cod Y x) = subst (STot Y) (\ d -> EF Y d) (v Y x).1 (cod Y x) (base Y x) (v Y x).2 ;
+      path : Id (ETot Y) (cod Y x,z) (v Y x) =
+        tr-pair Y (v Y x).1 (cod Y x) (base Y x) (v Y x).2 ;
+      val : Val Y x = (z,transH (apH (eterm Y) path) (term Y x)) ;
+    } ;
+    table : Table = \ Y b -> At[Y,inc Y b].val ;
+    beta (Y : Tel) : (x : Arg Y) -> Id (ETot Y) (ev table Y x) (v Y x) =
+      cases Y (\ x -> Id (ETot Y) (ev table Y x) (v Y x)) (\ b -> At[Y,inc Y b].path) ;
+    commutes : Stable (ev table) = \ Z Y h x ->
+      transH (beta Z (down Z Y h x))
+        (transH (stable Z Y h x) (apH (eres Z Y h) (symH (beta Y x)))) ;
+    member : K = (table,\ e -> Test[table,e].Cmp.small
+      (commutes e.1 e.2.1 e.2.2.1 (inc e.2.1 e.2.2.2))) ;
+    unique (k : K) (H : (Y : Tel) (x : Arg Y) -> Id (ETot Y) (v Y x) (ev k.1 Y x)) :
+        Id K member k =
+      ext member k (\ Y x -> transH (beta Y x) (H Y x)) ;
+  } ;
+
+  eta (k : K) : Id K
+      Tabulate[ev k.1,\ Y x -> refl (cod Y x),\ Y x -> (read k.1 Y x).2,square k].member k =
+    Tabulate[ev k.1,\ Y x -> refl (cod Y x),\ Y x -> (read k.1 Y x).2,square k].unique
+      k (\ Y x -> refl (ev k.1 Y x)) ;
+
+  efV (Y : Tel) (d : STot Y) : V.V = V.SigV (Codes.elV (ctx Y) d.1) (predAt Y d) ;
+  inputV (Y : Tel) : V.V = V.SigV (Seed.EmbSmall[s].homV Y a.1) (\ g -> efV Y (i.1 Y g)) ;
+  valV (Y : Tel) (x : Arg Y) : V.V =
+    V.SigV (efV Y (cod Y x)) (\ v -> Codes.propV (Match Y x v) (match-prop Y x v)) ;
+  tableV : V.V = V.PiV Codes.telV (\ Y -> V.PiV (inputV Y) (\ b -> valV Y (inc Y b))) ;
+  -- Keep the encoding explicit so lift-memT can compare members via repred-eq.
+  graph : V.V = V.SigV tableV (\ f -> Codes.propV (Natural f) (nat-prop f)) ;
+  enc : K -> V.V = V.ev graph ;
+  inj : V.Inj K enc = V.emb-inj K (V.elt graph.1) (V.embV graph) ;
+  code : V.V = V.mkV K enc inj ;
+  code-Ix : Id (U s) (V.Ix code) K = refl K ;
+} ;

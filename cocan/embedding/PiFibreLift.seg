@@ -1,0 +1,77 @@
+-- Smallness of the product when the interface comes from lifted
+-- structures. The codomain operation can inspect the whole argument
+-- at stage s. Only its output needs a presentation at k.
+level k s ;
+constraint l <= k, k <= s ;
+open Base ; open Prelude[s+] ; open Paths[s+] ;
+open S.TEInterpBase ; open S.TEInterpJudgement ;
+open Telescopes ; open Points ; open PiTerms ;
+module L = StageLift[k,s] ;
+module K = GluedSorts[k] ;
+module H = GluedSorts[s] ;
+module V = VM.IterativeSets[k] ;
+module W = VM.IterativeSets[s] ;
+module Ck = Seed.Coding[k] ;
+module Cs = Seed.Coding[s] ;
+module CL = CodingLift[k,s] ;
+module PI = PiIface1[s] ;
+module VP = VM.IterativeSetPaths[s] ;
+
+module Small (a : TPt) (alpha : (Y : Tel) -> Hom Y a.1 -> K.STot Y)
+    (delta : PI.DFam a.1)
+    (beta : (Y : Tel) (g : Hom Y a.1) (d : H.STot Y) ->
+       Id (H.STot Y) (L.liftT Y (alpha Y g)) d -> H.EF Y d -> K.STot Y) {
+  al : PI.AFam a.1 = \ Y g -> L.liftT Y (alpha Y g) ;
+  be : PI.BFam a.1 al = \ Y g d p z -> L.liftT Y (beta Y g d p z) ;
+  module At (laws : PI.IProps a.1 al delta be)
+      (ea : PiAction[s].OverPi a (al,(delta,(be,laws)))) {
+    module D = PiFibre[s].Family[a,(al,(delta,(be,laws))),ea] ;
+
+    ef (Y : Tel) (d : K.STot Y) : V.V = V.SigV (Ck.elV (ctx Y) d.1) (K.predAt Y d) ;
+    args (Y : Tel) : V.V = V.SigV (Seed.EmbSmall[k].homV Y a.1) (\ g -> ef Y (alpha Y g)) ;
+    out (Y : Tel) (b : V.Ix (args Y)) : K.STot Y = beta Y b.1 (al Y b.1) (refl (al Y b.1)) b.2 ;
+    vals (Y : Tel) (b : V.Ix (args Y)) : V.V =
+      V.SigV (ef Y (out Y b)) (\ v ->
+        Ck.propV (Id (Term Y) ((out Y b).1,v.1) (D.target Y (D.inc Y b))) (D.match-prop Y (D.inc Y b) v)) ;
+    row (Y : Tel) : V.V = V.PiV (args Y) (vals Y) ;
+    table : V.V = V.PiV Ck.telV row ;
+
+    -- The comparison uses the restricted output at Y as its common
+    -- base at Z. This is definitionally a lift, even if a transport
+    -- along a path in the large total space is stuck.
+    Edge : U k = (Z : Tel) * (Y : Tel) * Hom Z Y * V.Ix (args Y) ;
+    NatK (f : V.Ix table) : U k =
+      (e : Edge) ->
+        Id (K.EF e.1 (K.sres e.1 e.2.1 e.2.2.1 (out e.2.1 e.2.2.2)))
+          D.Test[f,e].Cmp.moved
+          (H.eres e.1 e.2.1 e.2.2.1 (D.ev f e.2.1 (D.inc e.2.1 e.2.2.2))).2 ;
+    code : V.V = V.SigV table (\ f -> Ck.propV (NatK f) (D.nat-prop f)) ;
+    same-index : Id (U s) (V.Ix code) D.K = refl D.K ;
+
+    -- Compare the two encodings on the very same members.
+    ef-enc (Y : Tel) (d : K.STot Y) (z : K.EF Y d) :
+        CL.LE (V.ev (ef Y d) z) (W.ev (D.efV Y (L.liftT Y d)) z) =
+      CL.lift-pair (V.ev (Ck.elV (ctx Y) d.1) z.1) (V.ev (K.predAt Y d z.1) z.2)
+        (W.ev (Cs.elV (ctx Y) d.1) z.1) (W.ev (H.predAt Y (L.liftT Y d) z.1) z.2)
+        (CL.lift-el (ctx Y) d.1 z.1) (CL.lift-reIx (K.predAt Y d z.1) z.2) ;
+    arg-enc (Y : Tel) (b : V.Ix (args Y)) :
+        CL.LE (V.ev (args Y) b) (W.ev (D.inputV Y) b) =
+      CL.lift-pair (V.ev (Seed.EmbSmall[k].homV Y a.1) b.1) (V.ev (ef Y (alpha Y b.1)) b.2)
+        (W.ev (Seed.EmbSmall[s].homV Y a.1) b.1) (W.ev (D.efV Y (al Y b.1)) b.2) (CL.lift-hom Y a.1 b.1) (ef-enc Y (alpha Y b.1) b.2) ;
+    val-enc (Y : Tel) (b : V.Ix (args Y)) (v : V.Ix (vals Y b)) :
+        CL.LE (V.ev (vals Y b) v) (W.ev (D.valV Y (D.inc Y b)) v) =
+      CL.lift-pair (V.ev (ef Y (out Y b)) v.1) V.emptyV
+        (W.ev (D.efV Y (L.liftT Y (out Y b))) v.1) W.emptyV (ef-enc Y (out Y b) v.1) CL.lift-empty ;
+    rowS (Y : Tel) : W.V = W.PiV (D.inputV Y) (\ b -> D.valV Y (D.inc Y b)) ;
+    row-enc (Y : Tel) (f : V.Ix (row Y)) : CL.LE (V.ev (row Y) f) (W.ev (rowS Y) f) =
+      CL.SP[V.Ix (args Y),\ b -> V.Ix (vals Y b),V.ev (args Y),\ b -> V.ev (vals Y b),
+        W.ev (D.inputV Y),\ b -> W.ev (D.valV Y (D.inc Y b)),arg-enc Y,val-enc Y].lift-graph f ;
+    table-enc (f : V.Ix table) : CL.LE (V.ev table f) (W.ev D.tableV f) =
+      CL.SP[Tel,\ Y -> V.Ix (row Y),V.ev Ck.telV,\ Y -> V.ev (row Y),
+        W.ev Cs.telV,\ Y -> W.ev (rowS Y),CL.lift-tel,row-enc].lift-graph f ;
+    member (z : V.Ix code) : CL.LE (V.ev code z) (W.ev D.code z) =
+      CL.lift-pair (V.ev table z.1) V.emptyV (W.ev D.tableV z.1) W.emptyV (table-enc z.1) CL.lift-empty ;
+    lift-code : Id W.V (L.reIx code) D.code =
+      VP.code-path (L.reIx code) D.code (CL.lift-mkM (V.Ix code) (V.ev code) (W.ev D.code) member) ;
+  } ;
+} ;
