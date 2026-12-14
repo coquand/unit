@@ -1,5 +1,7 @@
 # Normalisation over telescope embeddings
 
+[Mathematical account (PDF)](../../doc/cocan1-embeddings.pdf)
+
 [All.seg](All.seg) constructs the glued model over **all order-preserving
 telescope embeddings** and applies initiality to it. The theory is the
 bounded Ehrhard calculus of the [original proof](../All.seg), with

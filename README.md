@@ -12,6 +12,8 @@ records and recursion.
 
 ### Normalisation and telescope embeddings
 
+[Mathematical account (PDF)](doc/cocan1-embeddings.pdf)
+
 The [normalisation proof](cocan/embedding/README.md) for Ehrhard’s
 calculus with two Tarski universes now works over all order-preserving
 [telescope embeddings](cocan/EMBEDDINGS.md). The [glued model](cocan/embedding/All.seg)
@@ -261,6 +263,9 @@ The proofs are written first as informal arguments (`NOTE-1-2.txt`,
 
 ## Documents (`doc/`)
 
+- [*Normalisation over telescope embeddings*](doc/cocan1-embeddings.pdf)
+  explains the [glued model](cocan/embedding/README.md) and how its section
+  gives idempotence of normalisation and decidable equality.
 - [`lfm.pdf`](doc/lfm.pdf): *Notation, Computation and the Representation
   of Proof: the emergence of a language for formal mathematics, 1971–1987*.
   How the language in which dependent type theories are now formulated
