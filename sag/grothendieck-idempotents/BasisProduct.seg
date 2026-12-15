@@ -1,0 +1,242 @@
+-- The product of A (x) B on A^n, for B free of rank n over k with structure
+-- constants c (ACMC3 III-11.3), written over an arbitrary commutative ring
+-- A which receives the constants: g i j k is the image of c^k_{ij}, the
+-- coordinate on eps_k of eps_i eps_j.
+--
+-- Informal account.  For u in A^n (the element sum_i u_i eps_i of A (x) B)
+-- the matrix of multiplication by u, by columns, is
+--   mat u j k = sum_i g i j k u_i          (column j = coordinates of u eps_j)
+-- and the product is  prod u v = act (mat u) v,  i.e.
+--   prod u v k = sum_j v_j (sum_i g i j k u_i).
+-- (1) prod is commutative, by commutativity of g in i, j.
+-- (2) mmul (mat u) (mat v) = mat (prod u v): both entries (b, k) are
+--     sum_a sum_i v_a u_i X  with  X = sum_j g a b j g i j k  on the left and
+--     X = sum_j g i a j g j b k  on the right; these are equal by
+--     associativity of g ((eps_i eps_a) eps_b = eps_i (eps_a eps_b)).
+-- (3) prod is associative: act (mat u) (act (mat v) w) = act (mmul ..) w
+--     and (2).
+-- (4) if u is idempotent, mat u is an idempotent matrix (ACMC 11.5.1b).
+level l ; open Ring[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ;
+module Over (A : CRing) (setA : Pr.isSet A.R) (n : Nat)
+ (g : Ps.Fin n -> Ps.Fin n -> Ps.Fin n -> A.R)
+ (comm : (i j k : Ps.Fin n) -> Id A.R (g i j k) (g j i k))
+ (assoc : (i a b k : Ps.Fin n) ->
+   Id A.R (FiniteIdeal[l].Sums[A].sum n (\ j -> A.mul (g a b j) (g i j k)))
+          (FiniteIdeal[l].Sums[A].sum n (\ j -> A.mul (g i a j) (g j b k)))) {
+ open A ;
+ module L = RL[A] ; module S = FiniteIdeal[l].Sums[A] ; module D = MnSums[l].Over[A] ;
+ module DT = Determinant[l].Over[A,setA] ;
+
+ ---------------------------------------------------------------------
+ -- finite sums: products of sums, reordering a triple sum
+
+ -- (sum_a p_a)(sum_i q_i) = sum_a sum_i p_a q_i
+ mul-sums (p q : Ps.Fin n -> R) :
+  Id R (mul (S.sum n p) (S.sum n q)) (S.sum n (\ a -> S.sum n (\ i -> mul (p a) (q i)))) =
+  trans (sym (D.sum-scale-right (S.sum n q) n p))
+   (S.sum-cong n (\ a -> mul (p a) (S.sum n q)) (\ a -> S.sum n (\ i -> mul (p a) (q i)))
+    (\ a -> sym (S.sum-scale (p a) n q))) ;
+ -- sum_j sum_a sum_i F = sum_a sum_i sum_j F
+ reorder (F : Ps.Fin n -> Ps.Fin n -> Ps.Fin n -> R) :
+  Id R (S.sum n (\ j -> S.sum n (\ a -> S.sum n (\ i -> F j a i))))
+       (S.sum n (\ a -> S.sum n (\ i -> S.sum n (\ j -> F j a i)))) =
+  trans (D.exchange n n (\ j a -> S.sum n (\ i -> F j a i)))
+   (S.sum-cong n (\ a -> S.sum n (\ j -> S.sum n (\ i -> F j a i)))
+    (\ a -> S.sum n (\ i -> S.sum n (\ j -> F j a i)))
+    (\ a -> D.exchange n n (\ j i -> F j a i))) ;
+ -- sum_j x (y F_j) = x (y sum_j F_j)
+ scale-two (x y : R) (F : Ps.Fin n -> R) :
+  Id R (S.sum n (\ j -> mul x (mul y (F j)))) (mul x (mul y (S.sum n F))) =
+  trans (S.sum-scale x n (\ j -> mul y (F j))) (ap (mul x) (S.sum-scale y n F)) ;
+
+ ---------------------------------------------------------------------
+ -- ring rearrangements used below
+
+ -- (g v)(h u) = v (u (g h))
+ rearrange-left (g1 v h u : R) : Id R (mul (mul g1 v) (mul h u)) (mul v (mul u (mul g1 h))) =
+  calc R { mul (mul g1 v) (mul h u) =< L.mul-four g1 v h u > mul (mul g1 h) (mul v u)
+     =< mulC (mul g1 h) (mul v u) > mul (mul v u) (mul g1 h)
+     =< sym (mulA v u (mul g1 h)) > mul v (mul u (mul g1 h)) } ;
+ -- c (v (h u)) = v (u (h c))
+ rearrange-right (c v h u : R) : Id R (mul c (mul v (mul h u))) (mul v (mul u (mul h c))) =
+  calc R { mul c (mul v (mul h u)) =< L.mul-swap c v (mul h u) > mul v (mul c (mul h u))
+     =< ap (mul v) (L.mul-swap c h u) > mul v (mul h (mul c u))
+     =< ap (mul v) (L.mul-swap h c u) > mul v (mul c (mul h u))
+     =< ap (mul v) (trans (mulA c h u) (mulC (mul c h) u)) > mul v (mul u (mul c h))
+     =< ap (\ t -> mul v (mul u t)) (mulC c h) > mul v (mul u (mul h c)) } ;
+ -- x (c y) = y (c' x)  when c = c'
+ rearrange-swap (x y c c' : R) (p : Id R c c') : Id R (mul x (mul c y)) (mul y (mul c' x)) =
+  calc R { mul x (mul c y) =< L.mul-swap x c y > mul c (mul x y)
+     =< ap (mul c) (mulC x y) > mul c (mul y x)
+     =< L.mul-swap c y x > mul y (mul c x)
+     =< ap (\ t -> mul y (mul t x)) p > mul y (mul c' x) } ;
+
+ ---------------------------------------------------------------------
+ -- the multiplication matrix and the product
+
+ Vec : U l = Ps.Fin n -> R ;
+ mat (u : Vec) : DT.Mat n = \ j k -> S.sum n (\ i -> mul (g i j k) (u i)) ;
+ prod (u v : Vec) : Vec = DT.act n (mat u) v ;
+ -- by definition
+ prod-value (u v : Vec) (k : Ps.Fin n) :
+  Id R (prod u v k) (S.sum n (\ j -> mul (v j) (S.sum n (\ i -> mul (g i j k) (u i))))) =
+  refl (prod u v k) ;
+ -- prod u v k = sum_j sum_i v_j (g i j k u_i)
+ prod-expand (u v : Vec) (k : Ps.Fin n) :
+  Id R (prod u v k) (S.sum n (\ j -> S.sum n (\ i -> mul (v j) (mul (g i j k) (u i))))) =
+  S.sum-cong n (\ j -> mul (v j) (S.sum n (\ i -> mul (g i j k) (u i))))
+   (\ j -> S.sum n (\ i -> mul (v j) (mul (g i j k) (u i))))
+   (\ j -> sym (S.sum-scale (v j) n (\ i -> mul (g i j k) (u i)))) ;
+
+ -- (1) commutativity
+ prod-comm (u v : Vec) (k : Ps.Fin n) : Id R (prod u v k) (prod v u k) =
+  calc R { prod u v k =< prod-expand u v k >
+     S.sum n (\ j -> S.sum n (\ i -> mul (v j) (mul (g i j k) (u i))))
+     =< D.exchange n n (\ j i -> mul (v j) (mul (g i j k) (u i))) >
+     S.sum n (\ i -> S.sum n (\ j -> mul (v j) (mul (g i j k) (u i))))
+     =< S.sum-cong n (\ i -> S.sum n (\ j -> mul (v j) (mul (g i j k) (u i))))
+         (\ i -> S.sum n (\ j -> mul (u i) (mul (g j i k) (v j))))
+         (\ i -> S.sum-cong n (\ j -> mul (v j) (mul (g i j k) (u i)))
+           (\ j -> mul (u i) (mul (g j i k) (v j)))
+           (\ j -> rearrange-swap (v j) (u i) (g i j k) (g j i k) (comm i j k))) >
+     S.sum n (\ i -> S.sum n (\ j -> mul (u i) (mul (g j i k) (v j))))
+     =< sym (prod-expand v u k) > prod v u k } ;
+
+ -- (2) the matrix of a product
+ -- left side, entry (b, k):  sum_a sum_i v_a (u_i (sum_j g a b j g i j k))
+ mmul-normal (u v : Vec) (b k : Ps.Fin n) :
+  Id R (DT.mmul n (mat u) (mat v) b k)
+   (S.sum n (\ a -> S.sum n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g a b j) (g i j k))))))) =
+  calc R { DT.mmul n (mat u) (mat v) b k
+     =< refl (DT.mmul n (mat u) (mat v) b k) >
+     S.sum n (\ j -> mul (S.sum n (\ a -> mul (g a b j) (v a))) (S.sum n (\ i -> mul (g i j k) (u i))))
+     =< S.sum-cong n (\ j -> mul (S.sum n (\ a -> mul (g a b j) (v a))) (S.sum n (\ i -> mul (g i j k) (u i))))
+         (\ j -> S.sum n (\ a -> S.sum n (\ i -> mul (mul (g a b j) (v a)) (mul (g i j k) (u i)))))
+         (\ j -> mul-sums (\ a -> mul (g a b j) (v a)) (\ i -> mul (g i j k) (u i))) >
+     S.sum n (\ j -> S.sum n (\ a -> S.sum n (\ i -> mul (mul (g a b j) (v a)) (mul (g i j k) (u i)))))
+     =< reorder (\ j a i -> mul (mul (g a b j) (v a)) (mul (g i j k) (u i))) >
+     S.sum n (\ a -> S.sum n (\ i -> S.sum n (\ j -> mul (mul (g a b j) (v a)) (mul (g i j k) (u i)))))
+     =< S.sum-cong n (\ a -> S.sum n (\ i -> S.sum n (\ j -> mul (mul (g a b j) (v a)) (mul (g i j k) (u i)))))
+         (\ a -> S.sum n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g a b j) (g i j k))))))
+         (\ a -> S.sum-cong n (\ i -> S.sum n (\ j -> mul (mul (g a b j) (v a)) (mul (g i j k) (u i))))
+           (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g a b j) (g i j k)))))
+           (\ i -> trans (S.sum-cong n (\ j -> mul (mul (g a b j) (v a)) (mul (g i j k) (u i)))
+                      (\ j -> mul (v a) (mul (u i) (mul (g a b j) (g i j k))))
+                      (\ j -> rearrange-left (g a b j) (v a) (g i j k) (u i)))
+                    (scale-two (v a) (u i) (\ j -> mul (g a b j) (g i j k))))) >
+     S.sum n (\ a -> S.sum n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g a b j) (g i j k)))))) } ;
+ -- right side, entry (b, k):  sum_a sum_i v_a (u_i (sum_j g i a j g j b k))
+ mat-prod-normal (u v : Vec) (b k : Ps.Fin n) :
+  Id R (mat (prod u v) b k)
+   (S.sum n (\ a -> S.sum n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g i a j) (g j b k))))))) =
+  calc R { mat (prod u v) b k
+     =< refl (mat (prod u v) b k) >
+     S.sum n (\ j -> mul (g j b k) (S.sum n (\ a -> mul (v a) (S.sum n (\ i -> mul (g i a j) (u i))))))
+     =< S.sum-cong n (\ j -> mul (g j b k) (S.sum n (\ a -> mul (v a) (S.sum n (\ i -> mul (g i a j) (u i))))))
+         (\ j -> S.sum n (\ a -> S.sum n (\ i -> mul (g j b k) (mul (v a) (mul (g i a j) (u i))))))
+         (\ j -> trans (sym (S.sum-scale (g j b k) n (\ a -> mul (v a) (S.sum n (\ i -> mul (g i a j) (u i))))))
+                  (S.sum-cong n (\ a -> mul (g j b k) (mul (v a) (S.sum n (\ i -> mul (g i a j) (u i)))))
+                    (\ a -> S.sum n (\ i -> mul (g j b k) (mul (v a) (mul (g i a j) (u i)))))
+                    (\ a -> sym (scale-two (g j b k) (v a) (\ i -> mul (g i a j) (u i)))))) >
+     S.sum n (\ j -> S.sum n (\ a -> S.sum n (\ i -> mul (g j b k) (mul (v a) (mul (g i a j) (u i))))))
+     =< reorder (\ j a i -> mul (g j b k) (mul (v a) (mul (g i a j) (u i)))) >
+     S.sum n (\ a -> S.sum n (\ i -> S.sum n (\ j -> mul (g j b k) (mul (v a) (mul (g i a j) (u i))))))
+     =< S.sum-cong n (\ a -> S.sum n (\ i -> S.sum n (\ j -> mul (g j b k) (mul (v a) (mul (g i a j) (u i))))))
+         (\ a -> S.sum n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g i a j) (g j b k))))))
+         (\ a -> S.sum-cong n (\ i -> S.sum n (\ j -> mul (g j b k) (mul (v a) (mul (g i a j) (u i)))))
+           (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g i a j) (g j b k)))))
+           (\ i -> trans (S.sum-cong n (\ j -> mul (g j b k) (mul (v a) (mul (g i a j) (u i))))
+                      (\ j -> mul (v a) (mul (u i) (mul (g i a j) (g j b k))))
+                      (\ j -> rearrange-right (g j b k) (v a) (g i a j) (u i)))
+                    (scale-two (v a) (u i) (\ j -> mul (g i a j) (g j b k))))) >
+     S.sum n (\ a -> S.sum n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g i a j) (g j b k)))))) } ;
+ mat-prod (u v : Vec) (b k : Ps.Fin n) :
+  Id R (DT.mmul n (mat u) (mat v) b k) (mat (prod u v) b k) =
+  trans (mmul-normal u v b k)
+   (trans (S.sum-cong n (\ a -> S.sum n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g a b j) (g i j k))))))
+           (\ a -> S.sum n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g i a j) (g j b k))))))
+           (\ a -> S.sum-cong n (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g a b j) (g i j k)))))
+             (\ i -> mul (v a) (mul (u i) (S.sum n (\ j -> mul (g i a j) (g j b k)))))
+             (\ i -> ap (\ t -> mul (v a) (mul (u i) t)) (assoc i a b k))))
+    (sym (mat-prod-normal u v b k))) ;
+
+ -- (3) associativity
+ -- act A (act B w) = act (mmul A B) w
+ act-act (M N : DT.Mat n) (w : Vec) (k : Ps.Fin n) :
+  Id R (DT.act n M (DT.act n N w) k) (DT.act n (DT.mmul n M N) w k) =
+  calc R { DT.act n M (DT.act n N w) k
+     =< refl (DT.act n M (DT.act n N w) k) >
+     S.sum n (\ j -> mul (S.sum n (\ b -> mul (w b) (N b j))) (M j k))
+     =< S.sum-cong n (\ j -> mul (S.sum n (\ b -> mul (w b) (N b j))) (M j k))
+         (\ j -> S.sum n (\ b -> mul (w b) (mul (N b j) (M j k))))
+         (\ j -> trans (sym (D.sum-scale-right (M j k) n (\ b -> mul (w b) (N b j))))
+                  (S.sum-cong n (\ b -> mul (mul (w b) (N b j)) (M j k)) (\ b -> mul (w b) (mul (N b j) (M j k)))
+                    (\ b -> sym (mulA (w b) (N b j) (M j k))))) >
+     S.sum n (\ j -> S.sum n (\ b -> mul (w b) (mul (N b j) (M j k))))
+     =< D.exchange n n (\ j b -> mul (w b) (mul (N b j) (M j k))) >
+     S.sum n (\ b -> S.sum n (\ j -> mul (w b) (mul (N b j) (M j k))))
+     =< S.sum-cong n (\ b -> S.sum n (\ j -> mul (w b) (mul (N b j) (M j k))))
+         (\ b -> mul (w b) (S.sum n (\ j -> mul (N b j) (M j k))))
+         (\ b -> S.sum-scale (w b) n (\ j -> mul (N b j) (M j k))) >
+     S.sum n (\ b -> mul (w b) (S.sum n (\ j -> mul (N b j) (M j k))))
+     =< refl (DT.act n (DT.mmul n M N) w k) > DT.act n (DT.mmul n M N) w k } ;
+ -- act respects equal matrices
+ act-cong (M N : DT.Mat n) (h : (b k : Ps.Fin n) -> Id R (M b k) (N b k)) (w : Vec) (k : Ps.Fin n) :
+  Id R (DT.act n M w k) (DT.act n N w k) =
+  S.sum-cong n (\ b -> mul (w b) (M b k)) (\ b -> mul (w b) (N b k)) (\ b -> ap (mul (w b)) (h b k)) ;
+ prod-assoc (u v w : Vec) (k : Ps.Fin n) : Id R (prod u (prod v w) k) (prod (prod u v) w k) =
+  trans (act-act (mat u) (mat v) w k) (act-cong (DT.mmul n (mat u) (mat v)) (mat (prod u v)) (mat-prod u v) w k) ;
+
+ -- (4) idempotents
+ Idempotent (u : Vec) : U l = (k : Ps.Fin n) -> Id R (prod u u k) (u k) ;
+ -- mat respects equal vectors
+ mat-cong (u v : Vec) (h : (i : Ps.Fin n) -> Id R (u i) (v i)) (j k : Ps.Fin n) : Id R (mat u j k) (mat v j k) =
+  S.sum-cong n (\ i -> mul (g i j k) (u i)) (\ i -> mul (g i j k) (v i)) (\ i -> ap (mul (g i j k)) (h i)) ;
+ mat-idempotent (u : Vec) (e : Idempotent u) (b k : Ps.Fin n) :
+  Id R (DT.mmul n (mat u) (mat u) b k) (mat u b k) =
+  trans (mat-prod u u b k) (mat-cong (prod u u) u e b k) ;
+
+ ---------------------------------------------------------------------
+ -- (5) linearity, and the trace of multiplication
+
+ vadd (u v : Vec) : Vec = \ m -> add (u m) (v m) ;
+ vscale (s : R) (u : Vec) : Vec = \ m -> mul s (u m) ;
+ prod-add-right (u v w : Vec) (m : Ps.Fin n) : Id R (prod u (vadd v w) m) (add (prod u v m) (prod u w m)) =
+  DT.act-add n (mat u) v w m ;
+ prod-scale-right (u : Vec) (s : R) (v : Vec) (m : Ps.Fin n) : Id R (prod u (vscale s v) m) (mul s (prod u v m)) =
+  DT.act-scale n (mat u) s v m ;
+ prod-add-left (u v w : Vec) (m : Ps.Fin n) : Id R (prod (vadd u v) w m) (add (prod u w m) (prod v w m)) =
+  trans (prod-comm (vadd u v) w m)
+   (trans (prod-add-right w u v m) (D.cong2-R (prod-comm w u m) (prod-comm w v m))) ;
+ prod-scale-left (s : R) (u v : Vec) (m : Ps.Fin n) : Id R (prod (vscale s u) v m) (mul s (prod u v m)) =
+  trans (prod-comm (vscale s u) v m) (trans (prod-scale-right v s u m) (ap (mul s) (prod-comm v u m))) ;
+ mat-add (u v : Vec) (j m : Ps.Fin n) : Id R (mat (vadd u v) j m) (add (mat u j m) (mat v j m)) =
+  trans (S.sum-cong n (\ i -> mul (g i j m) (add (u i) (v i))) (\ i -> add (mul (g i j m) (u i)) (mul (g i j m) (v i)))
+          (\ i -> dist (g i j m) (u i) (v i)))
+   (S.sum-add n (\ i -> mul (g i j m) (u i)) (\ i -> mul (g i j m) (v i))) ;
+ mat-scale (s : R) (u : Vec) (j m : Ps.Fin n) : Id R (mat (vscale s u) j m) (mul s (mat u j m)) =
+  trans (S.sum-cong n (\ i -> mul (g i j m) (mul s (u i))) (\ i -> mul s (mul (g i j m) (u i)))
+          (\ i -> L.mul-swap (g i j m) s (u i)))
+   (S.sum-scale s n (\ i -> mul (g i j m) (u i))) ;
+ -- the trace of multiplication by u
+ tr (u : Vec) : R = S.sum n (\ m -> mat u m m) ;
+ tr-add (u v : Vec) : Id R (tr (vadd u v)) (add (tr u) (tr v)) =
+  trans (S.sum-cong n (\ m -> mat (vadd u v) m m) (\ m -> add (mat u m m) (mat v m m)) (\ m -> mat-add u v m m))
+   (S.sum-add n (\ m -> mat u m m) (\ m -> mat v m m)) ;
+ tr-scale (s : R) (u : Vec) : Id R (tr (vscale s u)) (mul s (tr u)) =
+  trans (S.sum-cong n (\ m -> mat (vscale s u) m m) (\ m -> mul s (mat u m m)) (\ m -> mat-scale s u m m))
+   (S.sum-scale s n (\ m -> mat u m m)) ;
+ tr-cong (u v : Vec) (h : (i : Ps.Fin n) -> Id R (u i) (v i)) : Id R (tr u) (tr v) =
+  S.sum-cong n (\ m -> mat u m m) (\ m -> mat v m m) (\ m -> mat-cong u v h m m) ;
+
+ -- eps_j u : the column j of mat u
+ mat-delta (j q m : Ps.Fin n) : Id R (mat (D.delta n j) q m) (g j q m) =
+  trans (S.sum-cong n (\ i -> mul (g i q m) (D.delta n j i)) (\ i -> mul (D.delta n j i) (g i q m))
+          (\ i -> mulC (g i q m) (D.delta n j i)))
+   (D.sum-delta n j (\ i -> g i q m)) ;
+ prod-delta-left (j : Ps.Fin n) (u : Vec) (m : Ps.Fin n) : Id R (prod (D.delta n j) u m) (mat u j m) =
+  S.sum-cong n (\ q -> mul (u q) (mat (D.delta n j) q m)) (\ q -> mul (g q j m) (u q))
+   (\ q -> trans (ap (mul (u q)) (mat-delta j q m))
+             (trans (mulC (u q) (g j q m)) (ap (\ t -> mul t (u q)) (comm j q m)))) ;
+} ;
