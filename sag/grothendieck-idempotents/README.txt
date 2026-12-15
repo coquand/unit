@@ -37,8 +37,21 @@ idempotent u0 = (eps'_i)_i), Separable.absorb ((1 (x) b) u0 = b u0).
 RankOneLocus: B presents (f_m, 1 - Tr L(X), 2x2 minors of L(X)) with
 generators eps'_i (presents-B), and any E_1 presenting that system is
 isomorphic to B by x_i |-> eps'_i (Comparison.round-E1, round-B).
-Not formalised: E_1 = E[1/r_1], hence that E_1 = B is a Newton algebra.
+RankOneDeterminant: det(I + sF) = 1 + s d for F with vanishing 2x2 minors
+(exterior algebra: i(a) i(b) = 0 for proportional a, b), det of the
+identity with two columns replaced, det(cI) = c^n, det(I - E) = 0 for an
+idempotent of trace 1.
+RankOneCriterion: for an idempotent matrix P,
+  Tr P = 1 and minors 0  <=>  R_P(T) = T  <=>  r_1 = 1
+(Forward.theorem, Backward.theorem, FromR1, rank-one-r1, r1-rank-one), and
+naturality r_k(hP) = h(r_k P) (Natural.r-natural).
+RankOneLocalisation: for E presented by the f_m, the morphisms E -> A
+sending r_1 to 1 are the rank-one idempotents of A (x) B
+(Localisation.At.theorem): E[1/r_1] = E_1 = B as functors.
+Not formalised: that B is a Newton algebra (ACMC III-11.2.3, localisation
+of a Newton algebra; Unit has no general notion of Newton algebra).
 
 Files: BasisProduct, Reflection (2K - I squares to I), IdempotentAlgebra,
-RankOne, Separable, RankOneLocus, RankPolynomial (with Expansion,
+RankOne, Separable, RankOneLocus, RankPolynomial, RankOneDeterminant,
+RankOneCriterion, RankOneLocalisation (with Expansion,
 PowerSums, MPart, LoopStep linked from ../etale-local).
