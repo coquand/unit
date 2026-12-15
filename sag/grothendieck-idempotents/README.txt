@@ -48,10 +48,16 @@ naturality r_k(hP) = h(r_k P) (Natural.r-natural).
 RankOneLocalisation: for E presented by the f_m, the morphisms E -> A
 sending r_1 to 1 are the rank-one idempotents of A (x) B
 (Localisation.At.theorem): E[1/r_1] = E_1 = B as functors.
-Not formalised: that B is a Newton algebra (ACMC III-11.2.3, localisation
-of a Newton algebra; Unit has no general notion of Newton algebra).
+Newton: Newton algebras (a square presentation whose Jacobian determinant
+is a unit) and III-11.2.3: E[1/beta(x)], presented by f, beta(X) Y - 1,
+is a Newton algebra (Localise.Theorem.newton); LastColumn expands a
+determinant along a last column (0, .., 0, b).
+NewtonB: for any expression beta with beta(x) = r_1, B is presented by
+the system of E[1/beta] with generators (eps', 1) (Generic.presents), so
+B is a Newton algebra (Generic.newton); such a beta merely exists, hence
+newton-B : || Newton B ||.
 
 Files: BasisProduct, Reflection (2K - I squares to I), IdempotentAlgebra,
 RankOne, Separable, RankOneLocus, RankPolynomial, RankOneDeterminant,
-RankOneCriterion, RankOneLocalisation (with Expansion,
+RankOneCriterion, RankOneLocalisation, Newton, NewtonB (with Expansion,
 PowerSums, MPart, LoopStep linked from ../etale-local).
