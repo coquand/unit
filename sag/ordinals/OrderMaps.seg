@@ -1,0 +1,80 @@
+-- OrderMaps.seg: maps between ordered types (Definitions 4.2 and 4.3).
+--
+-- For orders R on X and S on Y: f preserves the order; f is an initial
+-- segment if every y below f x is f x' for some x' below x; a simulation
+-- is both.  An order equivalence is an equivalence f such that f and its
+-- inverse preserve the order.  Everything is stated for ordered types, so
+-- that ordinals of different universes are compared at a common level
+-- (a type of U l is a type of every U k with l <= k).
+--
+-- Facts: identity and composites of simulations are simulations (claim
+-- simulations-compose); an order equivalence is a simulation (the
+-- inverse gives the x' of an initial segment); order equivalences have an
+-- identity, inverses and composites.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ;
+
+module Pres (X : U l) (R : X -> X -> U l) (Y : U l) (S : Y -> Y -> U l) {
+  Preserving (f : X -> Y) : U l = (x x' : X) -> R x x' -> S (f x) (f x') ;
+} ;
+
+module Maps (X : U l) (R : X -> X -> U l) (Y : U l) (S : Y -> Y -> U l) {
+  InitialSegment (f : X -> Y) : U l = (x : X) (y : Y) -> S y (f x) -> (x' : X) * (R x' x * Id Y (f x') y) ;
+  IsSimulation (f : X -> Y) : U l = Pres[X, R, Y, S].Preserving f * InitialSegment f ;
+  IsOrderEquiv (f : X -> Y) : U l =
+    Pres[X, R, Y, S].Preserving f * ((e : isEquiv X Y f) * Pres[Y, S, X, R].Preserving e.sec) ;
+  OE : U l = (f : X -> Y) * IsOrderEquiv f ;
+
+  -- accessors of an order equivalence
+  fun (e : OE) : X -> Y = e.1 ;
+  fun-pres (e : OE) : Pres[X, R, Y, S].Preserving e.1 = e.2.1 ;
+  equiv (e : OE) : isEquiv X Y e.1 = e.2.2.1 ;
+  inv (e : OE) : Y -> X = e.2.2.1.sec ;
+  inv-pres (e : OE) : Pres[Y, S, X, R].Preserving e.2.2.1.sec = e.2.2.2 ;
+  fun-inv (e : OE) (y : Y) : Id Y (fun e (inv e y)) y = (equiv e).sec-eq y ;
+  inv-fun (e : OE) (x : X) : Id X (inv e (fun e x)) x = sec-ret X Y e.1 (equiv e) x ;
+
+  -- an order equivalence is a simulation
+  oe-sim (e : OE) : IsSimulation e.1 =
+    (fun-pres e, \ x y r ->
+      (inv e y, (substH (\ x1 -> R (inv e y) x1) (inv-fun e x) (inv-pres e y (fun e x) r), fun-inv e y))) ;
+} ;
+
+-- identity, inverse and composite of order equivalences
+module OEOps (X : U l) (R : X -> X -> U l) {
+  id-oe : Maps[X, R, X, R].OE =
+    (\ x -> x, (\ x x' r -> r, (qinv X X (\ x -> x) (\ x -> x) (\ x -> refl x) (\ x -> refl x), \ x x' r -> r))) ;
+  id-sim : Maps[X, R, X, R].IsSimulation (\ x -> x) = (\ x x' r -> r, \ x y r -> (y, (r, refl y))) ;
+} ;
+
+module OEInv (X : U l) (R : X -> X -> U l) (Y : U l) (S : Y -> Y -> U l) (e : Maps[X, R, Y, S].OE) {
+  module M = Maps[X, R, Y, S] ;
+  inverse : Maps[Y, S, X, R].OE =
+    (M.inv e, (M.inv-pres e, (qinv Y X (M.inv e) (M.fun e) (M.inv-fun e) (M.fun-inv e), M.fun-pres e))) ;
+} ;
+
+module OEComp (X : U l) (R : X -> X -> U l) (Y : U l) (S : Y -> Y -> U l) (Z : U l) (T : Z -> Z -> U l)
+              (e : Maps[X, R, Y, S].OE) (d : Maps[Y, S, Z, T].OE) {
+  module M = Maps[X, R, Y, S] ; module N = Maps[Y, S, Z, T] ;
+  f (x : X) : Z = N.fun d (M.fun e x) ;
+  g (z : Z) : X = M.inv e (N.inv d z) ;
+  fg (z : Z) : Id Z (f (g z)) z = transH (apH (N.fun d) (M.fun-inv e (N.inv d z))) (N.fun-inv d z) ;
+  gf (x : X) : Id X (g (f x)) x = transH (apH (M.inv e) (N.inv-fun d (M.fun e x))) (M.inv-fun e x) ;
+  comp : Maps[X, R, Z, T].OE =
+    (f, (\ x x' r -> N.fun-pres d (M.fun e x) (M.fun e x') (M.fun-pres e x x' r),
+        (qinv X Z f g fg gf, \ z z' r -> M.inv-pres e (N.inv d z) (N.inv d z') (N.inv-pres d z z' r)))) ;
+} ;
+
+-- the composite of simulations is a simulation
+module SimComp (X : U l) (R : X -> X -> U l) (Y : U l) (S : Y -> Y -> U l) (Z : U l) (T : Z -> Z -> U l)
+               (f : X -> Y) (g : Y -> Z)
+               (sf : Maps[X, R, Y, S].IsSimulation f) (sg : Maps[Y, S, Z, T].IsSimulation g) {
+  -- below g (f x): z = g y with y below f x, and y = f x' with x' below x
+  below (x : X) (z : Z) (r : T z (g (f x))) : (y : Y) * (S y (f x) * Id Z (g y) z) = sg.2 (f x) z r ;
+  below2 (x : X) (z : Z) (r : T z (g (f x))) : (x' : X) * (R x' x * Id Y (f x') (below x z r).1) =
+    sf.2 x (below x z r).1 (below x z r).2.1 ;
+  comp : Maps[X, R, Z, T].IsSimulation (\ x -> g (f x)) =
+    (\ x x' r -> sg.1 (f x) (f x') (sf.1 x x' r),
+     \ x z r -> ((below2 x z r).1,
+                 ((below2 x z r).2.1, transH (apH g (below2 x z r).2.2) (below x z r).2.2))) ;
+} ;

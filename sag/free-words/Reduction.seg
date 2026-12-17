@@ -1,0 +1,315 @@
+-- Reduction.seg: Section 7.4.  For A : U l+ which is locally small, the
+-- free group FA/∾ (in U l+) has eta an l-small map (Proposition 7.16),
+-- so it is a good freely generated group with eta l-small (Theorem 7.17).
+--
+-- The identity of A has a small copy a =0 b (local smallness); it gives
+-- small identities on letters and on words.  A redex in s is a position
+-- of a factor x y with y =0 x^-1 (Definition 7.12): redex s lies in U l.
+-- Contracting it gives reduct s rho, and s |> t holds exactly when t is
+-- the reduct of some redex of s (step-of-redex, redex-of-step).  A redex
+-- chain of length n is a redex, then a redex chain of length n-1 of the
+-- reduct; it lies in U l and ends at a word (chain-reduct).  Lemma 7.13:
+-- chains of length n give n reduction steps and conversely.
+--
+-- generator s says, in U l, that a chain from s ends at a one-letter
+-- positive word (Lemma 7.14: it is l-small, as is its truncation).
+--
+-- Lemma 7.15.  If A is a set, (a : A) * (eta0 a ∾ s) is a proposition
+-- (two points give eta0 a ∾ eta0 b, so a = b by Lemma 7.7), equivalent to
+-- the truncation of generator s.  Forward: eta0 a ~ s gives a common
+-- reduct (Lemma 7.6) of eta0 a, which is irreducible, so s |>* eta0 a,
+-- which is a chain by Lemma 7.13.  Backward: a chain from s to eta0 a
+-- gives eta0 a ~ s.
+--
+-- Proposition 7.16.  The fibre of eta over [s] is (a : A) * (eta0 a ∾ s)
+-- (effectiveness), so it is l-small by Lemma 7.15 and 7.14; smallness of
+-- a type is a proposition, so quotient induction covers every q.
+--
+-- Lemma 7.18.  s ≏ t: chains from s and from t end at words that are
+-- small-equal; s ≏ t is in U l and is logically equivalent to s ~ t (by
+-- Church-Rosser and Lemma 7.13), so s ∾ t is equivalent to ∥s ≏ t∥.
+level l ;
+open Base ; open Prelude[l+] ; open Paths[l+] ; open Lists[l+] ; open Words[l+] ;
+module R = Replacement[l,l+] ;
+module TL = Truncation[l] ;
+
+-- a binary sum in U l
+data Either (P Q : U l) : U l = here (p : P) | later (q : Q) ;
+
+-- a small type logically equivalent to a proposition makes it small
+prop-small (X : U l) (Y : U l+) (pX : Prelude[l].isProp X) (pY : isProp Y) (u : X -> Y) (v : Y -> X) : R.Small Y =
+  (X, (u, qinv X Y u v (\ y -> pY (u (v y)) y) (\ x -> pX (v (u x)) x))) ;
+
+module Reduction (A : U l+) (ls : R.LocallySmall A) {
+  open Lists[l+].Lists[Letter A] ;
+  module W = Words[l+].Words[A] ;
+  module FR = FreeGroup[l+].FreeGroup[A] ;
+
+  FA : U l+ = W.FA ;
+
+  ----------------------------------------------------------------------
+  -- small identities (prose: small identity on words)
+
+  Eq0 (a b : A) : U l = (ls a b).1 ;
+  from0 (a b : A) (e : Eq0 a b) : Id A a b = (ls a b).2.1 e ;
+  to0 (a b : A) (p : Id A a b) : Eq0 a b = (ls a b).2.2.sec p ;
+
+  EqPos (a : A) : Letter A -> U l = split { pos b -> Eq0 a b ; neg b -> Empty } ;
+  EqNeg (a : A) : Letter A -> U l = split { pos b -> Empty ; neg b -> Eq0 a b } ;
+  EqX : Letter A -> Letter A -> U l = split { pos a -> EqPos a ; neg a -> EqNeg a } ;
+
+  eqX-refl : (x : Letter A) -> EqX x x = split { pos a -> to0 a a (refl a) ; neg a -> to0 a a (refl a) } ;
+  to-EqX (x y : Letter A) (p : Id (Letter A) x y) : EqX x y = substH (\ y -> EqX x y) p (eqX-refl x) ;
+
+  from-EqPos (a : A) : (y : Letter A) -> EqPos a y -> Id (Letter A) (pos a) y = split {
+    pos b -> \ e -> apH (\ (c : A) -> pos c) (from0 a b e) ;
+    neg b -> \ e -> absurd (Id (Letter A) (pos a) (neg b)) e } ;
+  from-EqNeg (a : A) : (y : Letter A) -> EqNeg a y -> Id (Letter A) (neg a) y = split {
+    pos b -> \ e -> absurd (Id (Letter A) (neg a) (pos b)) e ;
+    neg b -> \ e -> apH (\ (c : A) -> neg c) (from0 a b e) } ;
+  from-EqX : (x y : Letter A) -> EqX x y -> Id (Letter A) x y = split {
+    pos a -> from-EqPos a ; neg a -> from-EqNeg a } ;
+
+  isNilS : FA -> U l = split { nil -> Top ; cons x u -> Empty } ;
+  EqCons (x : Letter A) (r : FA -> U l) : FA -> U l = split { nil -> Empty ; cons y t -> EqX x y * r t } ;
+  EqFA : FA -> FA -> U l = split { nil -> isNilS ; cons x s | r -> EqCons x r } ;
+
+  eqFA-refl : (s : FA) -> EqFA s s = split { nil -> tt ; cons x s | r -> (eqX-refl x, r) } ;
+  to-EqFA (s t : FA) (p : Id FA s t) : EqFA s t = substH (\ t' -> EqFA s t') p (eqFA-refl s) ;
+
+  from-nil : (t : FA) -> EqFA nil t -> Id FA nil t = split {
+    nil -> \ z -> refl nil ; cons y t -> \ z -> absurd (Id FA nil (cons y t)) z } ;
+  from-cons (x : Letter A) (s : FA) (r : (t : FA) -> EqFA s t -> Id FA s t)
+    : (t : FA) -> EqFA (cons x s) t -> Id FA (cons x s) t = split {
+    nil -> \ z -> absurd (Id FA (cons x s) nil) z ;
+    cons y t -> \ e -> cons-eq {x} {y} {s} {t} (from-EqX x y e.1) (r t e.2) } ;
+  from-EqFA : (s t : FA) -> EqFA s t -> Id FA s t = split {
+    nil -> from-nil ; cons x s | r -> from-cons x s r } ;
+
+  ----------------------------------------------------------------------
+  -- Definition 7.12: redexes and reducts
+
+  -- the word starts with a letter y with y =0 x^-1
+  cancels (x : Letter A) : FA -> U l = split { nil -> Empty ; cons y w -> EqX y (W.inv x) } ;
+
+  redex : FA -> U l = split { nil -> Empty ; cons x u | r -> Either (cancels x u) r } ;
+
+  reduct-cons (x : Letter A) (u : FA) (r : redex u -> FA) : Either (cancels x u) (redex u) -> FA = split {
+    here c -> tail u ; later p -> cons x (r p) } ;
+
+  reduct : (s : FA) -> redex s -> FA = split {
+    nil -> \ z -> absurd FA z ;
+    cons x u | r -> reduct-cons x u r } ;
+
+  cancel-step (x : Letter A) : (u : FA) -> (c : cancels x u) -> W.Step[cons x u, tail u] = split {
+    nil -> \ z -> absurd (W.Step[cons x nil, nil]) z ;
+    cons y w -> \ c -> W.mkStep (cons x (cons y w)) w nil w x
+      (apH (\ (z : Letter A) -> cons x (cons z w)) (from-EqX y (W.inv x) c)) (refl w) } ;
+
+  step-cons (x : Letter A) (u : FA) (r : (p : redex u) -> W.Step[u, reduct u p])
+    : (p : Either (cancels x u) (redex u)) -> W.Step[cons x u, reduct-cons x u (reduct u) p] = split {
+    here c -> cancel-step x u c ;
+    later p -> W.cons-step x u (reduct u p) (r p) } ;
+
+  -- a redex gives a step to its reduct
+  step-of-redex : (s : FA) -> (p : redex s) -> W.Step[s, reduct s p] = split {
+    nil -> \ z -> absurd (W.Step[nil, reduct nil z]) z ;
+    cons x u | r -> step-cons x u r } ;
+
+  -- the factor x x^-1 of u x x^-1 v is a redex, with reduct u v
+  Reduces (s t : FA) : U l+ = (p : redex s) * Id FA (reduct s p) t ;
+
+  redex-red : (u v : FA) (x : Letter A) -> Reduces (W.red u v x) (app u v) = split {
+    nil -> \ v x -> (here (eqX-refl (W.inv x)), refl v) ;
+    cons y u | r -> \ v x -> (later (r v x).1, apH (\ (w : FA) -> cons y w) (r v x).2) } ;
+
+  -- a step is the contraction of a redex
+  redex-of-step (s t : FA) (d : W.Step[s,t]) : Reduces s t =
+    substH (\ w -> Reduces w t) (symH d.src)
+      ((redex-red d.u d.v d.x).1, transH (redex-red d.u d.v d.x).2 (symH d.tgt)) ;
+
+  ----------------------------------------------------------------------
+  -- redex chains
+
+  Chain : Nat -> FA -> U l = split {
+    zero -> \ s -> Top ;
+    suc n | r -> \ s -> (p : redex s) * r (reduct s p) } ;
+
+  chain-reduct : (n : Nat) -> (s : FA) -> Chain n s -> FA = split {
+    zero -> \ s c -> s ;
+    suc n | r -> \ s c -> r (reduct s c.1) c.2 } ;
+
+  -- Lemma 7.13
+  chain-it : (n : Nat) -> (s : FA) (c : Chain n s) -> W.C.RS.it n s (chain-reduct n s c) = split {
+    zero -> \ s c -> refl s ;
+    suc n | r -> \ s c -> (reduct s c.1, (step-of-redex s c.1, r (reduct s c.1) c.2)) } ;
+
+  ChainTo (n : Nat) (s t : FA) : U l+ = (c : Chain n s) * Id FA (chain-reduct n s c) t ;
+
+  chain-step (n : Nat) (r : (s t : FA) -> W.C.RS.it n s t -> ChainTo n s t)
+    (s z t : FA) (e : Reduces s z) (i : W.C.RS.it n z t) : ChainTo (suc n) s t =
+    ((e.1, (r (reduct s e.1) t (substH (\ w -> W.C.RS.it n w t) (symH e.2) i)).1),
+     (r (reduct s e.1) t (substH (\ w -> W.C.RS.it n w t) (symH e.2) i)).2) ;
+
+  -- Lemma 7.13'
+  it-chain : (n : Nat) -> (s t : FA) (i : W.C.RS.it n s t) -> ChainTo n s t = split {
+    zero -> \ s t p -> (tt, p) ;
+    suc n | r -> \ s t i -> chain-step n r s i.1 t (redex-of-step s i.1 i.2.1) i.2.2 } ;
+
+  star-chain (s t : FA) (i : W.C.RS.Star s t) : ChainTo i.1 s t = it-chain i.1 s t i.2 ;
+
+  -- a chain of some length from s to t
+  ChainTo1 (s t : FA) : U l+ = (n : Nat) * ChainTo n s t ;
+
+  chain-conv (n : Nat) (s : FA) (c : Chain n s) : W.C.Conv s (chain-reduct n s c) =
+    W.C.star-conv s (chain-reduct n s c) (n, chain-it n s c) ;
+
+  ----------------------------------------------------------------------
+  -- generators (Lemma 7.14)
+
+  isPos : Letter A -> U l = split { pos b -> Top ; neg b -> Empty } ;
+  IsEta : FA -> U l = split { nil -> Empty ; cons x u -> isPos x * isNilS u } ;
+
+  Fib0 (t : FA) : U l+ = Size[l+].fiber A FA W.eta0 t ;
+
+  fib-tail (b : A) : (w : FA) -> isNilS w -> Fib0 (cons (pos b) w) = split {
+    nil -> \ z -> (b, refl (W.eta0 b)) ; cons y w -> \ z -> absurd (Fib0 (cons (pos b) (cons y w))) z } ;
+  fib-letter (w : FA) : (x : Letter A) -> isPos x -> isNilS w -> Fib0 (cons x w) = split {
+    pos b -> \ z -> fib-tail b w ; neg b -> \ z n -> absurd (Fib0 (cons (neg b) w)) z } ;
+  from-is-eta : (t : FA) -> IsEta t -> Fib0 t = split {
+    nil -> \ z -> absurd (Fib0 nil) z ;
+    cons x w -> \ c -> fib-letter w x c.1 c.2 } ;
+
+  -- Lemma 7.14: generator s is in U l
+  generator (s : FA) : U l = (n : Nat) * ((c : Chain n s) * IsEta (chain-reduct n s c)) ;
+
+  -- Lemma 7.14': and so is its truncation
+  Generated (s : FA) : U l = TL.Trunc[generator s].carrier ;
+
+  ----------------------------------------------------------------------
+  -- Lemma 7.15
+
+  -- the fibre of eta0 over s, up to ∾
+  FibRel (s : FA) : U l+ = (a : A) * FR.Rel (W.eta0 a) s ;
+
+  fibrel-prop (sA : isSet A) (s : FA) : isProp (FibRel s) = \ u v ->
+    Sigma-eq A (\ a -> FR.Rel (W.eta0 a) s) u.1 v.1 u.2 v.2
+      (Truncation[l+].Trunc[FR.Conv (W.eta0 u.1) (W.eta0 v.1)].induction @(l+) (\ z -> Id A u.1 v.1) (\ z -> sA u.1 v.1)
+        (W.eta0-conv u.1 v.1)
+        (FR.rel-trans (W.eta0 u.1) s (W.eta0 v.1) u.2 (FR.rel-sym (W.eta0 v.1) s v.2)))
+      (FR.rel-prop (W.eta0 v.1) s) ;
+
+  -- from eta0 a ~ s to a generator of s
+  gen-of-star (a : A) (s : FA) (st : W.C.RS.Star s (W.eta0 a)) : generator s =
+    (st.1, ((star-chain s (W.eta0 a) st).1,
+            substH (\ w -> IsEta w) (symH (star-chain s (W.eta0 a) st).2) (tt, tt))) ;
+
+  gen-of-join (a : A) (s : FA) (j : W.C.Join (W.eta0 a) s) : generator s =
+    gen-of-star a s (substH (\ w -> W.C.RS.Star s w) (symH (W.irreducible-star a j.1 j.2.1)) j.2.2) ;
+
+  gen-of-conv (a : A) (s : FA) (c : W.C.Conv (W.eta0 a) s) : generator s =
+    gen-of-join a s (W.CR.from-conv (W.eta0 a) s c) ;
+
+  -- parts of a generator: a chain from s, its reduct, the letter it is
+  gen-length (s : FA) (g : generator s) : Nat = g.1 ;
+  gen-chain (s : FA) (g : generator s) : Chain (gen-length s g) s = g.2.1 ;
+  gen-reduct (s : FA) (g : generator s) : FA = chain-reduct (gen-length s g) s (gen-chain s g) ;
+  gen-fib (s : FA) (g : generator s) : Fib0 (gen-reduct s g) = from-is-eta (gen-reduct s g) g.2.2 ;
+  gen-letter (s : FA) (g : generator s) : A = (gen-fib s g).1 ;
+
+  fib-of-gen (s : FA) (g : generator s) : FibRel s =
+    (gen-letter s g,
+     FR.rel-inc (W.eta0 (gen-letter s g)) s
+       (W.C.conv-sym s (W.eta0 (gen-letter s g))
+         (substH (\ w -> W.C.Conv s w) (symH (gen-fib s g).2) (chain-conv (gen-length s g) s (gen-chain s g))))) ;
+
+  to-generated (s : FA) (u : FibRel s) : Generated s =
+    Truncation[l+].Trunc[FR.Conv (W.eta0 u.1) s].induction @l (\ z -> Generated s) (\ z -> TL.Trunc[generator s].proposition)
+      (\ c -> TL.Trunc[generator s].inc (gen-of-conv u.1 s c)) u.2 ;
+
+  from-generated (sA : isSet A) (s : FA) (g : Generated s) : FibRel s =
+    TL.Trunc[generator s].induction @(l+) (\ z -> FibRel s) (\ z -> fibrel-prop sA s) (fib-of-gen s) g ;
+
+  -- Lemma 7.15': (a : A) * (eta0 a ∾ s) is equivalent to ∥generator s∥
+  fibrel-generated (sA : isSet A) (s : FA) : Equiv (FibRel s) (Generated s) =
+    (to-generated s, qinv (FibRel s) (Generated s) (to-generated s) (from-generated sA s)
+      (\ g -> TL.Trunc[generator s].proposition (to-generated s (from-generated sA s g)) g)
+      (\ u -> fibrel-prop sA s (from-generated sA s (to-generated s u)) u)) ;
+
+  ----------------------------------------------------------------------
+  -- Proposition 7.16: eta is an l-small map
+
+  Fiber (q : FR.Q) : U l+ = Size[l+].fiber A FR.Q FR.eta q ;
+
+  fiber-small-at (sA : isSet A) (s : FA) : R.Small (Fiber (FR.inc s)) =
+    prop-small (Generated s) (Fiber (FR.inc s)) TL.Trunc[generator s].proposition
+      (FR.eta-embedding sA (FR.inc s))
+      (\ g -> ((from-generated sA s g).1, FR.QQ.relates (W.eta0 (from-generated sA s g).1) s (from-generated sA s g).2))
+      (\ u -> to-generated s (u.1, FR.QQ.effective (W.eta0 u.1) s u.2)) ;
+
+  eta-small (sA : isSet A) (q : FR.Q) : R.Small (Fiber q) =
+    FR.QQ.induction @(l+) (\ x -> R.Small (Fiber x)) (\ x -> SmallProp[l,l+].SmallProp[Fiber x].prop)
+      (fiber-small-at sA) q ;
+
+  ----------------------------------------------------------------------
+  -- Theorem 7.17 (and 7.19): a good freely generated group in U l+ with
+  -- eta l-small
+
+  good : Good[l+,l].GoodFree[A] =
+    new Good[l+,l].GoodFree[A, F := FR.group, eta := FR.eta,
+      universality := <k> \ G f -> Universal[l+,k].Universal[A,G,f].universality,
+      eta-embedding := FR.eta-embedding,
+      eta-small := eta-small] ;
+
+  ----------------------------------------------------------------------
+  -- Lemma 7.18: a small relation with the same truncation as ~
+
+  -- s ≏ t
+  Doteq (s t : FA) : U l = (n : Nat) * ((m : Nat) * ((c : Chain n s) * ((d : Chain m t) *
+    EqFA (chain-reduct n s c) (chain-reduct m t d)))) ;
+
+  -- parts of s ≏ t: the chains from s and from t, their reducts, and
+  -- the small equality of the reducts
+  left-length (s t : FA) (e : Doteq s t) : Nat = e.1 ;
+  right-length (s t : FA) (e : Doteq s t) : Nat = e.2.1 ;
+  left-chain (s t : FA) (e : Doteq s t) : Chain (left-length s t e) s = e.2.2.1 ;
+  right-chain (s t : FA) (e : Doteq s t) : Chain (right-length s t e) t = e.2.2.2.1 ;
+  left-reduct (s t : FA) (e : Doteq s t) : FA = chain-reduct (left-length s t e) s (left-chain s t e) ;
+  right-reduct (s t : FA) (e : Doteq s t) : FA = chain-reduct (right-length s t e) t (right-chain s t e) ;
+  reducts-eq (s t : FA) (e : Doteq s t) : EqFA (left-reduct s t e) (right-reduct s t e) = e.2.2.2.2 ;
+
+  -- Lemma 7.18
+  doteq-conv (s t : FA) (e : Doteq s t) : W.C.Conv s t =
+    W.C.conv-trans s (left-reduct s t e) t (chain-conv (left-length s t e) s (left-chain s t e))
+      (W.C.conv-trans (left-reduct s t e) (right-reduct s t e) t
+        (W.C.conv-eq (left-reduct s t e) (right-reduct s t e)
+          (from-EqFA (left-reduct s t e) (right-reduct s t e) (reducts-eq s t e)))
+        (W.C.conv-sym t (right-reduct s t e) (chain-conv (right-length s t e) t (right-chain s t e)))) ;
+
+  -- a common reduct z of s and t, reached by chains
+  doteq-of-chains (s t z : FA) (cs : ChainTo1 s z) (ct : ChainTo1 t z) : Doteq s t =
+    (cs.1, (ct.1, (cs.2.1, (ct.2.1,
+      to-EqFA (chain-reduct cs.1 s cs.2.1) (chain-reduct ct.1 t ct.2.1) (transH cs.2.2 (symH ct.2.2)))))) ;
+
+  doteq-of-join (s t : FA) (j : W.C.Join s t) : Doteq s t =
+    doteq-of-chains s t j.1 (j.2.1.1, star-chain s j.1 j.2.1) (j.2.2.1, star-chain t j.1 j.2.2) ;
+
+  -- Lemma 7.18'
+  conv-doteq (s t : FA) (c : W.C.Conv s t) : Doteq s t = doteq-of-join s t (W.CR.from-conv s t c) ;
+
+  Doteq1 (s t : FA) : U l = TL.Trunc[Doteq s t].carrier ;
+
+  rel-doteq (s t : FA) (r : FR.Rel s t) : Doteq1 s t =
+    Truncation[l+].Trunc[FR.Conv s t].induction @l (\ z -> Doteq1 s t) (\ z -> TL.Trunc[Doteq s t].proposition)
+      (\ c -> TL.Trunc[Doteq s t].inc (conv-doteq s t c)) r ;
+
+  doteq-rel (s t : FA) (e : Doteq1 s t) : FR.Rel s t =
+    TL.Trunc[Doteq s t].induction @(l+) (\ z -> FR.Rel s t) (\ z -> FR.rel-prop s t)
+      (\ d -> FR.rel-inc s t (doteq-conv s t d)) e ;
+
+  -- Lemma 7.18'': s ∾ t is equivalent to ∥s ≏ t∥
+  rel-equiv-doteq (s t : FA) : Equiv (FR.Rel s t) (Doteq1 s t) =
+    (rel-doteq s t, qinv (FR.Rel s t) (Doteq1 s t) (rel-doteq s t) (doteq-rel s t)
+      (\ e -> TL.Trunc[Doteq s t].proposition (rel-doteq s t (doteq-rel s t e)) e)
+      (\ r -> FR.rel-prop s t (doteq-rel s t (rel-doteq s t r)) r)) ;
+} ;

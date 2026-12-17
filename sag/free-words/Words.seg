@@ -1,0 +1,239 @@
+-- Words.seg: words over A, one-step reduction and the Church-Rosser
+-- property, for an arbitrary type A (no decidable equality).
+--
+-- A letter is a or a^-1 (pos a, neg a); a word is a list of letters (FA);
+-- eta0 a is the one-letter word a.  A step s |> t deletes a factor x x^-1:
+-- s = u x x^-1 v and t = u v.
+--
+-- Lemma 7.4.  If u0 x0 x0^-1 v0 = u1 x1 x1^-1 v1 then u0 v0 = u1 v1, or
+-- u0 v0 and u1 v1 have a common one-step reduct.  By induction on u0 and
+-- u1: when both are nil, v0 = v1.  When u0 = nil and u1 = y1: from
+-- x0 x0^-1 v0 = y1 x1 x1^-1 v1, x0 = y1, x0^-1 = x1 and v0 = x1^-1 v1,
+-- so v0 = y1 v1.  When u0 = nil and u1 = y1 z1 w: v0 = w x1 x1^-1 v1
+-- reduces to w v1, and so does y1 z1 w v1, since z1 = x0^-1 = y1^-1.
+-- The cases with u1 = nil are symmetric.  When u0 = y0 u0', u1 = y1 u1':
+-- y0 = y1 and the induction hypothesis on u0', u1' is extended by y0 in
+-- front (cons-step).
+-- Theorem 7.5 follows: two steps from s are two such factorisations.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Lists[l] ;
+
+data Letter (A : U l) : U l = pos (a : A) | neg (a : A) ;
+
+module Words (A : U l) {
+  open Lists[l].Lists[Letter A] ;
+
+  inv : Letter A -> Letter A = split { pos a -> neg a ; neg a -> pos a } ;
+  inv-inv : (x : Letter A) -> Id (Letter A) (inv (inv x)) x = split {
+    pos a -> refl (pos a) ; neg a -> refl (neg a) } ;
+
+  FA : U l = List (Letter A) ;
+
+  eta0 (a : A) : FA = cons (pos a) nil ;
+
+  -- u x x^-1 v
+  red (u v : FA) (x : Letter A) : FA = app u (cons x (cons (inv x) v)) ;
+
+  -- s |> t
+  record Step (s t : FA) {
+    u : FA ; v : FA ; x : Letter A ;
+    src : Id FA s (red u v x) ;
+    tgt : Id FA t (app u v) ;
+  } ;
+
+  cons-step (y : Letter A) (s t : FA) (d : Step[s,t]) : Step[cons y s, cons y t] =
+    mkStep (cons y s) (cons y t) (cons y d.u) d.v d.x (apH (\ w -> cons y w) d.src) (apH (\ w -> cons y w) d.tgt) ;
+
+  module C = Closure[l].Closure[FA,\ s t -> Step[s,t]] ;
+
+  ----------------------------------------------------------------------
+  -- Lemma 7.4
+
+  -- a meet of two words with the letter y0 = y1 in front
+  meet-cons (y0 y1 : Letter A) (h : Id (Letter A) y0 y1) (s t : FA)
+    : C.Meet s t -> C.Meet (cons y0 s) (cons y1 t) = split {
+    inl e -> inl (cons-eq h e) ;
+    inr m -> inr (cons y0 m.1, (cons-step y0 s m.1 m.2.1,
+                 substH (\ z -> Step[cons z t, cons y0 m.1]) h (cons-step y0 t m.1 m.2.2))) } ;
+
+  module ChurchRosserLemma (v0 v1 : FA) (x0 x1 : Letter A) {
+    P (u0 u1 : FA) : U l =
+      Id FA (red u0 v0 x0) (red u1 v1 x1) -> C.Meet (app u0 v0) (app u1 v1) ;
+
+    nil-nil (p : Id FA (red nil v0 x0) (red nil v1 x1)) : C.Meet v0 v1 = inl (tails (inv x0) (inv x1) v0 v1 t1)
+      where { t1 : Id FA (cons (inv x0) v0) (cons (inv x1) v1) = tails x0 x1 (cons (inv x0) v0) (cons (inv x1) v1) p } ;
+
+    -- x0 x0^-1 v0 = y1 x1 x1^-1 v1
+    nil-one (y1 : Letter A) (p : Id FA (red nil v0 x0) (red (cons y1 nil) v1 x1)) : C.Meet v0 (cons y1 v1) =
+      inl (transH (tails (inv x0) x1 v0 (cons (inv x1) v1) t1) (apH (\ (z : Letter A) -> cons z v1) q))
+      where {
+        t1 : Id FA (cons (inv x0) v0) (cons x1 (cons (inv x1) v1)) = tails x0 y1 (cons (inv x0) v0) (cons x1 (cons (inv x1) v1)) p ;
+        q : Id (Letter A) (inv x1) y1 = calc (Letter A) {
+          inv x1 =< apH inv (symH (heads (inv x0) x1 v0 (cons (inv x1) v1) t1)) >
+          inv (inv x0) =< inv-inv x0 >
+          x0 =< heads x0 y1 (cons (inv x0) v0) (cons x1 (cons (inv x1) v1)) p >
+          y1 } } ;
+
+    -- x0 x0^-1 v0 = y1 z1 w x1 x1^-1 v1
+    nil-two (y1 z1 : Letter A) (w : FA) (p : Id FA (red nil v0 x0) (red (cons y1 (cons z1 w)) v1 x1))
+      : C.Meet v0 (cons y1 (cons z1 (app w v1))) =
+      inr (app w v1,
+           (mkStep v0 (app w v1) w v1 x1 (tails (inv x0) z1 v0 (red w v1 x1) t1) (refl (app w v1)),
+            mkStep (cons y1 (cons z1 (app w v1))) (app w v1) nil (app w v1) y1
+              (apH (\ (z : Letter A) -> cons y1 (cons z (app w v1))) q)
+              (refl (app w v1))))
+      where {
+        t1 : Id FA (cons (inv x0) v0) (cons z1 (red w v1 x1)) = tails x0 y1 (cons (inv x0) v0) (cons z1 (red w v1 x1)) p ;
+        q : Id (Letter A) z1 (inv y1) = calc (Letter A) {
+          z1 =< symH (heads (inv x0) z1 v0 (red w v1 x1) t1) > inv x0 =< apH inv (heads x0 y1 (cons (inv x0) v0) (cons z1 (red w v1 x1)) p) > inv y1 } } ;
+
+    -- y0 x0 x0^-1 v0 = x1 x1^-1 v1
+    one-nil (y0 : Letter A) (p : Id FA (red (cons y0 nil) v0 x0) (red nil v1 x1)) : C.Meet (cons y0 v0) v1 =
+      inl (calc FA {
+        cons y0 v0 =< apH (\ (z : Letter A) -> cons z v0) (heads y0 x1 (cons x0 (cons (inv x0) v0)) (cons (inv x1) v1) p) >
+        cons x1 v0 =< apH (\ (z : Letter A) -> cons z v0) (symH (inv-inv x1)) >
+        cons (inv (inv x1)) v0 =< apH (\ (z : Letter A) -> cons (inv z) v0) (symH (heads x0 (inv x1) (cons (inv x0) v0) v1 t1)) >
+        cons (inv x0) v0 =< tails x0 (inv x1) (cons (inv x0) v0) v1 t1 >
+        v1 })
+      where { t1 : Id FA (cons x0 (cons (inv x0) v0)) (cons (inv x1) v1) = tails y0 x1 (cons x0 (cons (inv x0) v0)) (cons (inv x1) v1) p } ;
+
+    -- y0 z0 w x0 x0^-1 v0 = x1 x1^-1 v1
+    two-nil (y0 z0 : Letter A) (w : FA) (p : Id FA (red (cons y0 (cons z0 w)) v0 x0) (red nil v1 x1))
+      : C.Meet (cons y0 (cons z0 (app w v0))) v1 =
+      inr (app w v0,
+           (mkStep (cons y0 (cons z0 (app w v0))) (app w v0) nil (app w v0) y0
+              (apH (\ (z : Letter A) -> cons y0 (cons z (app w v0))) q)
+              (refl (app w v0)),
+            mkStep v1 (app w v0) w v0 x0 (symH (tails z0 (inv x1) (red w v0 x0) v1 t1)) (refl (app w v0))))
+      where {
+        t1 : Id FA (cons z0 (red w v0 x0)) (cons (inv x1) v1) = tails y0 x1 (cons z0 (red w v0 x0)) (cons (inv x1) v1) p ;
+        q : Id (Letter A) z0 (inv y0) = calc (Letter A) {
+          z0 =< heads z0 (inv x1) (red w v0 x0) v1 t1 > inv x1 =< apH inv (symH (heads y0 x1 (cons z0 (red w v0 x0)) (cons (inv x1) v1) p)) > inv y0 } } ;
+
+    nil-cons (y1 : Letter A) : (w : FA) -> P nil (cons y1 w) = split {
+      nil -> nil-one y1 ; cons z1 w -> nil-two y1 z1 w } ;
+    nil-any : (u1 : FA) -> P nil u1 = split {
+      nil -> nil-nil ; cons y1 w -> nil-cons y1 w } ;
+    cons-nil (y0 : Letter A) : (w : FA) -> P (cons y0 w) nil = split {
+      nil -> one-nil y0 ; cons z0 w -> two-nil y0 z0 w } ;
+    cons-any (y0 : Letter A) (u0 : FA) (ih : (u1 : FA) -> P u0 u1) : (u1 : FA) -> P (cons y0 u0) u1 = split {
+      nil -> cons-nil y0 u0 ;
+      cons y1 u1 -> \ (p : Id FA (cons y0 (red u0 v0 x0)) (cons y1 (red u1 v1 x1))) ->
+        meet-cons y0 y1 (heads y0 y1 (red u0 v0 x0) (red u1 v1 x1) p) (app u0 v0) (app u1 v1)
+          (ih u1 (tails y0 y1 (red u0 v0 x0) (red u1 v1 x1) p)) } ;
+
+    lemma : (u0 u1 : FA) -> P u0 u1 = split {
+      nil -> nil-any ; cons y0 u0 | ih -> cons-any y0 u0 ih } ;
+  } ;
+
+  church-rosser-lemma (u0 v0 u1 v1 : FA) (x0 x1 : Letter A)
+    (p : Id FA (red u0 v0 x0) (red u1 v1 x1)) : C.Meet (app u0 v0) (app u1 v1) =
+    ChurchRosserLemma[v0,v1,x0,x1].lemma u0 u1 p ;
+
+  -- Theorem 7.5
+  church-rosser (s t0 t1 : FA) (d0 : Step[s,t0]) (d1 : Step[s,t1]) : C.Meet t0 t1 =
+    substH (\ w -> C.Meet t0 w) (symH d1.tgt)
+      (substH (\ w -> C.Meet w (app d1.u d1.v)) (symH d0.tgt)
+        (church-rosser-lemma d0.u d0.v d1.u d1.v d0.x d1.x (transH (symH d0.src) d1.src))) ;
+
+  module CR = C.ChurchRosser[church-rosser] ;
+
+  ----------------------------------------------------------------------
+  -- Lemma 7.7: eta0 a is irreducible, and eta0 a ~ eta0 b gives a = b
+
+  irreducible-at (a : A) : (u v : FA) (x : Letter A) -> Id FA (eta0 a) (red u v x) -> Empty = split {
+    nil -> \ v x (p : Id FA (cons (pos a) nil) (cons x (cons (inv x) v))) ->
+      cons-not-nil (inv x) v (symH (tails (pos a) x nil (cons (inv x) v) p)) ;
+    cons y u -> \ v x (p : Id FA (cons (pos a) nil) (cons y (red u v x))) ->
+      app-cons-not-nil u x (cons (inv x) v) (symH (tails (pos a) y nil (red u v x) p)) } ;
+
+  irreducible (a : A) (t : FA) (d : Step[eta0 a, t]) : Empty = irreducible-at a d.u d.v d.x d.src ;
+
+  irreducible-it (a : A) : (n : Nat) (s : FA) -> C.RS.it n (eta0 a) s -> Id FA (eta0 a) s = split {
+    zero -> \ s p -> p ;
+    suc n -> \ s c -> absurd (Id FA (eta0 a) s) (irreducible a c.1 c.2.1) } ;
+
+  irreducible-star (a : A) (s : FA) (r : C.RS.Star (eta0 a) s) : Id FA (eta0 a) s =
+    irreducible-it a r.1 s r.2 ;
+
+  -- the generator of a word, d when it is not a positive letter in front
+  letter-gen (d : A) : Letter A -> A = split { pos c -> c ; neg c -> d } ;
+  word-gen (d : A) : FA -> A = split { nil -> d ; cons x w -> letter-gen d x } ;
+
+  eta0-inj (a b : A) (p : Id FA (eta0 a) (eta0 b)) : Id A a b = apH (word-gen a) p ;
+
+  eta0-conv (a b : A) (c : C.Conv (eta0 a) (eta0 b)) : Id A a b =
+    eta0-inj a b (transH (irreducible-star a (CR.from-conv (eta0 a) (eta0 b) c).1 (CR.from-conv (eta0 a) (eta0 b) c).2.1)
+                         (symH (irreducible-star b (CR.from-conv (eta0 a) (eta0 b) c).1 (CR.from-conv (eta0 a) (eta0 b) c).2.2))) ;
+
+  ----------------------------------------------------------------------
+  -- concatenation and formal inverse respect ~
+
+  app-left-step (t s s' : FA) (d : Step[s,s']) : Step[app s t, app s' t] =
+    mkStep (app s t) (app s' t) d.u (app d.v t) d.x
+      (transH (apH (\ w -> app w t) d.src) (app-assoc d.u (cons d.x (cons (inv d.x) d.v)) t))
+      (transH (apH (\ w -> app w t) d.tgt) (app-assoc d.u d.v t)) ;
+
+  app-right-step (s t t' : FA) (d : Step[t,t']) : Step[app s t, app s t'] =
+    mkStep (app s t) (app s t') (app s d.u) d.v d.x
+      (transH (apH (app s) d.src) (symH (app-assoc s d.u (cons d.x (cons (inv d.x) d.v)))))
+      (transH (apH (app s) d.tgt) (symH (app-assoc s d.u d.v))) ;
+
+  -- prose of Section 7.3: s ~ s' and t ~ t' give s t ~ s' t'
+  app-conv (s s' t t' : FA) (c : C.Conv s s') (d : C.Conv t t') : C.Conv (app s t) (app s' t') =
+    C.conv-trans (app s t) (app s' t) (app s' t')
+      (C.ConvMap[\ w -> app w t, app-left-step t].conv-map s s' c)
+      (C.ConvMap[app s', app-right-step s'].conv-map t t' d) ;
+
+  cons-conv (x : Letter A) (t t' : FA) (d : C.Conv t t') : C.Conv (cons x t) (cons x t') =
+    app-conv (cons x nil) (cons x nil) t t' (C.conv-refl (cons x nil)) d ;
+
+  -- the formal inverse: reverse the word and invert its letters
+  finv : FA -> FA = split { nil -> nil ; cons x s | r -> app r (cons (inv x) nil) } ;
+
+  finv-app : (s t : FA) -> Id FA (finv (app s t)) (app (finv t) (finv s)) = split {
+    nil -> \ t -> symH (app-nil (finv t)) ;
+    cons x s | r -> \ t -> transH (apH (\ w -> app w (cons (inv x) nil)) (r t))
+                                  (app-assoc (finv t) (finv s) (cons (inv x) nil)) } ;
+
+  -- finv (u x x^-1 v) = finv v (x^-1)^-1 x^-1 finv u, a step to finv v finv u
+  finv-step (s t : FA) (d : Step[s,t]) : Step[finv s, finv t] =
+    mkStep (finv s) (finv t) (finv d.v) (finv d.u) (inv (inv d.x))
+      (calc FA {
+        finv s =< apH finv d.src >
+        finv (app d.u (cons d.x (cons (inv d.x) d.v))) =< finv-app d.u (cons d.x (cons (inv d.x) d.v)) >
+        app (app (app (finv d.v) (cons (inv (inv d.x)) nil)) (cons (inv d.x) nil)) (finv d.u)
+          =< app-assoc (app (finv d.v) (cons (inv (inv d.x)) nil)) (cons (inv d.x) nil) (finv d.u) >
+        app (app (finv d.v) (cons (inv (inv d.x)) nil)) (cons (inv d.x) (finv d.u))
+          =< app-assoc (finv d.v) (cons (inv (inv d.x)) nil) (cons (inv d.x) (finv d.u)) >
+        app (finv d.v) (cons (inv (inv d.x)) (cons (inv d.x) (finv d.u)))
+          =< apH (\ z -> app (finv d.v) (cons (inv (inv d.x)) (cons z (finv d.u)))) (symH (inv-inv (inv d.x))) >
+        red (finv d.v) (finv d.u) (inv (inv d.x)) })
+      (transH (apH finv d.tgt) (finv-app d.u d.v)) ;
+
+  finv-conv (s t : FA) (c : C.Conv s t) : C.Conv (finv s) (finv t) = C.ConvMap[finv, finv-step].conv-map s t c ;
+
+  -- x x^-1 ~ nil and x^-1 x ~ nil, in context
+  cancel (x : Letter A) (v : FA) : C.Conv (cons x (cons (inv x) v)) v =
+    C.conv-step (cons x (cons (inv x) v)) v (mkStep (cons x (cons (inv x) v)) v nil v x (refl (red nil v x)) (refl v)) ;
+
+  -- s finv s ~ nil
+  finv-right : (s : FA) -> C.Conv (app s (finv s)) nil = split {
+    nil -> C.conv-refl nil ;
+    cons x s | r -> C.conv-trans (cons x (app s (app (finv s) (cons (inv x) nil)))) (cons x (cons (inv x) nil)) nil
+      (cons-conv x (app s (app (finv s) (cons (inv x) nil))) (cons (inv x) nil)
+        (C.conv-trans (app s (app (finv s) (cons (inv x) nil))) (app (app s (finv s)) (cons (inv x) nil)) (cons (inv x) nil)
+          (C.conv-eq _ _ (symH (app-assoc s (finv s) (cons (inv x) nil))))
+          (app-conv (app s (finv s)) nil (cons (inv x) nil) (cons (inv x) nil) r (C.conv-refl (cons (inv x) nil)))))
+      (cancel x nil) } ;
+
+  -- finv s s ~ nil
+  finv-left : (s : FA) -> C.Conv (app (finv s) s) nil = split {
+    nil -> C.conv-refl nil ;
+    cons x s | r -> C.conv-trans (app (app (finv s) (cons (inv x) nil)) (cons x s)) (app (finv s) s) nil
+      (C.conv-trans (app (app (finv s) (cons (inv x) nil)) (cons x s)) (app (finv s) (cons (inv x) (cons (inv (inv x)) s))) (app (finv s) s)
+        (C.conv-eq _ _ (transH (app-assoc (finv s) (cons (inv x) nil) (cons x s))
+                               (apH (\ z -> app (finv s) (cons (inv x) (cons z s))) (symH (inv-inv x)))))
+        (app-conv (finv s) (finv s) (cons (inv x) (cons (inv (inv x)) s)) s (C.conv-refl (finv s)) (cancel (inv x) s)))
+      r } ;
+} ;

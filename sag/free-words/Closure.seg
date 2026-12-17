@@ -1,0 +1,121 @@
+-- Closure.seg: iterations of a relation, its reflexive-transitive and
+-- symmetric-reflexive-transitive closures, and the Church-Rosser lemma.
+--
+-- For a relation B on T, B^n is the n-fold iteration (B^0 is equality),
+-- B* x y is (n : Nat) * B^n x y.  For R on T, the symmetric closure is
+-- R x y + R y x and x ~ y (the srt closure) is its *-closure.
+--
+-- Church-Rosser.  Assume that two R-steps from x end at the same point or
+-- have a common R-step: (x -> y0, x -> y1) gives y0 = y1 or y0 -> y <- y1.
+--  (1) x ->^m y0 and x -> y1 have a common R*-reduct, by induction on m:
+--      the first step x -> t of the chain meets x -> y1 at y1 = t (then y0
+--      itself), or at t -> y <- y1, and the induction hypothesis on the
+--      chain t ->^(m-1) y0 and t -> y gives u with y0 ->* u <-* y, so
+--      y1 -> y ->* u.
+--  (2) x ~ y gives a common R*-reduct, by induction on the length: with
+--      x <-> z ~ y and z ->* t <-* y, a forward step x -> z gives x ->* t;
+--      a backward step z -> x meets z ->* t by (1).
+-- And a common reduct gives x ~ y.  [Lemma 7.6]
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Lists[l] ;
+
+add : Nat -> Nat -> Nat = split { zero -> \ n -> n ; suc m | r -> \ n -> suc (r n) } ;
+
+module Iter (T : U l) (B : T -> T -> U l) {
+  it : Nat -> T -> T -> U l = split {
+    zero -> \ x y -> Id T x y ;
+    suc n | r -> \ x y -> (z : T) * (B x z * r z y) } ;
+
+  -- the reflexive-transitive closure
+  Star (x y : T) : U l = (n : Nat) * it n x y ;
+
+  star-refl (x : T) : Star x x = (zero, refl x) ;
+  star-ext (x y : T) (b : B x y) : Star x y = (suc zero, (y, (b, refl y))) ;
+  star-cons (x y z : T) (b : B x y) (s : Star y z) : Star x z = (suc s.1, (y, (b, s.2))) ;
+
+  it-trans : (m : Nat) -> (n : Nat) (x y z : T) -> it m x y -> it n y z -> it (add m n) x z = split {
+    zero -> \ n x y z p c -> substH (\ w -> it n w z) (symH p) c ;
+    suc m | r -> \ n x y z c d -> (c.1, (c.2.1, r n c.1 y z c.2.2 d)) } ;
+
+  star-trans (x y z : T) (s : Star x y) (t : Star y z) : Star x z =
+    (add s.1 t.1, it-trans s.1 t.1 x y z s.2 t.2) ;
+
+  -- a symmetric relation has a symmetric closure
+  module Symmetric (sym : (x y : T) -> B x y -> B y x) {
+    it-sym : (n : Nat) -> (x y : T) -> it n x y -> Star y x = split {
+      zero -> \ x y p -> (zero, symH p) ;
+      suc n | r -> \ x y c -> star-trans y c.1 x (r c.1 y c.2.2) (star-ext c.1 x (sym x c.1 c.2.1)) } ;
+    star-sym (x y : T) (s : Star x y) : Star y x = it-sym s.1 x y s.2 ;
+  } ;
+} ;
+
+-- a map f : T -> T' sending B-steps to B'-steps sends chains to chains
+module MapIter (T : U l) (B : T -> T -> U l) (T' : U l) (B' : T' -> T' -> U l) (f : T -> T')
+  (h : (x y : T) -> B x y -> B' (f x) (f y)) {
+  it-map : (n : Nat) -> (x y : T) -> Iter[T,B].it n x y -> Iter[T',B'].it n (f x) (f y) = split {
+    zero -> \ x y p -> apH f p ;
+    suc n | r -> \ x y c -> (f c.1, (h x c.1 c.2.1, r c.1 y c.2.2)) } ;
+  star-map (x y : T) (s : Iter[T,B].Star x y) : Iter[T',B'].Star (f x) (f y) = (s.1, it-map s.1 x y s.2) ;
+} ;
+
+module Closure (T : U l) (R : T -> T -> U l) {
+  -- the symmetric closure
+  Sym (x y : T) : U l = Plus (R x y) (R y x) ;
+  sym-sym (x y : T) : Sym x y -> Sym y x = split { inl r -> inr r ; inr r -> inl r } ;
+
+  module RS = Iter[T,R] ;
+  module SS = Iter[T,Sym] ;
+
+  -- the symmetric reflexive transitive closure  x ~ y
+  Conv (x y : T) : U l = SS.Star x y ;
+  conv-refl (x : T) : Conv x x = SS.star-refl x ;
+  conv-sym (x y : T) (c : Conv x y) : Conv y x = SS.Symmetric[sym-sym].star-sym x y c ;
+  conv-trans (x y z : T) (c : Conv x y) (d : Conv y z) : Conv x z = SS.star-trans x y z c d ;
+  conv-step (x y : T) (r : R x y) : Conv x y = SS.star-ext x y (inl r) ;
+  conv-eq (x y : T) (p : Id T x y) : Conv x y = substH (\ w -> Conv x w) p (conv-refl x) ;
+
+  -- a map sending R-steps to R-steps preserves ~
+  module ConvMap (f : T -> T) (h : (x y : T) -> R x y -> R (f x) (f y)) {
+    sym-map (x y : T) : Sym x y -> Sym (f x) (f y) = split { inl r -> inl (h x y r) ; inr r -> inr (h y x r) } ;
+    conv-map (x y : T) (c : Conv x y) : Conv (f x) (f y) = MapIter[T,Sym,T,Sym,f,sym-map].star-map x y c ;
+  } ;
+  star-conv (x y : T) (s : RS.Star x y) : Conv x y =
+    MapIter[T,R,T,Sym,\ z -> z,\ a b r -> inl r].star-map x y s ;
+
+  -- a common reduct
+  Join (x y : T) : U l = (z : T) * (RS.Star x z * RS.Star y z) ;
+  join-conv (x y : T) (j : Join x y) : Conv x y =
+    conv-trans x j.1 y (star-conv x j.1 j.2.1) (conv-sym y j.1 (star-conv y j.1 j.2.2)) ;
+
+  -- one step from x meets another one: equal ends or a common step
+  Meet (y0 y1 : T) : U l = Plus (Id T y0 y1) ((y : T) * (R y0 y * R y1 y)) ;
+
+  module ChurchRosser (cr : (x y0 y1 : T) -> R x y0 -> R x y1 -> Meet y0 y1) {
+    -- (1): the two cases of the meet of the first step with x -> y1
+    cr-star-meet (m : Nat) (t y0 y1 : T) (i : RS.it m t y0)
+      (ih : (y : T) -> R t y -> Join y0 y) : Meet y1 t -> Join y0 y1 = split {
+      inl q -> (y0, (RS.star-refl y0, substH (\ w -> RS.Star w y0) (symH q) (m, i))) ;
+      inr c -> ((ih c.1 c.2.2).1,
+               ((ih c.1 c.2.2).2.1, RS.star-cons y1 c.1 (ih c.1 c.2.2).1 c.2.1 (ih c.1 c.2.2).2.2)) } ;
+
+    cr-star : (m : Nat) -> (x y0 y1 : T) -> RS.it m x y0 -> R x y1 -> Join y0 y1 = split {
+      zero -> \ x y0 y1 p e -> (y1, (substH (\ w -> RS.Star w y1) p (RS.star-ext x y1 e), RS.star-refl y1)) ;
+      suc m | r -> \ x y0 y1 c e ->
+        cr-star-meet m c.1 y0 y1 c.2.2 (\ y b -> r c.1 y0 y c.2.2 b) (cr x y1 c.1 e c.2.1) } ;
+
+    -- (2): the two directions of the first step x <-> z
+    from-step (x z y : T) (j : Join z y) : Sym x z -> Join x y = split {
+      inl c -> (j.1, (RS.star-cons x z j.1 c j.2.1, j.2.2)) ;
+      inr c -> ((cr-star j.2.1.1 z j.1 x j.2.1.2 c).1,
+                ((cr-star j.2.1.1 z j.1 x j.2.1.2 c).2.2,
+                 RS.star-trans y j.1 (cr-star j.2.1.1 z j.1 x j.2.1.2 c).1 j.2.2
+                   (cr-star j.2.1.1 z j.1 x j.2.1.2 c).2.1)) } ;
+
+    from-it : (m : Nat) -> (x y : T) -> SS.it m x y -> Join x y = split {
+      zero -> \ x y p -> (x, (RS.star-refl x, substH (\ w -> RS.Star w x) p (RS.star-refl x))) ;
+      suc m | r -> \ x y c -> from-step x c.1 y (r c.1 y c.2.2) c.2.1 } ;
+
+    -- Lemma 7.6
+    from-conv (x y : T) (c : Conv x y) : Join x y = from-it c.1 x y c.2 ;
+  } ;
+} ;

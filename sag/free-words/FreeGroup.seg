@@ -1,0 +1,166 @@
+-- FreeGroup.seg: the free group on A as the quotient FA/∾ (Section 7.3).
+--
+-- s ∾ t is the propositional truncation of s ~ t.  Replacement gives the
+-- quotient Q = FA/∾ in the universe of A (Quotient.Quot).  Concatenation
+-- and the formal inverse respect ~ (Words), hence descend to Q:
+-- [s] [t] = [s t] (mul-beta, ·-natural) and [s]^-1 = [finv s]
+-- (inv-beta, inv-natural).  The group laws hold on classes of words,
+-- hence everywhere by quotient induction (equalities in a set are
+-- propositions): [s] [] = [s nil] = [s], [s] [finv s] = [nil] since
+-- s finv s ~ nil.
+--
+-- Lemma 7.8.  If A is a set, eta a = [eta0 a] is an embedding: eta a =
+-- eta b gives eta0 a ∾ eta0 b, hence a = b (Lemma 7.7, under the
+-- truncation since A is a set); an injective map of sets has
+-- propositional fibres.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Lists[l] ; open Words[l] ;
+module F = Axioms[l].FunExtLemmas[fe @l] ;
+
+module FreeGroup (A : U l) {
+  open Lists[l].Lists[Letter A] ;
+  module W = Words[l].Words[A] ;
+  module T = Truncation[l] ;
+
+  FA : U l = W.FA ;
+  Conv (s t : FA) : U l = W.C.Conv s t ;
+
+  -- s ∾ t
+  Rel (s t : FA) : U l = T.Trunc[Conv s t].carrier ;
+  rel-prop (s t : FA) : isProp (Rel s t) = T.Trunc[Conv s t].proposition ;
+  rel-inc (s t : FA) (c : Conv s t) : Rel s t = T.Trunc[Conv s t].inc c ;
+
+  -- maps of ~ give maps of ∾
+  rel-map (s t s' t' : FA) (f : Conv s t -> Conv s' t') (r : Rel s t) : Rel s' t' =
+    T.Trunc[Conv s t].induction @l (\ x -> Rel s' t') (\ x -> rel-prop s' t') (\ c -> rel-inc s' t' (f c)) r ;
+  rel-map2 (s t s' t' s'' t'' : FA) (f : Conv s t -> Conv s' t' -> Conv s'' t'') (r : Rel s t) (r' : Rel s' t')
+    : Rel s'' t'' =
+    T.Trunc[Conv s t].induction @l (\ x -> Rel s'' t'') (\ x -> rel-prop s'' t'')
+      (\ c -> rel-map s' t' s'' t'' (f c) r') r ;
+
+  rel-refl (s : FA) : Rel s s = rel-inc s s (W.C.conv-refl s) ;
+  rel-sym (s t : FA) (r : Rel s t) : Rel t s = rel-map s t t s (W.C.conv-sym s t) r ;
+  rel-trans (s t u : FA) (r : Rel s t) (r' : Rel t u) : Rel s u = rel-map2 s t t u s u (W.C.conv-trans s t u) r r' ;
+
+  module QQ = Quotient[l].Quot[FA, Rel, rel-prop, rel-refl, rel-sym, rel-trans] ;
+
+  Q : U l = QQ.Q ;
+  inc (s : FA) : Q = QQ.inc s ;
+  set : isSet Q = QQ.set ;
+  relates (s t : FA) (c : Conv s t) : Id Q (inc s) (inc t) = QQ.relates s t (rel-inc s t c) ;
+
+  -- equality of two maps out of Q, checked on classes of words
+  ext (g h : Q -> Q) (e : (s : FA) -> Id Q (g (inc s)) (h (inc s))) (x : Q) : Id Q (g x) (h x) =
+    QQ.induction @l (\ y -> Id Q (g y) (h y)) (\ y -> set (g y) (h y)) e x ;
+
+  ----------------------------------------------------------------------
+  -- multiplication
+
+  mul-l-respect (s t t' : FA) (r : Rel t t') : Id Q (inc (app s t)) (inc (app s t')) =
+    QQ.relates (app s t) (app s t')
+      (rel-map t t' (app s t) (app s t') (W.app-conv s s t t' (W.C.conv-refl s)) r) ;
+
+  module MulL (s : FA) {
+    module D = QQ.Descend[Q, set, \ t -> inc (app s t), mul-l-respect s] ;
+  } ;
+
+  -- x |-> [s] x
+  mul-l (s : FA) : Q -> Q = MulL[s].D.map ;
+  mul-l-beta (s t : FA) : Id Q (mul-l s (inc t)) (inc (app s t)) = MulL[s].D.beta t ;
+
+  mul-l-respect2 (s s' : FA) (r : Rel s s') : Id (Q -> Q) (mul-l s) (mul-l s') =
+    F.funext Q (\ x -> Q) (mul-l s) (mul-l s') (ext (mul-l s) (mul-l s') (\ t ->
+      calc Q {
+        mul-l s (inc t) =< mul-l-beta s t >
+        inc (app s t) =< QQ.relates (app s t) (app s' t)
+                           (rel-map s s' (app s t) (app s' t) (\ c -> W.app-conv s s' t t c (W.C.conv-refl t)) r) >
+        inc (app s' t) =< symH (mul-l-beta s' t) >
+        mul-l s' (inc t) })) ;
+
+  module Mul {
+    module D = QQ.Descend[Q -> Q, F.isSet-Pi Q (\ x -> Q) (\ x -> set), mul-l, mul-l-respect2] ;
+  } ;
+
+  mul (x y : Q) : Q = Mul.D.map x y ;
+
+  -- ·-natural
+  mul-beta (s t : FA) : Id Q (mul (inc s) (inc t)) (inc (app s t)) =
+    transH (happly Q (\ x -> Q) (mul (inc s)) (mul-l s) (Mul.D.beta s) (inc t)) (mul-l-beta s t) ;
+
+  ----------------------------------------------------------------------
+  -- unit and inverse
+
+  e : Q = inc nil ;
+
+  inv-respect (s t : FA) (r : Rel s t) : Id Q (inc (W.finv s)) (inc (W.finv t)) =
+    QQ.relates (W.finv s) (W.finv t) (rel-map s t (W.finv s) (W.finv t) (W.finv-conv s t) r) ;
+
+  module Inv {
+    module D = QQ.Descend[Q, set, \ s -> inc (W.finv s), inv-respect] ;
+  } ;
+
+  inv (x : Q) : Q = Inv.D.map x ;
+
+  -- inv-natural
+  inv-beta (s : FA) : Id Q (inv (inc s)) (inc (W.finv s)) = Inv.D.beta s ;
+
+  ----------------------------------------------------------------------
+  -- the group laws
+
+  assoc-words (s t u : FA) : Id Q (mul (mul (inc s) (inc t)) (inc u)) (mul (inc s) (mul (inc t) (inc u))) =
+    calc Q {
+      mul (mul (inc s) (inc t)) (inc u) =< apH (\ (z : Q) -> mul z (inc u)) (mul-beta s t) >
+      mul (inc (app s t)) (inc u) =< mul-beta (app s t) u >
+      inc (app (app s t) u) =< apH inc (app-assoc s t u) >
+      inc (app s (app t u)) =< symH (mul-beta s (app t u)) >
+      mul (inc s) (inc (app t u)) =< apH (mul (inc s)) (symH (mul-beta t u)) >
+      mul (inc s) (mul (inc t) (inc u)) } ;
+
+  assoc (x y z : Q) : Id Q (mul (mul x y) z) (mul x (mul y z)) =
+    ext (\ x' -> mul (mul x' y) z) (\ x' -> mul x' (mul y z)) (\ s ->
+      ext (\ y' -> mul (mul (inc s) y') z) (\ y' -> mul (inc s) (mul y' z)) (\ t ->
+        ext (\ z' -> mul (mul (inc s) (inc t)) z') (\ z' -> mul (inc s) (mul (inc t) z'))
+          (\ u -> assoc-words s t u) z) y) x ;
+
+  unitl (x : Q) : Id Q (mul e x) x = ext (mul e) (\ y -> y) (\ s -> mul-beta nil s) x ;
+
+  unitr (x : Q) : Id Q (mul x e) x =
+    ext (\ y -> mul y e) (\ y -> y) (\ s -> transH (mul-beta s nil) (apH inc (app-nil s))) x ;
+
+  invr (x : Q) : Id Q (mul x (inv x)) e =
+    ext (\ y -> mul y (inv y)) (\ y -> e) (\ s -> calc Q {
+      mul (inc s) (inv (inc s)) =< apH (mul (inc s)) (inv-beta s) >
+      mul (inc s) (inc (W.finv s)) =< mul-beta s (W.finv s) >
+      inc (app s (W.finv s)) =< relates (app s (W.finv s)) nil (W.finv-right s) >
+      e }) x ;
+
+  invl (x : Q) : Id Q (mul (inv x) x) e =
+    ext (\ y -> mul (inv y) y) (\ y -> e) (\ s -> calc Q {
+      mul (inv (inc s)) (inc s) =< apH (\ (z : Q) -> mul z (inc s)) (inv-beta s) >
+      mul (inc (W.finv s)) (inc s) =< mul-beta (W.finv s) s >
+      inc (app (W.finv s) s) =< relates (app (W.finv s) s) nil (W.finv-left s) >
+      e }) x ;
+
+  group : Groups[l].Group =
+    Groups[l].mkGroup Q mul (set, (assoc, (e, (unitl, (unitr, \ x -> (inv x, (invr x, invl x))))))) ;
+
+  -- the class of a word is a product of classes of letters
+  cons-beta (x : Letter A) (s : FA) : Id Q (mul (inc (cons x nil)) (inc s)) (inc (cons x s)) =
+    mul-beta (cons x nil) s ;
+
+  ----------------------------------------------------------------------
+  -- the generators
+
+  eta (a : A) : Q = inc (W.eta0 a) ;
+
+  -- [a^-1] = [a]^-1
+  inv-letter (a : A) : Id Q (inv (eta a)) (inc (cons (neg a) nil)) = inv-beta (W.eta0 a) ;
+
+  -- Lemma 7.8
+  eta-inj (sA : isSet A) (a b : A) (p : Id Q (eta a) (eta b)) : Id A a b =
+    T.Trunc[Conv (W.eta0 a) (W.eta0 b)].induction @l (\ x -> Id A a b) (\ x -> sA a b)
+      (W.eta0-conv a b) (QQ.effective (W.eta0 a) (W.eta0 b) p) ;
+
+  eta-embedding (sA : isSet A) : Size[l].isEmbedding A Q eta =
+    Size[l].injective-embedding A Q sA set eta (eta-inj sA) ;
+} ;

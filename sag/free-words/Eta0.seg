@@ -1,0 +1,103 @@
+-- Eta0.seg: Lemma 7.3.  eta0 : A -> FA is an embedding with decidable
+-- fibres, hence a map of any size; A is arbitrary.
+--
+-- Proof.  Code a t describes the words t equal to eta0 a: t is one
+-- positive letter b with a = b (encode-decode).  decode sends (refl, tt)
+-- to refl, so decode . encode = id by J, and the fibre of eta0 over eta0
+-- b is a retract of the sum over a of Code a (eta0 b) = (a = b) * Top,
+-- which is contractible.  A fibre with a point (a, p) lies over eta0 a,
+-- so every fibre is a proposition.  Decidability: by cases on the word,
+-- the shapes other than one positive letter have empty Code.  A
+-- decidable proposition is equivalent to Top or to Empty, which exist in
+-- every universe.
+--
+-- IsEta t (one positive letter) is a description of the fibre that lies
+-- in the lowest universe; Reduction uses it.
+level l j ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Lists[l] ; open Words[l] ;
+
+-- a decidable proposition is small in every universe
+dec-prop-small (P : U l) (pP : isProp P) : Dec P -> Replacement[j,l].Small P = split {
+  inl p -> (Top, (\ z -> p, Prelude[j \/ l].qinv Top P (\ z -> p) (\ y -> tt) (\ y -> pP p y) (\ z -> isTop tt z))) ;
+  inr n -> (Empty, (\ z -> absurd P z,
+             Prelude[j \/ l].qinv Empty P (\ z -> absurd P z) (\ y -> absurd Empty (n y))
+               (\ y -> absurd (Id P (absurd P (absurd Empty (n y))) y) (n y))
+               (\ z -> absurd (Id Empty (absurd Empty (n (absurd P z))) z) z))) } ;
+
+module Eta0 (A : U l) {
+  open Lists[l].Lists[Letter A] ;
+  module W = Words[l].Words[A] ;
+  FA : U l = W.FA ;
+
+  Fib (t : FA) : U l = Size[l].fiber A FA W.eta0 t ;
+
+  -- the code of eta0 a = t
+  CodeL (a : A) : Letter A -> U l = split { pos b -> Id A a b ; neg b -> Empty } ;
+  isNil : FA -> U l = split { nil -> Top ; cons x u -> Empty } ;
+  Code (a : A) : FA -> U l = split { nil -> Empty ; cons x u -> CodeL a x * isNil u } ;
+
+  encode (a : A) (t : FA) (q : Id FA (W.eta0 a) t) : Code a t = substH (Code a) q (refl a, tt) ;
+
+  nil-of : (u : FA) -> isNil u -> Id FA nil u = split {
+    nil -> \ z -> refl nil ; cons x u -> \ z -> absurd (Id FA nil (cons x u)) z } ;
+
+  decodeL (a : A) (u : FA) : (x : Letter A) -> CodeL a x -> isNil u -> Id FA (W.eta0 a) (cons x u) = split {
+    pos b -> \ p n -> cons-eq {pos a} {pos b} {nil} {u} (apH (\ (c : A) -> pos c) p) (nil-of u n) ;
+    neg b -> \ z n -> absurd (Id FA (W.eta0 a) (cons (neg b) u)) z } ;
+
+  decode (a : A) : (t : FA) -> Code a t -> Id FA (W.eta0 a) t = split {
+    nil -> \ z -> absurd (Id FA (W.eta0 a) nil) z ;
+    cons x u -> \ c -> decodeL a u x c.1 c.2 } ;
+
+  decode-encode (a : A) (t : FA) (q : Id FA (W.eta0 a) t) : Id (Id FA (W.eta0 a) t) (decode a t (encode a t q)) q =
+    idJ FA (W.eta0 a) (\ t' q' -> Id (Id FA (W.eta0 a) t') (decode a t' (encode a t' q')) q')
+      (refl (refl (W.eta0 a))) t q ;
+
+  -- the fibre over eta0 b
+  Sing (b : A) : U l = (a : A) * Id A a b ;
+  sing-prop (b : A) : isProp (Sing b) = \ u v -> FunExtUA[l].pathC (Sing b) (FunExtUA[l].sing A b) u v ;
+
+  code-prop (b : A) : isProp ((a : A) * Code a (W.eta0 b)) =
+    retract-prop ((a : A) * Code a (W.eta0 b)) (Sing b) (\ w -> (w.1, w.2.1)) (\ w -> (w.1, (w.2, tt)))
+      (\ w -> apH (\ (z : Top) -> (w.1, (w.2.1, z))) (isTop tt w.2.2)) (sing-prop b) ;
+
+  fib-prop-eta (b : A) : isProp (Fib (W.eta0 b)) =
+    retract-prop (Fib (W.eta0 b)) ((a : A) * Code a (W.eta0 b))
+      (\ w -> (w.1, encode w.1 (W.eta0 b) w.2)) (\ w -> (w.1, decode w.1 (W.eta0 b) w.2))
+      (\ w -> apH (\ (q : Id FA (W.eta0 w.1) (W.eta0 b)) -> (w.1, q)) (decode-encode w.1 (W.eta0 b) w.2))
+      (code-prop b) ;
+
+  -- Lemma 7.3: eta0 is an embedding
+  embedding : Size[l].isEmbedding A FA W.eta0 = \ t u v ->
+    substH (\ w -> isProp (Fib w)) u.2 (fib-prop-eta u.1) u v ;
+
+  -- Lemma 7.3': the fibres are decidable
+  dec-tail (b : A) : (w : FA) -> Dec (Fib (cons (pos b) w)) = split {
+    nil -> inl (b, refl (W.eta0 b)) ;
+    cons y w -> inr (\ u -> (encode u.1 (cons (pos b) (cons y w)) u.2).2) } ;
+  dec-letter (w : FA) : (x : Letter A) -> Dec (Fib (cons x w)) = split {
+    pos b -> dec-tail b w ;
+    neg b -> inr (\ u -> (encode u.1 (cons (neg b) w) u.2).1) } ;
+  decidable : (t : FA) -> Dec (Fib t) = split {
+    nil -> inr (\ u -> encode u.1 nil u.2) ;
+    cons x w -> dec-letter w x } ;
+
+  -- Lemma 7.3'': eta0 has fibres of any size
+  any-size (t : FA) : Replacement[j,l].Small (Fib t) = dec-prop-small (Fib t) (embedding t) (decidable t) ;
+
+  ----------------------------------------------------------------------
+  -- the fibre described in the lowest universe
+
+  isPos : Letter A -> U l = split { pos b -> Top ; neg b -> Empty } ;
+  IsEta : FA -> U l = split { nil -> Empty ; cons x u -> isPos x * isNil u } ;
+
+  is-eta (t : FA) (u : Fib t) : IsEta t = substH IsEta u.2 (tt, tt) ;
+
+  fib-tail (b : A) : (w : FA) -> isNil w -> Fib (cons (pos b) w) = split {
+    nil -> \ z -> (b, refl (W.eta0 b)) ; cons y w -> \ z -> absurd (Fib (cons (pos b) (cons y w))) z } ;
+  fib-letter (w : FA) : (x : Letter A) -> isPos x -> isNil w -> Fib (cons x w) = split {
+    pos b -> \ z -> fib-tail b w ; neg b -> \ z n -> absurd (Fib (cons (neg b) w)) z } ;
+  from-is-eta : (t : FA) -> IsEta t -> Fib t = split {
+    nil -> \ z -> absurd (Fib nil) z ;
+    cons x w -> \ c -> fib-letter w x c.1 c.2 } ;
+} ;
