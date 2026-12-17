@@ -1,4 +1,4 @@
-{-# LANGUAGE MagicHash #-}
+{-# LANGUAGE MagicHash, DeriveDataTypeable #-}
 -- Seg.hs -- a dependent type theory checked in a context of UNIT
 -- declarations, with AUTOMATH/Wang segments as the module system and the
 -- universe system of bcde.pdf (BCDE4: Russell, cumulative, level- and
@@ -46,6 +46,7 @@ module Seg where
 import Level
 import Data.Maybe (fromMaybe)
 import Data.IORef
+import Data.Data (Data)
 import System.IO.Unsafe (unsafePerformIO)
 import System.Environment (lookupEnv)
 import qualified Data.Map.Strict as Map
@@ -66,7 +67,7 @@ data Lv = LV Name | LSuc Lv | LMax Lv Lv | LZero
   deriving (Eq, Show)
 
 data Rel = REq | RLe | RLt
-  deriving (Eq, Show)
+  deriving (Eq, Show, Data)
 
 data Cs = Cs Lv Rel Lv
   deriving (Eq, Show)

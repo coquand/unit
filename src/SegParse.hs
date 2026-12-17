@@ -1,3 +1,4 @@
+{-# LANGUAGE PatternSynonyms, DeriveDataTypeable #-}
 -- SegParse.hs -- lexer, parser and resolver.
 --
 -- Concrete syntax (braces and semicolons, no layout; cubicaltt order):
@@ -31,13 +32,49 @@
 -- and computes the dependencies (the dynamic part) of every definition,
 -- labelled sum and split.  It needs no types: the core is untouched.
 
-module SegParse (parseUnits, resolveProgram, resolveProgramWith, surveyRecords, RUnit(..)) where
+module SegParse (parseUnits, resolveProgram, resolveProgramWith, surveyRecords,
+                 RUnit(.., RModule, RModInst), R(.., RVar, RDot), lexer, Tok(..),
+                 xrefOn, xrefLog) where
 
 import Seg
 import Term (termErrors)
 import Data.Char (isAlpha, isDigit, isSpace)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
+import Data.Data (Data)
+import Data.IORef
+import System.IO.Unsafe (unsafePerformIO)
+
+------------------------------------------------------------------------
+-- Cross references (for seg-html only; off when checking): the resolver
+-- records each declaration (0) and each resolved use of a name (1) with
+-- its occurrence (the tokens left in its file) and the id it denotes.
+-- Recording does not change what the resolver computes.
+
+{-# NOINLINE xrefFlag #-}
+xrefFlag :: IORef Bool
+xrefFlag = unsafePerformIO (newIORef False)
+
+{-# NOINLINE xrefRef #-}
+xrefRef :: IORef [(Int, Int, String)]
+xrefRef = unsafePerformIO (newIORef [])
+
+xrefOn :: IO ()
+xrefOn = writeIORef xrefFlag True
+
+xrefLog :: IO [(Int, Int, String)]
+xrefLog = fmap reverse (readIORef xrefRef)
+
+{-# NOINLINE xref #-}
+xref :: Int -> Int -> String -> a -> a
+xref k o i x = unsafePerformIO (do
+  on <- readIORef xrefFlag
+  if on && o >= 0 then modifyIORef' xrefRef ((k, o, i) :) else return ()
+  return x)
+
+decl, ref :: Int -> String -> a -> a
+decl = xref 0
+ref = xref 1
 
 ------------------------------------------------------------------------
 -- Tokens
@@ -79,7 +116,7 @@ lexer s@(c : cs)
 -- Raw syntax
 
 data R
-  = RVar Name
+  = RVarO Int Name                          -- the occurrence (-1: none)
   | RU R
   | RApp R R
   | RLApp R R
@@ -92,8 +129,8 @@ data R
   | RLet [RUnit] R
   | RTuple [R]
   | RFst R | RSnd R
-  | RDot R Name
-  | RInst R [(Maybe Name, R)]                -- M[a, x := b]
+  | RDotO Int R Name
+  | RInst R [(Maybe (Int, Name), R)]         -- M[a, x := b]  (x with its occurrence)
   | RNew R
   | RHid R                                   -- {e}: a hidden argument given
   | RHole                                    -- _ : an argument to be inferred
@@ -101,28 +138,45 @@ data R
   | RId R R R | RRefl R | RIdJ R R R R R R
   | RSuc R | RMax R R
   | RLPi [Name] R | RCPi [RCs] R | RLLam [Name] R
-  deriving (Show)
+  deriving (Show, Data)
 
-data RCs = RCs R Rel R deriving (Show)
+pattern RVar :: Name -> R
+pattern RVar x <- RVarO _ x where RVar x = RVarO (-1) x
+
+pattern RDot :: R -> Name -> R
+pattern RDot a x <- RDotO _ a x where RDot a x = RDotO (-1) a x
+
+data RCs = RCs R Rel R deriving (Show, Data)
 
 data TItem = TVars [Name] R | TVarsH [Name] R | TLvls [Name] | TCs [RCs]
-  deriving (Show)
+  deriving (Show, Data)
 
 data RBody = RBody R [RUnit]                 -- an expression and its where block
-  deriving (Show)
+  deriving (Show, Data)
 
 data RUnit
   = RDef Int Name [TItem] R (Maybe RBody)   -- occurrence, name, tel, type, body
   | RData Int Name [TItem] (Maybe R) [(Name, [TItem], Maybe R)]   -- labels: fields, target
   | RLevel [Name]
   | RCstr [RCs]
-  | RModule Bool Name [TItem] [RUnit]       -- True: a record
-  | RModInst Name R
+  | RModuleO Int Bool Name [TItem] [RUnit]   -- True: a record
+  | RModInstO Int Name R
   | ROpen Int R
   | RImport Name
   | ROpaque R | RTransparent R | RTransAll
   | RNormal R | RType R | RConv R R | RFails [RUnit]
-  deriving (Show)
+  deriving (Show, Data)
+
+pattern RModule :: Bool -> Name -> [TItem] -> [RUnit] -> RUnit
+pattern RModule b x tel us <- RModuleO _ b x tel us where RModule b x tel us = RModuleO (-1) b x tel us
+
+pattern RModInst :: Name -> R -> RUnit
+pattern RModInst x e <- RModInstO _ x e where RModInst x e = RModInstO (-1) x e
+
+{-# COMPLETE RVar, RU, RApp, RLApp, RLam, RPi, RArr, RSig, RTimes, RLet, RTuple, RFst, RSnd, RDot,
+             RInst, RNew, RHid, RHole, RSplit, RId, RRefl, RIdJ, RSuc, RMax, RLPi, RCPi, RLLam #-}
+{-# COMPLETE RDef, RData, RLevel, RCstr, RModule, RModInst, ROpen, RImport, ROpaque, RTransparent,
+             RTransAll, RNormal, RType, RConv, RFails #-}
 
 ------------------------------------------------------------------------
 -- Parser combinators, as in mtt: a function from tokens to a value and
@@ -367,7 +421,7 @@ expr2 ts = do
   post a t = case t of
     TSym ".1" : r -> post (RFst a) r
     TSym ".2" : r -> post (RSnd a) r
-    TProj l : r   -> post (RDot a l) r
+    TProj l : r   -> post (RDotO (occ t) a l) r
     TSym "+" : r  -> post (RSuc a) r
     TSym "[" : _  -> do (as, r) <- args t
                         post (RInst a as) r
@@ -380,7 +434,7 @@ expr2 ts = do
       ((), t4) <- sym "]" t3
       Right (a : as, t4)
   arg t0 = case t0 of
-    TId x : TSym ":=" : t1 -> do (e, t2) <- expr t1; Right ((Just x, e), t2)
+    TId x : TSym ":=" : t1 -> do (e, t2) <- expr t1; Right ((Just (occ t0, x), e), t2)
     _ -> do (e, t1) <- expr t0; Right ((Nothing, e), t1)
 
 expr3 :: P R
@@ -428,7 +482,7 @@ expr3 ts = case ts of
                           ((), r3) <- sym ")" r2
                           Right (if null es then e else RTuple (e : es), r3)
   _                 -> do (x, r1) <- ident ts
-                          Right (RVar x, r1)
+                          Right (RVarO (occ ts) x, r1)
 
 -- An equational chain  calc A { a0 =< p1 > a1 =< p2 > a2 .. }:  every point
 -- written once, desugared to Prelude's trans (J on the second path), right
@@ -562,14 +616,14 @@ unit ts
       ((), r4) <- sym "{" r3
       (us, r5) <- units r4
       ((), r6) <- sym "}" r5
-      Right (RModule True x tel us, r6)
+      Right (RModuleO (occ r1) True x tel us, r6)
   | isKw "module" ts = do
       ((), r1) <- kw "module" ts
       (x, r2) <- ident r1
       if isSym "=" r2
         then do ((), r3) <- sym "=" r2
                 (e, r4) <- expr2 r3
-                Right (RModInst x e, r4)
+                Right (RModInstO (occ r1) x e, r4)
         else do (tel, r3) <- telescope r2
                 -- a module has no hidden parameters: its arguments are given
                 if null [ () | TVarsH _ _ <- tel ]
@@ -579,7 +633,7 @@ unit ts
                 ((), r4) <- sym "{" r3'
                 (us, r5) <- units r4
                 ((), r6) <- sym "}" r5
-                Right (RModule False x tel (pre ++ us), r6)
+                Right (RModuleO (occ r1) False x tel (pre ++ us), r6)
   | isKw "data" ts = do
       ((), r1)  <- kw "data" ts
       (x, r2)   <- ident r1
@@ -681,7 +735,10 @@ data RS = RS { rsScope :: Scope, rsLabels :: [(Name, Int)], rsPath :: String
              -- the labels of the indexed families of the program (Nothing:
              -- there is none): a split with one of them, or with no branch,
              -- absorbs a number of indices decided by the filling pass
-             , rsIxLabels :: Maybe [Name] }
+             , rsIxLabels :: Maybe [Name]
+             -- the ids of the parameters (and record fields) in scope by
+             -- their short names, for the cross references only
+             , rsPids :: M.Map Name Id }
 
 look :: RS -> Name -> Maybe SInfo
 look rs x = M.lookup x (rsScopeM rs)
@@ -691,7 +748,8 @@ bindS :: RS -> [(Name, SInfo)] -> RS
 bindS rs xs = rs { rsScope = xs ++ rsScope rs
                  , rsMasks = [ (x, []) | (x, _) <- xs ] ++ rsMasks rs
                  , rsScopeM = M.union (M.fromList (reverse xs)) (rsScopeM rs)
-                 , rsMasksM = M.union (M.fromList [ (x, []) | (x, _) <- xs ]) (rsMasksM rs) }
+                 , rsMasksM = M.union (M.fromList [ (x, []) | (x, _) <- xs ]) (rsMasksM rs)
+                 , rsPids = foldr (M.delete . fst) (rsPids rs) xs }
 
 withMasks :: RS -> [(Name, [Pos])] -> RS
 withMasks rs ms = rs { rsMasks = ms' ++ rsMasks rs
@@ -769,15 +827,15 @@ varInfo rs a = case segInfo a of
 -- module expressions
 resM :: RS -> R -> Rz (MExp, ModInfo)
 resM rs r = case r of
-  RVar x -> case look rs x of
-    Just (SMod i mi)         -> Right (MVar i, mi)      -- by its unique id
-    Just (SOpen m _ (Just mi)) -> Right (MSub m x, mi)
+  RVarO o x -> case look rs x of
+    Just (SMod i mi)         -> ref o i (Right (MVar i, mi))      -- by its unique id
+    Just (SOpen m p (Just mi)) -> ref o (p ++ "." ++ x) (Right (MSub m x, mi))
     _ -> Left ("not a module: " ++ x)
-  RDot a x -> do
+  RDotO o a x -> do
     (m, mi) <- resM rs a
     if not (null (miParams mi)) then Left ("module " ++ miPath mi ++ " needs arguments") else
       case lookup x (miMembers mi) of
-        Just (Just mi') -> Right (MSub m x, mi')
+        Just (Just mi') -> ref o (miPath mi ++ "." ++ x) (Right (MSub m x, mi'))
         _ -> Left ("no submodule " ++ x ++ " in " ++ miPath mi)
   RInst a as -> do
     (m, mi) <- resM rs a
@@ -790,14 +848,14 @@ resM rs r = case r of
 
 -- arguments, positional then named: positional ones fill the parameters in
 -- order (Arend: the first unimplemented fields), named ones by name
-resArgs :: RS -> ModInfo -> [(Maybe Name, R)] -> Rz [(Name, Arg)]
+resArgs :: RS -> ModInfo -> [(Maybe (Int, Name), R)] -> Rz [(Name, Arg)]
 resArgs rs mi as = do
   let ps = miParams mi
       (pos, named) = span ((== Nothing) . fst) as
   if length pos > length ps then Left (kindWord mi ++ " " ++ miPath mi ++ ": too many arguments") else do
     let posNamed = zip (map fst ps) (map snd pos)
     named' <- mapM (\(n, e) -> case n of
-                      Just x  -> Right (x, e)
+                      Just (o, x) -> ref o (miPath mi ++ "." ++ x) (Right (x, e))
                       Nothing -> Left "positional argument after a named one") named
     let all' = posNamed ++ named'
     dupCheck (map fst all')
@@ -877,22 +935,24 @@ insertHoles rs = go
 
 resE0 :: RS -> R -> Rz Exp
 resE0 rs r = case spine r [] of
-  (RVar x, as)
+  (RVarO o x, as)
     | Nothing <- look rs x, (x, length as) `elem` rsLabels rs ->
-        fmap (Con x) (mapM (resE rs) as)
+        ref o ("%con:" ++ x) (fmap (Con x) (mapM (resE rs) as))
   _ -> case r of
-    RVar x -> case look rs x of
-      Just SVar -> Right (Var x)
-      Just (SDef i) -> Right (Var i)        -- a definition: its unique id
+    RVarO o x -> case look rs x of
+      Just SVar -> maybe id (ref o) (M.lookup x (rsPids rs)) (Right (Var x))
+      Just (SDef i) -> ref o i (Right (Var i))        -- a definition: its unique id
       Just SLvl -> Left ("level variable used as a term: " ++ x)
-      Just (SVarS _) -> Right (Var x)
+      Just (SVarS _) -> maybe id (ref o) (M.lookup x (rsPids rs)) (Right (Var x))
       -- a member of an opened variable: c.x, decided by the filling pass
-      Just (SField c) -> Right (ProjU (Var c) x)
-      Just (SMod i mi) -> asType mi (SegT (MVar i) [])    -- a record as a type
-      Just (SOpen m _ Nothing) -> Right (Acc m x)
-      Just (SOpen m _ (Just mi)) -> asType mi (SegT (MSub m x) [])
+      Just (SField c) -> (case look rs c of
+                            Just (SVarS mi) -> ref o (miPath mi ++ "." ++ x)
+                            _ -> id) (Right (ProjU (Var c) x))
+      Just (SMod i mi) -> ref o i (asType mi (SegT (MVar i) []))    -- a record as a type
+      Just (SOpen m p Nothing) -> ref o (p ++ "." ++ x) (Right (Acc m x))
+      Just (SOpen m p (Just mi)) -> ref o (p ++ "." ++ x) (asType mi (SegT (MSub m x) []))
       Nothing
-        | (x, 0) `elem` rsLabels rs -> Right (Con x [])
+        | (x, 0) `elem` rsLabels rs -> ref o ("%con:" ++ x) (Right (Con x []))
         | any ((== x) . fst) (rsLabels rs) -> Left ("constructor " ++ x ++ " applied to the wrong number of arguments")
         | otherwise -> Left ("not in scope: " ++ x)
     RU l -> fmap U (resLv rs l)
@@ -925,8 +985,8 @@ resE0 rs r = case spine r [] of
                     Right (foldr1 Pair es')
     RFst a -> fmap Fst (resE rs a)
     RSnd a -> fmap Snd (resE rs a)
-    RDot a l
-      | isModExp rs a -> do
+    RDotO o a l
+      | isModExp rs a -> ref o (either (const "") (\(_, mi) -> miPath mi ++ "." ++ l) (resM rs a)) $ do
           (m, mi) <- resM rs a
           if isRecordMI mi then Left ("the member " ++ l ++ " of the record " ++ miPath mi
                                       ++ " is reached through an element, not through the record") else
@@ -938,7 +998,9 @@ resE0 rs r = case spine r [] of
       | Just mi <- recordHead a ->
           Left ("the member " ++ l ++ " of the record " ++ miPath mi
                 ++ " is reached through an element, not through the record")
-      | otherwise -> do
+      | otherwise -> (case a of
+                        RVar c | Just (SVarS mi) <- look rs c -> ref o (miPath mi ++ "." ++ l)
+                        _ -> id) $ do
           a' <- resE rs a
           -- every projection is decided by the filling pass, which knows
           -- the type of a': a field the type fixes is its value, a derived
@@ -1026,7 +1088,8 @@ sequentialDefs rs0 local idOf = go rs0 []
     -- not in scope in its own definition; a data type sees itself in its
     -- fields (resDef')
     v' <- resDef r local v
-    go (add r) (v' : acc) vs
+    let o = case v of { RDef o' _ _ _ _ -> o'; RData o' _ _ _ _ -> o'; _ -> -1 }
+    decl o i (go (add r) (v' : acc) vs)
 
 resDef :: RS -> Bool -> RUnit -> Rz Unit
 resDef rs local u = either (\m -> Left ("in " ++ rsPath rs ++ unitNm u ++ ": " ++ m)) Right (resDef' rs local u)
@@ -1192,14 +1255,14 @@ resUnits rs (u : us) n = case u of
     cs' <- mapM (resCs rs) cs
     (us', rs') <- resUnits rs us n
     Right (UCstr cs' : us', rs')
-  RDef _ x tel a Nothing -> do
+  RDef o x tel a Nothing -> decl o (rsPath rs ++ x) $ do
     fresh rs x
     (bs, rs1) <- resTel rs tel
     a' <- resE rs1 a
-    (us', rs') <- resUnits (withMasks (bindS rs [(x, if null tel then varInfo rs a else SVar)])
-                                      [(x, telMask tel)]) us n
+    let rsN = withMasks (bindS rs [(x, if null tel then varInfo rs a else SVar)]) [(x, telMask tel)]
+    (us', rs') <- resUnits rsN { rsPids = M.insert x (rsPath rs ++ x) (rsPids rsN) } us n
     Right (UPar (rsPath rs ++ x) x (piB bs a') : us', rs')
-  RModule isRec x tel body -> do
+  RModuleO o isRec x tel body -> decl o (rsPath rs ++ x) $ do
     fresh rs x
     -- a record's body: fields and definitions only
     case [ () | isRec, b <- body, notInRecord b ] of
@@ -1241,7 +1304,7 @@ resUnits rs (u : us) n = case u of
           _ -> us
     (us', rs') <- resUnits rsAfter us2 n
     Right (UMod (rsPath rs ++ x) x ukind all' : us', rs')
-  RModInst x e -> do
+  RModInstO o x e -> decl o (rsPath rs ++ x) $ do
     fresh rs x
     case e of
       RInst h _ | Right (_, mi) <- resHead rs h, isRecordMI mi ->
@@ -1457,7 +1520,7 @@ resolveProgram = resolveProgramWith True
 -- enforced: errors of the program, and inside #fails a failure of the block
 resolveProgramWith :: Bool -> [RUnit] -> Either String [Unit]
 resolveProgramWith term rus = do
-  let rs0 = RS [] (allLabels rus) "" [] [] M.empty M.empty False (ixLabels rus)
+  let rs0 = RS [] (allLabels rus) "" [] [] M.empty M.empty False (ixLabels rus) M.empty
   (us, _) <- resUnits rs0 rus 0
   let us1 = numberUnits "" us
       us' = pathUnits (binderUnits us1)   -- paths after renaming: the names a path
@@ -1770,7 +1833,7 @@ binderM pre m = case m of
 
 surveyRecords :: [RUnit] -> Either String String
 surveyRecords rus = do
-  let rs0 = RS [] (allLabels rus) "" [] [] M.empty M.empty True (ixLabels rus)
+  let rs0 = RS [] (allLabels rus) "" [] [] M.empty M.empty True (ixLabels rus) M.empty
   (us, _) <- resUnits rs0 rus 0
   let segs  = M.fromList [ (i, (k, vs)) | (i, k, vs) <- allSegs us ]
       insts = M.fromList [ (i, m) | (i, m) <- allInsts us ]
