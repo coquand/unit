@@ -33,6 +33,9 @@ from univalence by the existing FunExtUA proof.
 
 Derived and checked:
 
+* SmallProp[l,k].SmallProp[B].prop: being U l-small is a proposition
+  for B in U k, l <= k. Equivalence induction reduces B to a given
+  small presentation, then contracts the presentations at the identity.
 * Truncation[l].Trunc[A]: the image of A -> Top, its propositionality,
   dependent induction at arbitrary levels, beta, and uniqueness.
 * Completion[l].Complete[A,F]: the small image of F : A -> U l;

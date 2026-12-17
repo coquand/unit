@@ -158,7 +158,8 @@ This repository contains the checker and eighteen developments written with it:
 - the free group and the free abelian group on a set as filtered colimits
   of free structures on finite sets: universal properties, injectivity of
   the unit, and, for a locally small set, local smallness and small fibres
-  of the unit (`sag/freegroup`);
+  of the unit ([note](doc/free-colimit.pdf), [checked development](sag/freegroup),
+  [correspondence](sag/freegroup/CORRESPONDENCE.md); `./segc sag/freegroup all`);
 - Escardó's searchable sets: ℕ∞ is searchable, the Cantor space is
   searchable for uniformly continuous predicates, and WLPO holds iff some
   function ℕ∞ → 2 is discontinuous at ∞ (`sag/searchable`);

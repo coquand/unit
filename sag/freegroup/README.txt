@@ -26,7 +26,8 @@ Files
   Words       Free[D]: reduced words, act/ev (van der Waerden), group laws,
               gen-inj, Occ
   Group       record Grp, idem, inv-unique, HomL
-  Functor     Map[D,E,s].fmap = F s; Comp, Ident, Ext; occ-fmap
+  Functor     Map[D,E,s].fmap = F s; Comp, Ident, Ext; occ-origin (support:
+              an occurrence of b in s u comes from an a in u with s a = b)
   Universal   UP[D,G,f]: lift, lift-mul, lift-gen, Unique; Natural
   Stages      stages, maps of stages, sums, Merge.coequalise
   Interface   record FinFree (what the colimit uses)
@@ -41,7 +42,9 @@ Files
   SmallProp   SmallProp[B].prop : isProp (Small B) (univalence)
   Identification  Ident[I,X]: [x] = [y] iff merely one identification r
               of the formal variables with g o r = g and (r inl) u = (r inr) v
-  Small       Size[I,E,setE,ls]: small-eq, small-fib at representatives;
+  Small       FibreFormula[I,E,setE].formula: the fibre of eta over [y] is
+              || (i : El y) * eta (y i) = [y] ||, for any set E;
+              Size[I,E,setE,ls]: small-eq, small-fib at representatives;
               locally-small, small-fibres at every element
   Abelian     AbelianFree[X].comm: the abelian colimit is commutative
   AbelianEquality  AbEq[X]: equality in A(X) by (1) an identification with
@@ -51,25 +54,26 @@ Files
               fibre of eta at e0-e1+e2 is ||e0=e1 or e1=e2||; at e0-e1+2e2 empty
   Theorems    the statements for both instances (free-*, ab-*)
   linked: Base Prelude Paths Axioms FunExtUA (core), Replacement Truncation
-  (replacement), Quotient (projective), EquivProp (em), NatArith Logic
+  SmallProp (replacement), Quotient (projective), NatArith Logic
   Torsor Integers (stoneseq)
 
 Main statements (Theorems.seg)
   free-group X, free-lift-mul, free-lift-eta, free-lift-unique
       the free group on any X : U k and its universal property
   free-eta-inj            eta injective for a set X
+  free-fibre              the fibre of eta over [y], for a set E
   free-locally-small, free-small-fibres
       group1.pdf: E a locally small set => F(E) locally small, eta has small
       fibres (at every element)
   ab-group X, ab-comm, ab-lift-mul, ab-lift-eta, ab-lift-unique,
-  ab-eta-inj, ab-locally-small, ab-small-fibres
+  ab-eta-inj, ab-fibre, ab-locally-small, ab-small-fibres
       the same for the free abelian group A(X)
   ab-eq-identification, ab-eq-partition, ab-eq-finite
       equality in A(X): the three forms
   ab-example1, ab-example2, ab-example3   the three examples
 
-Levels: the finite stages live in U l, the generators X in U k (l <= k), so
-that for E in U l+ locally small the words over a stage stay in U l.
+Levels: the finite domains and groups live in U l. For X in U k (l <= k),
+the type of labelled stages lives in U k.
 
 Check (from unit/):   ./segc sag/freegroup all
-  2026-11-05: 37 modules, 0 failed, 0.22 s (1255 declarations).
+  36 modules, 1260 declarations.
