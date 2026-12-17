@@ -117,6 +117,10 @@ Unit checks each chapter's own files with its libraries trusted, as the precompi
 
 [`sag/godement`](sag/godement) formalises §1–§8 and §10–§19 of R. Godement's *Algebra* (the English translation of *Cours d'algèbre*): sets, maps and quotients; cardinals, with Cantor–Bernstein and the counting theorems for finite sets; groups, with Lagrange's theorem and the generation of Sₙ by adjacent transpositions; rings, ℤ/nℤ and the binomial theorem; modules, linear maps and matrices, change of basis, duality and direct sums; noetherian rings and modules; and dimension of vector spaces over a division ring. Godement's logic includes Hilbert's τ, which is incompatible with univalence: the cardinal of a set is instead its class in the quotient of the universe by equipotence, and each use of choice is made explicit. The constructive results are in a segment that assumes univalence and replacement. The results that need excluded middle, dependent choice or the axiom of choice (from which excluded middle is derived by Diaconescu's argument) are in nested segments that take these principles as parameters, so each theorem shows exactly what it depends on. Godement's "by definition" steps are tested against the checker's conversion, and his "regard as identical" is made literal with univalence. [Results by section and segment](sag/godement/README.txt) · [Design](sag/godement/DESIGN.md). `./segc sag/godement all` checks 72 modules in under 1 s.
 
+### Free groups as filtered colimits
+
+The [note](doc/free-colimit.pdf) and [checked development](sag/freegroup) construct the free group F(X) and the free abelian group A(X) on an arbitrary type X, without higher inductive types. A finite stage is a finite type, given by a code built from 0, 1 and +, with a map to X. F(X) is the quotient, by links between stages, of the reduced words over the stages, read with van der Waerden's action. The construction is written once, for an [interface](sag/freegroup/Interface.seg) listing what the colimit needs from the free structures on finite stages; reduced words and integer vectors ℤ^c are its two instances. The development proves the universal properties, that the unit X → F(X) is injective for a set X, and a [formula for its fibres](sag/freegroup/Small.seg). It follows that for a locally small set E, F(E) is locally small and the unit has small fibres. Equality in A(E) is a finite disjunction of conjunctions of equalities in E, worked out on three examples. The development assumes univalence and replacement. A [correspondence](sag/freegroup/CORRESPONDENCE.md) maps every numbered result of the note to its declarations, and [`Theorems.seg`](sag/freegroup/Theorems.seg) states the results with explicit types. `./segc sag/freegroup all` checks 36 modules in about 0.2 s.
+
 ## Developments
 
 This repository contains the checker and eighteen developments written with it:
@@ -762,7 +766,8 @@ for propositions are compatible with univalence.
   the unit are small; for A(E) also as a finite disjunction of
   conjunctions of equalities in E. Univalence and replacement as
   parameters; `Theorems.seg` lists the statements. See
-  [`free-colimit.pdf`](doc/free-colimit.pdf).
+  [`free-colimit.pdf`](doc/free-colimit.pdf) and the
+  [correspondence](sag/freegroup/CORRESPONDENCE.md).
 - `searchable`: after Escardó (*Infinite sets that satisfy the principle of
   omniscience in any variety of constructive mathematics*, JSL 2013): ℕ∞
   is searchable, hence omniscient, and equality of functions ℕ∞ → 2 is
