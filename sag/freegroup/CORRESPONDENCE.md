@@ -88,6 +88,27 @@ Check (from the root of the repository): `./segc sag/freegroup all`
 | Example 2 | `AbelianExamples` | `ex2-fwd` (the class of `X_1` contains `X_0` or `X_2`: `From2.x1-class`), `ex2-back` |
 | Example 3 | `AbelianExamples` | `ex3` (the augmentation) |
 
+## Files from other directories
+
+Thirteen files of this directory are symbolic links, so that every
+development uses the same copy of a library file. GitHub does not follow
+these links: clicking one shows only its target path. The real files are
+here:
+
+| File | What it provides |
+|---|---|
+| [`Base`](../../core/Base.seg) | the small data types (empty, unit, Booleans, sums, natural numbers) |
+| [`Prelude`](../../core/Prelude.seg), [`Paths`](../../core/Paths.seg) | identity types, Σ-types, h-levels, Hedberg's theorem, equivalences; path lemmas |
+| [`Axioms`](../../core/Axioms.seg) | function extensionality and univalence, as types (the parameters of `All.seg`) |
+| [`FunExtUA`](../../core/FunExtUA.seg) | function extensionality from univalence |
+| [`Replacement`](../replacement/Replacement.seg) | the replacement parameters: small images and their surjectivity |
+| [`Truncation`](../replacement/Truncation.seg) | propositional truncation, derived from replacement |
+| [`SmallProp`](../replacement/SmallProp.seg) | Lemma 7.2: being small is a proposition |
+| [`Quotient`](../projective/Quotient.seg) | effective set quotients, derived from replacement and univalence |
+| [`Integers`](../stoneseq/Integers.seg), [`NatArith`](../stoneseq/NatArith.seg) | the integers as an abelian group; arithmetic on the natural numbers |
+| [`Logic`](../stoneseq/Logic.seg) | decidability and logical equivalence |
+| [`Torsor`](../stoneseq/Torsor.seg) | abelian groups (`Ab`, `AbL`), used for ℤ and the targets of `A(X)` |
+
 ## Final statements
 
 [`Theorems.seg`](Theorems.seg) states the results with explicit types, for
