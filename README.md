@@ -757,9 +757,10 @@ for propositions are compatible with univalence.
 
 - `freegroup`: a stage is a finite set El c (c a code: 0, 1, +) with a map
   to X; F(X) is the quotient of the elements of the free structures on the
-  stages by the links between stages. The construction is written once for
-  an interface `FinFree` of free structures on finite stages, with two
-  instances: reduced words (free groups; associativity by letting letters
+  stages by the links between stages. The colimit and its properties are
+  proved for any free structures on the finite stages satisfying the
+  properties listed in the record `FinFree` (`Interface.seg`); there are two
+  such choices: reduced words (free groups; associativity by letting letters
   act on reduced words, after van der Waerden) and
   ℤ^c (free abelian groups, with push-forward as sums over fibres).
   Equality in F(E) is witnessed by one identification of the formal
