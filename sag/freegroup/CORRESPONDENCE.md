@@ -97,7 +97,7 @@ here:
 
 | File | What it provides |
 |---|---|
-| [`Base`](../../core/Base.seg) | the small data types (empty, unit, Booleans, sums, natural numbers) |
+| [`Base`](../../core/Base.seg) | the small data types (empty, unit, Booleans, natural numbers) |
 | [`Prelude`](../../core/Prelude.seg), [`Paths`](../../core/Paths.seg) | identity types, Σ-types, h-levels, Hedberg's theorem, equivalences; path lemmas |
 | [`Axioms`](../../core/Axioms.seg) | function extensionality and univalence, as types (the parameters of `All.seg`) |
 | [`FunExtUA`](../../core/FunExtUA.seg) | function extensionality from univalence |
