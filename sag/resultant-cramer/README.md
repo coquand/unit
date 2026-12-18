@@ -4,9 +4,11 @@ Reference [QT]: C. Quitté, C. Tête, *Une approche combinatoire pour le
 fondement du résultant multivarié* (arXiv:2308.12232); line numbers are
 those of the pdftotext file m.txt.
 
-Check: `cd unit && timeout 55 ./segc sag/resultant-cramer all` (282
-modules, 0 failed, about 11 s from a stopped server; the owned modules
-`MinDiv`, `Height`, `Circular` take 0.01, 0.09, 0.04 s).
+Check: `cd unit && timeout 55 ./segc sag/resultant-cramer all` (287
+modules, 0 failed, 11.8 s from a stopped server; the owned modules
+`MinDiv`, `Height`, `Circular` take 0.01, 0.09, 0.04 s; second round
+`Selection` 0.01 s, `OmegaPure` 0.06 s, `NilUnit` 0.03 s, `CircularUnit`
+0.11 s).
 
 Assumptions: the Theory parameters of `All.seg` (function extensionality
 `fe`, univalence for propositions `propUA`, replacement `images`,
@@ -17,8 +19,10 @@ Files.  Every file of `../resultant-delta` is linked read-only: its own
 links are copied (relative links to `../resultant-main`, `../resultant-normal`,
 .., `../cffr`), its owned files (`VectorSpec`, `OmegaNormal`, `AddColumn`,
 `BPrime`, the copy `CriticalForms`) are linked as `../resultant-delta/*.seg`.
-Its files in progress (`PureCramer`, `ResRegular`, another worker's) are not
-linked yet.  Owned files: `MinDiv`, `Height`, `Circular`.
+Second round: `PureCramer` (resultant-delta, now committed) is linked as
+`../resultant-delta/PureCramer.seg`.  Owned files: `MinDiv`, `Height`,
+`Circular`; second round `Selection`, `OmegaPure`, `NilUnit`,
+`CircularUnit`.
 
 ## 1. What X.4.1 and XII.1.1 use (traced in the text)
 
@@ -74,7 +78,7 @@ VII.3.2, VII.4, X.4.2-X.4.8.
   (resultant-saturation).
 * Cramer's rule with named coefficients and "pure forms are Cramer forms"
   (pure_c(v) y = pure_c(y) v + B C): `PureCramer.Over.cramer`,
-  `Pure.cramer-form` (resultant-delta, another worker, in progress).
+  `Pure.cramer-form` (resultant-delta, committed; linked here).
 * Linear algebra: `Adjugate.colform` (det A[k <- b]) and `adj-mul`,
   `Determinant.det-mul`, `det-id`; `SquareRows.Pivot` (an enumeration of
   Fin (s+1) with y0 = X^(D-1) last), `SquareRows.Over.perm-unit` (a
@@ -122,20 +126,26 @@ Plan, bottom up (sizes in lines of .seg, estimated from comparable files):
 | step | [QT] | content | status / size |
 |---|---|---|---|
 | 1 | V.2.1, V.5.1 (decomposition) | minDiv (least element of Div), unique; in degree delta, X^b = X^(D-1) or minDiv(X^b) exists | **done** (`MinDiv`, 90) |
-| 2 | V.2.2, V.5.1, V.5.2 i, iv | the minDiv column of each row X^alpha /= X^(D-1) (Encode.enc1 at quot), rows in SquareRows.Pivot order; omega := pure_c; Cramer (S1); a := omega(X^(D-1)); omega = h_c omega_res | ~120 |
+| 2 | V.2.2, V.5.1, V.5.2 i, iv | the minDiv column of each row X^alpha /= X^(D-1) (Encode.enc1 at quot), rows in SquareRows.Pivot order; omega := pure_c; Cramer (S1); a := omega(X^(D-1)); omega = h_c omega_res; a (omega_res(G) F - omega_res(F) G) in Im S_delta (S2) | **done** (`Selection`, `OmegaPure`, 160) |
 | 3 | VI.1.1 | circular system over any k (coefficient vectors, cyclic successor from `Shift.sh`), Q_i(1) = 0; column of S_delta(Q) at X^gamma e_i is e_(gamma + d_i e_i) - e_(gamma + c_i e_i + e_(i+1)) | **done** (`Circular`, 120) |
 | 4 | VI.3.1, VI.3.2 | height of a monomial of degree delta, in N: T_j = sum_(k after j) alpha_k + sum_(k <= j) c_k, H0 = sum_j (max T - T_j); a move at i in Div lowers H0 by one | **done** (`Height`, 380) |
-| 5 | VI.2.2, VI.4.1 | det W_(1,delta)(Q) (= a(Q)) is a unit (S4) | ~250 |
+| 5 | VI.2.1, VI.4.1 | a(Q) = det(S_cmin(Q), X^(D-1)) is a unit (S4, as id - N with N moving down H0: Neumann inverse; no strata, VI.2.2 not needed) | **done** (`NilUnit`, `CircularUnit`, 215) |
 | 6 | I.3.1 | McCoy in a tower: f(xi) a unit (xi in k^m) gives f regular, one variable at a time by PolyRegular | ~150 |
 | 7 | VII.2.2 | specialisation ev_Q : A[X] -> k (TowerEval), ev_Q(P_i) = Q_i(1) = 0; a(Q) unit gives a regular in A and modulo <P>^sat (S3, Localised.reach/inj, step 6) | ~200 |
 | 8 | VII.2.3, VII.2.4 | a regular in A and modulo <P>^sat gives a B_delta-regular (S5) | ~120 |
-| 9 | X.4.1 (generic) | omega_res(G) F - omega_res(F) G in Im S_delta (S2); needs omega_res linear (`form` is linear) | ~80 |
+| 9 | X.4.1 (generic) | omega_res(G) F - omega_res(F) G in Im S_delta: `OmegaPure.Main.Pair.result` (a y in Im S_delta) + a B_delta-regular (step 8) | ~40 |
 | 10 | XII.1.1 (generic) | omega_res(nabla) F in <P, nabla>_delta; omega_res(nabla) X_i F in <P>; Res in <P>^sat (X_k^(delta+1) Res in <P>) | ~100 |
 | 11 | X.4.1, XII.1.1 (any P) | specialisation from the generic system, once Res(P) := phi_P(Res_gen) is defined (A3, another worker): images of Im S_delta are in Im S_delta(P) | ~80 |
 
-Honest total: about 1450 lines after step 1; steps 1, 3, 4 are done
-(about 590 lines), about 1100 remain, i.e. two to four sessions; step 5
-(~250) and steps 6-7 (~350) are independent and can go in parallel.  Steps 2, 8, 9, 10 are short once their inputs exist.
+Honest total: steps 1-5 are done (about 970 lines); steps 6-11 remain
+(about 650 lines; 6-7 in sag/resultant-mccoy, another worker).  What step 7
+needs from here: the generic a is `OmegaPure.Main.a` = pure_cmin(S_delta)(E)
+(`ON.PureR (suc zero) SL.cmin ON.E`), and at Q the same column tuple
+`Selection.Format.cmin` (format only, no ring) gives
+`CircularUnit.Over.unit : unit (CV.pure s m q S_delta(Q) cmin E)`; the bridge
+is ev_Q(pure_c(S_delta(P_gen))(E)) = pure_c(ev_Q S_delta(P_gen))(ev_Q E)
+(`VectorSpec.Spec.pure-map`) with ev_Q S_delta(P_gen) = S_delta(Q) (entries
+are coefficients of P, `Strand.Forms.dcoef`) and ev_Q E = E.
 
 ## 4. Statements checked
 
@@ -151,10 +161,26 @@ Honest total: about 1450 lines after step 1; steps 1, 3, 4 are done
 | VI.3.1 | the height, in N: T_j(alpha) = sum_(k after j) alpha_k + sum_(k <= j) c_k, H0 = sum_j (max T - T_j) | `Height.Tm`, `Hm` (`Hgt` on any f : Fin n -> N) |
 | VI.3.2 | alpha of degree delta, i in Div(alpha), alpha' the move at i: H0(alpha') + 1 = H0(alpha) | `Height.Format.Move.result` |
 | (lemmas) | the move adds [k after j] to T_j (`tm-move`); raising a non-maximal entry lowers H by one (`Raise.result`); H(f + 1) = H(f) (`shift`); i in Div makes T_i non-maximal (`Format.steep`) | `Height` |
+| II.6.4 iii (delta) | dim A[X]_delta = s_delta + 1, at the format (no ring) | `Selection.Format.dim` |
+| V.2.2 | the column X^gamma e_i of S_delta for a row X^beta /= X^(D-1), i = minDiv(X^beta), X^beta = X^gamma X_i^(d_i); the column tuple of W_(1,delta) with the rows in the order of SquareRows.Pivot (X^(D-1) last) | `Selection.Format.Col`, **`cmin`** |
+| V.5.1 (S1) | omega(F) = det(S_cmin, F) = the pure form on the minDiv columns; omega is linear | `OmegaPure.Main.omega`, `omega-lin` |
+| **X.2.1** | omega = b_delta omega_res (b_delta = h_cmin, the strong gcd factor) | `OmegaPure.Main.b-delta`, **`factor`** |
+| V.5.2 iv (as definition) | a = omega(X^(D-1)) | `OmegaPure.Main.a` |
+| **V.5.2 i** | omega is a Cramer form: omega(F) G = omega(G) F + S_delta C, C explicit; at F = X^(D-1): a y = omega(y) X^(D-1) + S_delta C(y) | **`OmegaPure.Main.cramer-form`**, `cramer` (`coef`) |
+| **X.4.1 (proof, S2)** | generic system, any k: a (omega_res(G) F - omega_res(F) G) = S_delta C, i.e. is in <P>_delta | **`OmegaPure.Main.Pair.result`** (`omega-Y`: omega(y) = 0) |
+| (VI.4.1, linear algebra) | f a partial map on a basis lowering a height h by one: det(id - N) is a unit (inverse e_y + e_(f y) + ..), also with the columns permuted | `NilUnit.Over.Nil.unit-A`, `perm` |
+| VI.2.1 at minDiv | for the circular Q: the column of S_delta(Q) selected for X^beta is e_beta - e_beta', beta' the move at minDiv, and H0(beta') + 1 = H0(beta) | `CircularUnit.Over.Mv.column`, `height` |
+| **VI.4.1 (S4)** | circular system Q over any k: a(Q) = det(S_cmin(Q), X^(D-1)) is a unit | **`CircularUnit.Over.unit`** |
 
 ## 5. Gaps
 
-* Steps 2 and 5-11 of the plan (above).  Step 4 does not prove "H0 = 0
+* Steps 6-11 of the plan (above).
+* V.5.2 iv is used as the definition a := omega(X^(D-1)); the identity
+  omega(X^(D-1)) = +-det W_(1,delta) (expansion along the column
+  X^(D-1)) is not checked, and is not used by the route.  Likewise VI.4.1
+  is checked as "a unit", not "= 1" (the sign depends on the order of the
+  rows), and VI.2.2 (the sink theorem) is not needed: the Neumann inverse
+  of id - N terminates by the height alone.  Step 4 does not prove "H0 = 0
   only at X^(D-1)": the route needs only the decrease along a move (a
   row in J_1 has a move by `MinDiv.at-delta`), so induction on H0
   terminates.
