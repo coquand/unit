@@ -113,3 +113,13 @@ Reuse `DetLine`, `DetCompare`, `DkFree` rather than re-proving invariance:
 - χ = 1 (d = δ): ω_res as a canonical line-valued linear form on B_δ, Res = ω_res(∇);
 - VIII.1.2 basis-change half = `DkFree.Dk.change`; independence of d as a canonical iso Det(K_d) ≅ Det(K_{d+1}) over A (DetCompare style).
 Does not help: graded pieces, χ_d, strand exactness, II.1.4, Wiebe/Cramer, normalisation, base change IX.3.1.
+
+## Status 2026-12-18 (commit e1e49cdf)
+
+Checked: macrae (194/0), resultant-strand (196/0), resultant-standard (199/0); see each README.
+- d ≥ δ+1, P regular (degreewise): strand exact, Cayley det = regular gcd of maximal minors of S_d (`StrandRes.Over.Main.Reg.gcd-sylvester`).
+- Standard system: R(B_d(pX^D)) = (p^d̂) with hypotheses p_i regular + I.5.3 for words (`Weight.Over.Theorem`).
+Next round (two fresh workers):
+1. graded multivariate ring k[indets] / A[X] with homogeneous components: bridge I.3.2 ↔ degreewise RegSeq, discharge `reg`/`coprime` for indeterminates (I.5.3), generic system + II.1.4 regularity, toward normalisation X.1.1;
+2. the case d = δ: χ = 1, vector Cayley determinant ω_res, IV.2 for p X^D.
+Open question: does R(B_d(pX^D)) = (p^d̂) hold for any regular sequence p_1..p_n?
