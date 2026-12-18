@@ -1,0 +1,139 @@
+-- Graded rings: the cofactor of a homogeneous regular family, and ring
+-- maps out of polynomial towers that keep degrees.  Used for [QT] X.1.1 i
+-- (existence of a homogeneous generator, HomExists).
+--
+-- (compare) For a, p in N: p = a + b for some b, or a = p + c + 1.
+-- (Fam) A graded, al_x (x in X) a regular family of elements homogeneous
+--   of degree a, y with every al_x y homogeneous of degree p.  The
+--   component of degree a + j of al_x y is al_x pr_j y (pr-mul), so
+--   al_x pr_j y = [p = a + j] al_x y (core).
+--   * If p = a + b: [a + b = a + j] al_x y = al_x [b = j] y (kd-shift), so
+--     al_x (pr_j y - [b = j] y) = 0 for every x, and y is homogeneous of
+--     degree b (Le).
+--   * If a = p + c + 1: a + j > p, so al_x pr_j y = 0 for every x, every
+--     pr_j y is 0 and y = 0 (separated) (Gt).
+-- (Triv) If 1 = 0, every element is 0, hence homogeneous of every degree.
+-- (keeps) D[x_1..x_M] graded by the total degree over a graded D (Graded
+--   Tower).  A ring map f to a graded ring B keeps degrees when it does on
+--   D and every f(x_j) is homogeneous of degree 1.  Induction on M; in
+--   D'[T] an element a = r :: a' of degree e is c(r) if e = 0 (GradedTower
+--   Laws0.a-c) and c(r) + T a' with r of degree e, a' of degree e - 1
+--   otherwise (head-hom, tail-hom, horner); so f(a) is f(c(r)) or
+--   f(c(r)) + f(T) f(a'), of degree e by induction on M (for f(c(r)))
+--   and on the list (for f(a')).
+-- (prod-hom) w_1 .. w_q (RowScale.prod) with w_i of degree e_i has degree
+--   e_1 + .. + e_q (Count.delta-deg, the last term last).
+level l ; open Ring[l] ; open Poly[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ;
+module TG = TrueGrade[l] ; module RH = RingHom[l] ;
+module GR = Graded[l] ; module GT = GradedTower[l] ;
+module F = Axioms[l].FunExtLemmas[fe @l] ;
+
+-- p = a + b, or a = p + c + 1
+Compare (a p : Nat) : U l = Plus ((b : Nat) * Id Nat (plus a b) p) ((c : Nat) * Id Nat (plus p (suc c)) a) ;
+compare-step (a p : Nat) : Compare a p -> Compare (suc a) (suc p) = split {
+ inl w -> inl (w.1,ap (\ k -> suc k) w.2) ;
+ inr w -> inr (w.1,ap (\ k -> suc k) w.2) } ;
+compare : (a p : Nat) -> Compare a p = split {
+ zero -> \ p -> inl (p,refl p) ;
+ suc a | r -> split { zero -> inr (a,refl (suc a)) ; suc p -> compare-step a p (r p) } } ;
+-- (p + c + 1) + j = (p + (c + j)) + 1
+above (p c j : Nat) : Id Nat (plus (plus p (suc c)) j) (suc (plus p (plus c j))) =
+ trans (Monomials[l].plus-assoc p (suc c) j) (plus-suc p (plus c j)) ;
+
+module Over (A : CRing) (setA : Pr.isSet A.R) (G : GR.Graded[A]) {
+ open A ; module L = RL[A] ;
+ module GL = GR.Laws[A,setA,G] ; module KD = GR.Kd[A,setA] ;
+ module RI = RegularIdeal[l].Over[A,RegularIdeal[l].self A] ;
+ -- [a + b = a + j] = [b = j]
+ kd-shift : (a b j : Nat) (x : R) -> Id R (GR.kd A (plus a b) (plus a j) x) (GR.kd A b j x) = split {
+  zero -> \ b j x -> refl (GR.kd A b j x) ;
+  suc a | r -> r } ;
+ -- [p = p + c + 1 + j] = 0
+ kd-above (p c j : Nat) (x : R) : Id R (GR.kd A p (plus (plus p (suc c)) j) x) z =
+  trans (ap (\ k -> GR.kd A p k x) (above p c j)) (KD.kd-ne p (plus c j) x) ;
+
+ -- the cofactor of a homogeneous regular family
+ module Fam (X : U l) (al : X -> R) (reg : RI.Regular X al) (a : Nat) (ha : (x : X) -> GL.Hm a (al x))
+  (p : Nat) (y : R) (hy : (x : X) -> GL.Hm p (mul (al x) y)) {
+  -- al_x pr_j y = [p = a + j] al_x y
+  core (x : X) (j : Nat) : Id R (mul (al x) (G.pr j y)) (GR.kd A p (plus a j) (mul (al x) y)) =
+   trans (ap (mul (al x)) (sym (GL.sh-at a j y))) (trans (sym (G.pr-mul a (al x) (ha x) (plus a j) y)) (hy x (plus a j))) ;
+  -- p = a + b: y has degree b
+  module Le (b : Nat) (e : Id Nat (plus a b) p) {
+   kill (j : Nat) (x : X) : Id R (mul (al x) (add (G.pr j y) (neg (GR.kd A b j y)))) z = calc R {
+    mul (al x) (add (G.pr j y) (neg (GR.kd A b j y)))
+     =< dist (al x) (G.pr j y) (neg (GR.kd A b j y)) > add (mul (al x) (G.pr j y)) (mul (al x) (neg (GR.kd A b j y)))
+     =< Ps.cong2 R add _ _ _ _ (core x j) (L.mul-neg (al x) (GR.kd A b j y))
+     > add (GR.kd A p (plus a j) (mul (al x) y)) (neg (mul (al x) (GR.kd A b j y)))
+     =< Ps.cong2 R (\ s t -> add s (neg t)) _ _ _ _
+         (trans (ap (\ k -> GR.kd A k (plus a j) (mul (al x) y)) (sym e)) (kd-shift a b j (mul (al x) y)))
+         (KD.kd-mul b j (al x) y)
+     > add (GR.kd A b j (mul (al x) y)) (neg (GR.kd A b j (mul (al x) y)))
+     =< addN (GR.kd A b j (mul (al x) y)) > z } ;
+   result : GL.Hm b y = \ j ->
+    Lemma84[l].Over[A,setA].eq-from-sub (G.pr j y) (GR.kd A b j y) (reg (add (G.pr j y) (neg (GR.kd A b j y))) tt (kill j)) ;
+  } ;
+  -- a = p + c + 1: y = 0
+  module Gt (c : Nat) (e : Id Nat (plus p (suc c)) a) {
+   comp (j : Nat) : Id R (G.pr j y) z = reg (G.pr j y) tt (\ x ->
+    trans (core x j) (trans (ap (\ k -> GR.kd A p (plus k j) (mul (al x) y)) (sym e)) (kd-above p c j (mul (al x) y)))) ;
+   result : Id R y z = G.separated y comp ;
+  } ;
+ } ;
+
+ -- 1 = 0: everything is homogeneous of every degree
+ module Triv (oz : Id R o z) {
+  zero-all (x : R) : Id R x z = trans (sym (L.one-left x)) (trans (ap (\ t -> mul t x) oz) (L.zero-mul x)) ;
+  hom (e : Nat) (x : R) : GL.Hm e x = subst (GL.Hm e) (sym (zero-all x)) (GL.hom-zero e) ;
+ } ;
+ -- a regular family that vanishes gives 1 = 0
+ one-zero (X : U l) (al : X -> R) (reg : RI.Regular X al) (h : (x : X) -> Id R (al x) z) : Id R o z =
+  reg o tt (\ x -> trans (ap (\ t -> mul t o) (h x)) (L.zero-mul o)) ;
+
+ -- w_1 .. w_q has degree e_1 + .. + e_q
+ prod-hom : (q : Nat) (w : Ps.Fin q -> R) (d : Ps.Fin q -> Nat) -> ((i : Ps.Fin q) -> GL.Hm (d i) (w i)) ->
+  GL.Hm (Count[l].delta-deg q d) (RowScale[l].Over[A,setA].prod q w) = split {
+  zero -> \ w d h -> G.one-hom ;
+  suc q | r -> \ w d h -> GL.hom-mul (Count[l].delta-deg q (\ i -> d (inl i))) (d (inr tt))
+   (RowScale[l].Over[A,setA].prod q (\ i -> w (inl i))) (w (inr tt)) (r (\ i -> w (inl i)) (\ i -> d (inl i)) (\ i -> h (inl i))) (h (inr tt)) } ;
+} ;
+
+-- ring maps out of D'[T] keep degrees when they do on D' and T has degree 1
+module Up (M : Nat) (D : TG.RD) (G : GR.Graded[D.1]) (B : CRing) (setB : Pr.isSet B.R) (GB : GR.Graded[B]) {
+ Dm : TG.RD = TG.ext M D ;
+ module X = TG.PolyX[Dm].X ;
+ module ST = GT.Step[Dm.1,Dm.2,GT.tower M D G] ;
+ module DL = GR.Laws[Dm.1,Dm.2,GT.tower M D G] ;
+ module BL = GR.Laws[B,setB,GB] ;
+ down (f : RH.Hom X.ring B) : RH.Hom Dm.1 B = RH.compose Dm.1 X.ring B f X.inclusion ;
+ module On (f : RH.Hom X.ring B) (ih : (e : Nat) (x : Dm.1.R) -> DL.Hm e x -> BL.Hm e ((down f).1 x))
+  (hT : BL.Hm (suc zero) (f.1 X.variable)) {
+  -- a = r :: p
+  module Cons (r : Dm.1.R) (p : PolyR[Dm.1].P) (ihp : (e : Nat) -> ST.HmE e (X.include p) -> BL.Hm e (f.1 (X.include p))) {
+   module CS = ST.Cons[r,p] ;
+   at : (e : Nat) -> ST.HmE e CS.a -> BL.Hm e (f.1 CS.a) = split {
+    zero -> \ h -> subst (BL.Hm zero) (ap f.1 (sym (CS.Laws0[h].a-c))) (ih zero r (CS.head-hom zero h)) ;
+    suc e -> \ h -> subst (BL.Hm (suc e))
+     (sym (trans (ap f.1 CS.horner) (trans (f.2.2.1 CS.c (X.mulQ X.variable CS.a1)) (ap (B.add (f.1 CS.c)) (f.2.2.2 X.variable CS.a1)))))
+     (BL.hom-add (suc e) (f.1 CS.c) (B.mul (f.1 X.variable) (f.1 CS.a1)) (ih (suc e) r (CS.head-hom (suc e) h))
+      (BL.hom-mul (suc zero) e (f.1 X.variable) (f.1 CS.a1) hT (ihp e (CS.tail-hom e h)))) } ;
+  } ;
+  raw : (p : PolyR[Dm.1].P) (e : Nat) -> ST.HmE e (X.include p) -> BL.Hm e (f.1 (X.include p)) = split {
+   nil -> \ e h -> subst (BL.Hm e) (sym (RH.zero X.ring B f)) (BL.hom-zero e) ;
+   cons r p | ihp -> Cons[r,p,ihp].at } ;
+  result (e : Nat) (x : X.Carrier) : ST.HmE e x -> BL.Hm e (f.1 x) =
+   X.Q.induction @l (\ x1 -> ST.HmE e x1 -> BL.Hm e (f.1 x1))
+    (\ x1 -> F.isProp-Pi (ST.HmE e x1) (\ h -> BL.Hm e (f.1 x1)) (\ h -> F.isProp-Pi Nat (\ d -> Id B.R (GB.pr d (f.1 x1)) (GR.kd B e d (f.1 x1))) (\ d -> setB _ _)))
+    (\ p -> raw p e) x ;
+ } ;
+} ;
+-- a ring map out of D[x_1..x_M] keeps degrees when it does on D and every f(x_j) has degree 1
+keeps : (M : Nat) (D : TG.RD) (G : GR.Graded[D.1]) (B : CRing) (setB : Pr.isSet B.R) (GB : GR.Graded[B])
+ (f : RH.Hom (TG.ext M D).1 B) ->
+ ((e : Nat) (x : D.1.R) -> GR.Hom D.1 G.pr e x -> GR.Hom B GB.pr e (f.1 ((TG.incl M D).1 x))) ->
+ ((j : Ps.Fin M) -> GR.Hom B GB.pr (suc zero) (f.1 (GenericRing[l].varAt M D j))) ->
+ (e : Nat) (x : (TG.ext M D).1.R) -> GR.Hom (TG.ext M D).1 (GT.tower M D G).pr e x -> GR.Hom B GB.pr e (f.1 x) = split {
+ zero -> \ D G B setB GB f hk hv -> hk ;
+ suc M | r -> \ D G B setB GB f hk hv ->
+  Up[M,D,G,B,setB,GB].On[f,r D G B setB GB (Up[M,D,G,B,setB,GB].down f) hk (\ j -> hv (inl j)),hv (inr tt)].result } ;
