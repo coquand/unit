@@ -1,0 +1,128 @@
+-- Four facts about a polynomial tower D[T_1..T_q] (TrueGrade.ext q D),
+-- used for [QT] VII.1.1.
+--
+-- (eval) A ring map f : D -> B and values b_1, .., b_q in B extend to a
+--   ring map D[T] -> B with T_k |-> b_k (one variable at a time, by the
+--   universal property of D[T], cffr Universal); on-incl, on-var.
+-- (ind) A predicate on D[T], a proposition, closed under + and *, true on
+--   D and on the T_k, is true everywhere: on D'[T] (D' = D[T_1..T_(q-1)])
+--   an element is the class of a list a_0 + T (a_1 + T (..)) (Horner,
+--   induction on the list, then on the quotient), and the constants of D'
+--   are handled by induction on q (the predicate pulled back along D' ->
+--   D'[T] has the same closure properties).
+-- (mono-agree) Two ring maps D[T] -> B agreeing on the T_k and on c agree
+--   on the pure monomial c T^a (Tower.monoC): c T^a = T_q^(a_q) c'
+--   (GenericRing.OneVar.mono), c' = c T'^a' one level down.
+-- (var-reg) Each T_k is regular in D[T]: the top variable has a
+--   coefficient 1 (Elementary.Step.Top), and a regular element of D' stays
+--   regular in D'[T] (TrueGradeTools.Up1).  Products and powers of regular
+--   elements are regular (reg-mul, reg-pw).
+level l ; open Ring[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ;
+module TG = TrueGrade[l] ; module RH = RingHom[l] ; module UV = Universal[l] ;
+open GenericRing[l] ;
+
+-- (eval)
+module Eval (B : CRing) (setB : Pr.isSet B.R) {
+ eval : (q : Nat) (D : TG.RD) (f : RH.Hom D.1 B) (b : Ps.Fin q -> B.R) -> RH.Hom (TG.ext q D).1 B = split {
+  zero -> \ D f b -> f ;
+  suc q | r -> \ D f b ->
+   UV.Property[(TG.ext q D).1,B,(TG.ext q D).2,setB].Given[r D f (\ k -> b (inl k)),b (inr tt)].extend } ;
+ on-incl : (q : Nat) (D : TG.RD) (f : RH.Hom D.1 B) (b : Ps.Fin q -> B.R) (x : D.1.R) ->
+  Id B.R ((eval q D f b).1 ((TG.incl q D).1 x)) (f.1 x) = split {
+  zero -> \ D f b x -> refl (f.1 x) ;
+  suc q | r -> \ D f b x ->
+   trans (UV.Property[(TG.ext q D).1,B,(TG.ext q D).2,setB].Given[eval q D f (\ k -> b (inl k)),b (inr tt)].on-constants ((TG.incl q D).1 x))
+    (r D f (\ k -> b (inl k)) x) } ;
+ on-top (q : Nat) (D : TG.RD) (f : RH.Hom D.1 B) (b : Ps.Fin (suc q) -> B.R) : (t : Top) ->
+  Id B.R ((eval (suc q) D f b).1 (varAt (suc q) D (inr t))) (b (inr t)) = split {
+  tt -> UV.Property[(TG.ext q D).1,B,(TG.ext q D).2,setB].Given[eval q D f (\ k1 -> b (inl k1)),b (inr tt)].on-variable } ;
+ on-var : (q : Nat) (D : TG.RD) (f : RH.Hom D.1 B) (b : Ps.Fin q -> B.R) (k : Ps.Fin q) ->
+  Id B.R ((eval q D f b).1 (varAt q D k)) (b k) = split {
+  zero -> \ D f b k -> efq k ;
+  suc q | r -> \ D f b -> split {
+   inl k -> trans (UV.Property[(TG.ext q D).1,B,(TG.ext q D).2,setB].Given[eval q D f (\ k1 -> b (inl k1)),b (inr tt)].on-constants (varAt q D k))
+    (r D f (\ k1 -> b (inl k1)) k) ;
+   inr t -> on-top q D f b t } } ;
+} ;
+
+-- (ind)
+module Closed (Rg : CRing) (Pd : Rg.R -> U l) {
+ Data : U l = ((x : Rg.R) -> Pr.isProp (Pd x)) * ((x y : Rg.R) -> Pd x -> Pd y -> Pd (Rg.add x y))
+  * ((x y : Rg.R) -> Pd x -> Pd y -> Pd (Rg.mul x y)) ;
+} ;
+-- the predicate pulled back along D' -> D'[T]
+pull (D : TG.RD) (Pd : (TG.ext1 D).1.R -> U l) (c : Closed[(TG.ext1 D).1,Pd].Data) :
+ Closed[D.1,\ y -> Pd (TG.PolyX[D].X.constant y)].Data =
+ (\ y -> c.1 (TG.PolyX[D].X.constant y),
+  \ x y hx hy -> subst Pd (sym (TG.PolyX[D].X.constant-add x y)) (c.2.1 (TG.PolyX[D].X.constant x) (TG.PolyX[D].X.constant y) hx hy),
+  \ x y hx hy -> subst Pd (sym (TG.PolyX[D].X.constant-mul x y)) (c.2.2 (TG.PolyX[D].X.constant x) (TG.PolyX[D].X.constant y) hx hy)) ;
+-- one variable: constants and T give everything
+module OneStep (D : TG.RD) (Pd : (TG.ext1 D).1.R -> U l) (c : Closed[(TG.ext1 D).1,Pd].Data)
+ (hc : (y : D.1.R) -> Pd (TG.PolyX[D].X.constant y)) (hv : Pd TG.PolyX[D].X.variable) {
+ module X = TG.PolyX[D].X ;
+ on-list : (p : Poly[l].PolyR[D.1].P) -> Pd (X.include p) = split {
+  nil -> subst Pd (RH.zero D.1 X.ring X.inclusion) (hc D.1.z) ;
+  cons a p | ih -> subst Pd (sym (X.horner a p))
+   (c.2.1 (X.constant a) (X.mulQ X.variable (X.include p)) (hc a) (c.2.2 X.variable (X.include p) hv ih)) } ;
+ result : (x : X.Carrier) -> Pd x = X.Q.induction @l Pd c.1 on-list ;
+} ;
+ind : (q : Nat) (D : TG.RD) (Pd : (TG.ext q D).1.R -> U l) (c : Closed[(TG.ext q D).1,Pd].Data)
+ (hb : (x : D.1.R) -> Pd ((TG.incl q D).1 x)) (hv : (k : Ps.Fin q) -> Pd (varAt q D k)) (x : (TG.ext q D).1.R) -> Pd x = split {
+ zero -> \ D Pd c hb hv -> hb ;
+ suc q | r -> \ D Pd c hb hv ->
+  OneStep[TG.ext q D,Pd,c,
+   r D (\ y -> Pd (TG.PolyX[TG.ext q D].X.constant y)) (pull (TG.ext q D) Pd c) hb (\ k -> hv (inl k)),
+   hv (inr tt)].result } ;
+
+-- (mono-agree)
+mono-agree (B : CRing) : (n : Nat) (D : TG.RD) (h g : RH.Hom (TG.ext n D).1 B)
+ (hv : (k : Ps.Fin n) -> Id B.R (h.1 (varAt n D k)) (g.1 (varAt n D k)))
+ (c : D.1.R) (hc : Id B.R (h.1 ((TG.incl n D).1 c)) (g.1 ((TG.incl n D).1 c))) (a : Monomials[l].Exp n) ->
+ Id B.R (h.1 (Tower[l].Over[D.1,D.2].monoC n c a)) (g.1 (Tower[l].Over[D.1,D.2].monoC n c a)) = split {
+ zero -> \ D h g hv c hc a -> hc ;
+ suc n | r -> \ D h g hv c hc a -> calc B.R {
+  h.1 (Tower[l].Over[D.1,D.2].monoC (suc n) c a)
+  =< ap h.1 (OneVar[TG.ext n D].mono (Tower[l].Over[D.1,D.2].monoC n c a.1) a.2)
+  > h.1 ((TG.ext (suc n) D).1.mul (pw (TG.ext (suc n) D).1 TG.PolyX[TG.ext n D].X.variable a.2) (TG.PolyX[TG.ext n D].X.constant (Tower[l].Over[D.1,D.2].monoC n c a.1)))
+  =< h.2.2.2 (pw (TG.ext (suc n) D).1 TG.PolyX[TG.ext n D].X.variable a.2) (TG.PolyX[TG.ext n D].X.constant (Tower[l].Over[D.1,D.2].monoC n c a.1))
+  > B.mul (h.1 (pw (TG.ext (suc n) D).1 TG.PolyX[TG.ext n D].X.variable a.2)) (h.1 (TG.PolyX[TG.ext n D].X.constant (Tower[l].Over[D.1,D.2].monoC n c a.1)))
+  =< Ps.cong2 B.R B.mul _ _ _ _
+      (trans (hom-pw (TG.ext (suc n) D).1 B h TG.PolyX[TG.ext n D].X.variable a.2)
+       (trans (ap (\ u -> pw B u a.2) (hv (inr tt))) (sym (hom-pw (TG.ext (suc n) D).1 B g TG.PolyX[TG.ext n D].X.variable a.2))))
+      (r D (RH.compose (TG.ext n D).1 (TG.ext (suc n) D).1 B h TG.PolyX[TG.ext n D].X.inclusion)
+        (RH.compose (TG.ext n D).1 (TG.ext (suc n) D).1 B g TG.PolyX[TG.ext n D].X.inclusion)
+        (\ k -> hv (inl k)) c hc a.1)
+  > B.mul (g.1 (pw (TG.ext (suc n) D).1 TG.PolyX[TG.ext n D].X.variable a.2)) (g.1 (TG.PolyX[TG.ext n D].X.constant (Tower[l].Over[D.1,D.2].monoC n c a.1)))
+  =< sym (g.2.2.2 (pw (TG.ext (suc n) D).1 TG.PolyX[TG.ext n D].X.variable a.2) (TG.PolyX[TG.ext n D].X.constant (Tower[l].Over[D.1,D.2].monoC n c a.1)))
+  > g.1 ((TG.ext (suc n) D).1.mul (pw (TG.ext (suc n) D).1 TG.PolyX[TG.ext n D].X.variable a.2) (TG.PolyX[TG.ext n D].X.constant (Tower[l].Over[D.1,D.2].monoC n c a.1)))
+  =< ap g.1 (sym (OneVar[TG.ext n D].mono (Tower[l].Over[D.1,D.2].monoC n c a.1) a.2))
+  > g.1 (Tower[l].Over[D.1,D.2].monoC (suc n) c a) } } ;
+
+-- (var-reg)
+module Reg (D : TG.RD) {
+ module RI = RegList[l].Over[D.1,D.2] ;
+ module G = RegGen[l].Over[D] ;
+ -- regular modulo no generators = regular
+ from-el (J : Ps.Fin zero -> D.1.R) (a : D.1.R) (h : TG.RegEl D zero J a) : RI.RegI RI.zeroI a =
+  RI.regI-equiv (G.GenI zero J) RI.zeroI a (G.zero-equiv J) (G.el-reg zero J a h) ;
+ to-el (J : Ps.Fin zero -> D.1.R) (a : D.1.R) (h : RI.RegI RI.zeroI a) : TG.RegEl D zero J a =
+  G.reg-el zero J a (RI.regI-equiv RI.zeroI (G.GenI zero J) a ((G.zero-equiv J).2,(G.zero-equiv J).1) h) ;
+ -- Lemma 2.1 of cffr: a b is regular
+ reg-mul (a b : D.1.R) (ha : RI.RegI RI.zeroI a) (hb : RI.RegI RI.zeroI b) : RI.RegI RI.zeroI (D.1.mul a b) =
+  \ y h -> hb y (ha (D.1.mul b y) (trans (D.1.mulA a b y) h)) ;
+ reg-one : RI.RegI RI.zeroI D.1.o = \ y h -> trans (sym (RL[D.1].one-left y)) h ;
+ reg-pw (a : D.1.R) (ha : RI.RegI RI.zeroI a) : (e : Nat) -> RI.RegI RI.zeroI (pw D.1 a e) = split {
+  zero -> reg-one ;
+  suc e | r -> reg-mul a (pw D.1 a e) ha r } ;
+} ;
+J0 (D : TG.RD) (j : Ps.Fin zero) : D.1.R = efq j ;
+var-reg : (q : Nat) (D : TG.RD) (k : Ps.Fin q) -> Reg[TG.ext q D].RI.RegI Reg[TG.ext q D].RI.zeroI (varAt q D k) = split {
+ zero -> \ D k -> efq k ;
+ suc q | r -> \ D -> split {
+  inl k -> Reg[TG.ext (suc q) D].from-el (\ j -> TG.PolyX[TG.ext q D].X.constant (J0 (TG.ext q D) j)) (varAt (suc q) D (inl k))
+   (TrueGradeTools[l].Up1[TG.ext q D].el zero (J0 (TG.ext q D)) (varAt q D k)
+    (Reg[TG.ext q D].to-el (J0 (TG.ext q D)) (varAt q D k) (r D k))) ;
+  inr t -> Reg[TG.ext (suc q) D].from-el (Elementary[l].Step[TG.ext q D].cJ zero (J0 (TG.ext q D))) (varAt (suc q) D (inr t))
+   (Elementary[l].Step[TG.ext q D].Top[zero,J0 (TG.ext q D),TG.PolyX[TG.ext q D].X.variable,suc zero,
+     PolyRegular[l].Over[(TG.ext q D).1,(TG.ext q D).2].coefQ-include TG.PolyX[TG.ext q D].X.T (suc zero)].result) } } ;

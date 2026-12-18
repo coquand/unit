@@ -1,0 +1,88 @@
+-- A regular sequence in the book's order gives the true grade used by
+-- Wiebe's theorem.
+--
+-- [QT] I.3.2 (Bridge.Over.Regular): a_(k+1) is regular modulo
+-- <a_1, .., a_k>, a_m = a (inr tt) last.  TrueGrade.RegSeq takes the term
+-- a (inr tt) first and adds it to the list J.  So a list b is a RegSeq
+-- modulo J when its terms, in the order procL b = b_top, then procL of the
+-- rest, form a list regular modulo <J> in the sense of RegList (regseq:
+-- RegGen.regG-cons at each step).
+-- rot c d (WiebeSequences) is c processed first, d last:
+--   procL (rot c d) = procL c ++ [d]                      (proc-rot),
+-- so rv m a (rv (m+1) a = rot (rv m a') a_m) is processed in the book's
+-- order: procL (rv m a) = toL m a = a_1, .., a_m (proc-rv).  Its terms are
+-- terms of a (rv-all), hence in <a>.
+-- From the book's regularity: toL m a is regular modulo 0 (from-bridge, the
+-- converse of RegGen.ToBridge.bridge: RegList.app-regL at each step), so
+-- rv m a is a RegSeq modulo the empty list, a regular sequence of length
+-- m in <a>: Gr(a) >= m (tgr), the hypothesis of Wiebe.Over.Thm11.WithGrade.
+level l ; open Ring[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ; module Tr = Truncation[l] ;
+module TG = TrueGrade[l] ; module WS = WiebeSequences[l] ;
+open Lists[l] ;
+
+module Over (D : TG.RD) {
+ module G = RegGen[l].Over[D] ;
+ module RI = G.RI ;
+ R : U l = D.1.R ;
+ -- the order in which TrueGrade.RegSeq takes the terms
+ procL : (k : Nat) -> (Ps.Fin k -> R) -> List R = split {
+  zero -> \ b -> nil ;
+  suc k | r -> \ b -> cons (b (inr tt)) (r (\ i -> b (inl i))) } ;
+ regseq : (k m : Nat) (J : Ps.Fin m -> R) (b : Ps.Fin k -> R) -> RI.RegL (procL k b) (G.GenI m J) -> TG.RegSeq D k m J b = split {
+  zero -> \ m J b h -> tt ;
+  suc k | r -> \ m J b h ->
+   ((G.regG-cons m J (b (inr tt)) (procL k (\ i -> b (inl i))) h).1,
+    r (suc m) (G.extend m J (b (inr tt))) (\ i -> b (inl i)) (G.regG-cons m J (b (inr tt)) (procL k (\ i -> b (inl i))) h).2) } ;
+ -- rot c d takes c first, d last
+ proc-rot : (k : Nat) (b : Ps.Fin k -> R) (x : R) -> Id (List R) (procL (suc k) (WS.rot R k b x)) (app (procL k b) (cons x nil)) = split {
+  zero -> \ b x -> refl (cons x nil) ;
+  suc k | r -> \ b x -> ap (\ u -> cons (b (inr tt)) u) (r (\ i -> b (inl i)) x) } ;
+ -- the book's order
+ rv : (m : Nat) -> (Ps.Fin m -> R) -> Ps.Fin m -> R = split {
+  zero -> \ a -> a ;
+  suc m | r -> \ a -> WS.rot R m (r (\ i -> a (inl i))) (a (inr tt)) } ;
+ proc-rv : (m : Nat) (a : Ps.Fin m -> R) -> Id (List R) (procL m (rv m a)) (toL R m a) = split {
+  zero -> \ a -> refl nil ;
+  suc m | r -> \ a -> trans (proc-rot m (rv m (\ i -> a (inl i))) (a (inr tt)))
+   (ap (\ u -> app u (cons (a (inr tt)) nil)) (r (\ i -> a (inl i)))) } ;
+ -- the terms of rot c d, and of rv m a
+ rot-all (P : R -> U l) : (k : Nat) (b : Ps.Fin k -> R) (x : R) -> ((j : Ps.Fin k) -> P (b j)) -> P x ->
+  (i : Ps.Fin (suc k)) -> P (WS.rot R k b x i) = split {
+  zero -> \ b x hb hx i -> hx ;
+  suc k | r -> \ b x hb hx -> split {
+   inl i -> r (\ j -> b (inl j)) x (\ j -> hb (inl j)) hx i ;
+   inr t -> hb (inr tt) } } ;
+ rv-all (P : R -> U l) : (m : Nat) (a : Ps.Fin m -> R) -> ((j : Ps.Fin m) -> P (a j)) -> (i : Ps.Fin m) -> P (rv m a i) = split {
+  zero -> \ a h -> h ;
+  suc m | r -> \ a h -> rot-all P m (rv m (\ j -> a (inl j))) (a (inr tt)) (r (\ j -> a (inl j)) (\ j -> h (inl j))) (h (inr tt)) } ;
+ rv-in (m : Nat) (a : Ps.Fin m -> R) (i : Ps.Fin m) : TG.InI D m a (rv m a i) = rv-all (TG.InI D m a) m a (G.gen-in m a) i ;
+ -- a list regular modulo 0, read in the book's order, gives Gr >= m
+ module RegGrade (m : Nat) (a : Ps.Fin m -> R) (r : RI.RegL (toL R m a) RI.zeroI) {
+  J0 : Ps.Fin zero -> R = \ i -> efq i ;
+  regL : RI.RegL (procL m (rv m a)) (G.GenI zero J0) =
+   RI.regL-equiv (procL m (rv m a)) RI.zeroI (G.GenI zero J0) ((G.zero-equiv J0).2,(G.zero-equiv J0).1)
+    (subst (\ u -> RI.RegL u RI.zeroI) (sym (proc-rv m a)) r) ;
+  rs : TG.RegSeq D m zero J0 (rv m a) = regseq m zero J0 (rv m a) regL ;
+  tgr : TG.TGr m D zero J0 m a = Tr.Trunc[(p : Nat) * TG.Seq D m zero J0 m a p].inc (zero,rv m a,rv-in m a,rs) ;
+ } ;
+} ;
+
+-- [QT] I.3.2 in A[X] (Bridge.Over.Regular) gives the list form, and Gr >= m
+module FromBridge (A : CRing) (setA : Pr.isSet A.R) (n : Nat) {
+ module B = Bridge[l].Over[A,setA,n] ;
+ E : TG.RD = TG.ext n (A,setA) ;
+ module O = Over[E] ;
+ module TB = RegGen[l].ToBridge[A,setA,n] ;
+ module RI = O.RI ;
+ from-bridge : (m : Nat) (a : Ps.Fin m -> E.1.R) -> B.Regular m a -> RI.RegL (toL E.1.R m a) RI.zeroI = split {
+  zero -> \ a r -> tt ;
+  suc m | ih -> \ a r -> RI.app-regL (toL E.1.R m (\ j -> a (inl j))) (cons (a (inr tt)) nil) RI.zeroI
+   (ih (\ j -> a (inl j)) r.1)
+   (RI.regI-equiv (O.G.GenI m (\ j -> a (inl j))) (RI.plusL (toL E.1.R m (\ j -> a (inl j))) RI.zeroI) (a (inr tt))
+     ((TB.plusL-toL m (\ j -> a (inl j))).2,(TB.plusL-toL m (\ j -> a (inl j))).1)
+     (O.G.el-reg m (\ j -> a (inl j)) (a (inr tt)) r.2),tt) } ;
+ -- Gr(a) >= m for a regular in the book's sense
+ tgr (m : Nat) (a : Ps.Fin m -> E.1.R) (r : B.Regular m a) : TG.TGr m E zero (\ i -> efq i) m a =
+  O.RegGrade[m,a,from-bridge m a r].tgr ;
+} ;
