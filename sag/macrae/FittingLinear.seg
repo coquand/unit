@@ -1,0 +1,108 @@
+-- Determinantal ideals under a linear map T : R^a -> R^b.  If every
+-- vector of G2 is T v for a vector v of G1, then D_j(G2) is contained in
+-- D_j(G1) (Linear).
+-- Proof.  i(T v_1) ... i(T v_j) = Lambda(T)(i(v_1) ... i(v_j)) (Lam.wedge:
+-- Lambda(T) is the algebra map extending T, cffr Minors.Map), and the
+-- coefficients of Lambda(T)(x) are linear combinations of those of x
+-- (image-coeff: expand x in the basis, CO.map-expansion).
+-- FunMat: a linear map of vectors f is given by the matrix of the f(e_k):
+-- f(sum_k w_k c_k) = sum_k w_k f(c_k) by induction on the number of terms
+-- (f 0 = 0 since f 0 = f 0 + f 0), and v = sum_k v_k e_k.  LinearFun is
+-- Linear for such an f.
+level l ; open Ring[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ;
+module C = ExteriorCoordinates[l] ;
+module RG = RegularIdeal[l] ;
+module F = Axioms[l].FunExtLemmas[fe @l] ;
+module Over (Rg : CRing) (setR : Pr.isSet Rg.R) {
+ open Rg ; module L = RL[Rg] ;
+ open ExteriorModel[l].Over[Rg] ;
+ module MM = Matrices[l].Over[Rg] ;
+ module MI = Minors[l].Over[Rg,setR] ;
+ module D = MI.D ;
+ module DT = Determinant[l].Over[Rg,setR] ;
+ module CO = C.Over[Rg,setR] ;
+ module FI = Fitting[l].Over[Rg,setR] ;
+ module FM = FittingMatrix[l].Over[Rg,setR] ;
+ -- a sum over the basis of terms in I is in I
+ isum-in (I : RG.IdealPred[Rg]) : (n : Nat) (g : C.Index n -> R) -> ((i : C.Index n) -> I.In (g i)) -> I.In (CO.S.sum n g) = split {
+  zero -> \ g h -> h tt ;
+  suc n | r -> \ g h -> I.in-add _ _ (r (\ i -> g (inl i)) (\ i -> h (inl i))) (r (\ i -> g (inr i)) (\ i -> h (inr i))) } ;
+ -- coefficients of the image of x under a linear map
+ image-coeff (a b : Nat) (f : Ext a -> Ext b) (hf : CO.LinearMap a b f) (I : RG.IdealPred[Rg])
+  (x : Ext a) (hx : FI.CoeffIn I a x) : FI.CoeffIn I b (f x) = \ J ->
+  subst I.In (sym (trans (ap (\ y -> CO.coeff b y J) (CO.map-expansion a b f hf x))
+     (C.SumMap[Ext b,R,eadd b,add,\ y -> CO.coeff b y J,\ y y' -> CO.coeff-add b y y' J].map a
+       (\ i -> escale b (CO.coeff a x i) (f (CO.basis a i))))))
+   (isum-in I a (\ i -> CO.coeff b (escale b (CO.coeff a x i) (f (CO.basis a i))) J)
+    (\ i -> subst I.In (sym (trans (CO.coeff-scale b (CO.coeff a x i) (f (CO.basis a i)) J)
+                               (mulC (CO.coeff a x i) (CO.coeff b (f (CO.basis a i)) J))))
+     (I.in-mul (CO.coeff b (f (CO.basis a i)) J) (CO.coeff a x i) (hx i)))) ;
+ -- Lambda(T) on products of generators
+ module Lam (a b : Nat) (T : MM.Mat a b) {
+  module M = MI.Map[a,b,T] ;
+  linear : CO.LinearMap a b M.value = (\ x y -> M.phi.2.1 x y,M.value-scale) ;
+  wedge (j : Nat) (v : Ps.Fin j -> MM.Vec a) :
+   Id (Ext b) (M.value (MM.wedge j a v)) (MM.wedge j b (\ t -> MM.apply a b T (v t))) =
+   trans (DT.hom-eprod a b M.phi j (\ t -> gen a (v t)))
+    (DT.eprod-cong b j (\ t -> M.value (gen a (v t))) (\ t -> gen b (MM.apply a b T (v t))) (\ t -> M.phi-gen (v t))) ;
+ } ;
+ module Linear (a b j : Nat) (T : MM.Mat a b) (G1 : MM.Vec a -> U l) (G2 : MM.Vec b -> U l)
+  (pre : (w : MM.Vec b) -> G2 w -> (v : MM.Vec a) * (G1 v * FI.PEq b w (MM.apply a b T v))) {
+  module LT = Lam[a,b,T] ;
+  module At (w : Ps.Fin j -> MM.Vec b) (hw : (t : Ps.Fin j) -> G2 (w t)) {
+   v (t : Ps.Fin j) : MM.Vec a = (pre (w t) (hw t)).1 ;
+   image : Id (Ps.Fin j -> MM.Vec b) (\ t -> MM.apply a b T (v t)) w =
+    sym (F.funext (Ps.Fin j) (\ t -> MM.Vec b) w (\ t -> MM.apply a b T (v t))
+     (\ t -> FI.vec-ext b (w t) (MM.apply a b T (v t)) (pre (w t) (hw t)).2.2)) ;
+   value : Id (Ext b) (LT.M.value (MM.wedge j a v)) (MM.wedge j b w) =
+    trans (LT.wedge j v) (ap (MM.wedge j b) image) ;
+  } ;
+  result (r : R) (h : FI.Fit b j G2 r) : FI.Fit a j G1 r = \ I g -> h I (\ w hw J ->
+   subst (\ y -> I.In (CO.coeff b y J)) (At[w,hw].value)
+    (image-coeff a b LT.M.value LT.linear I (MM.wedge j a (At[w,hw].v))
+     (g (At[w,hw].v) (\ t -> (pre (w t) (hw t)).2.1)) J)) ;
+ } ;
+ -- the matrix of a linear map of vectors
+ module FunMat (a b : Nat) (f : MM.Vec a -> MM.Vec b)
+  (lin : (x : MM.Vec a) (c : R) (y : MM.Vec a) -> FI.PEq b (f (FI.vcomb a x c y)) (FI.vcomb b (f x) c (f y))) {
+  mat : MM.Mat a b = \ k -> f (D.delta a k) ;
+  fx (x y : MM.Vec a) (h : FI.PEq a x y) : FI.PEq b (f x) (f y) = \ j -> ap (\ v -> f v j) (FI.vec-ext a x y h) ;
+  zero-comb : FI.PEq a (FI.vzero a) (FI.vcomb a (FI.vzero a) o (FI.vzero a)) =
+   \ i -> sym (trans (ap (add z) (L.one-left z)) (addZ z)) ;
+  -- f 0 = 0
+  zero0 (j : Ps.Fin b) : Id R (f (FI.vzero a) j) z =
+   L.add-cancel (f (FI.vzero a) j) (f (FI.vzero a) j)
+    (sym (trans (fx (FI.vzero a) (FI.vcomb a (FI.vzero a) o (FI.vzero a)) zero-comb j)
+     (trans (lin (FI.vzero a) o (FI.vzero a) j) (ap (add (f (FI.vzero a) j)) (L.one-left (f (FI.vzero a) j)))))) ;
+  -- f (sum_k w_k c_k) = sum_k w_k f(c_k)
+  sum : (p : Nat) (c : MM.Mat p a) (w : MM.Vec p) -> FI.PEq b (f (MM.apply p a c w)) (MM.apply p b (\ k -> f (c k)) w) = split {
+   zero -> \ c w j -> zero0 j ;
+   suc p | r -> \ c w j -> calc R {
+    f (MM.apply (suc p) a c w) j
+     =< fx (MM.apply (suc p) a c w) _ (FM.apply-suc p a c w) j
+     > f (FI.vcomb a (MM.apply p a (\ k -> c (inl k)) (\ k -> w (inl k))) (w (inr tt)) (c (inr tt))) j
+     =< lin (MM.apply p a (\ k -> c (inl k)) (\ k -> w (inl k))) (w (inr tt)) (c (inr tt)) j
+     > add (f (MM.apply p a (\ k -> c (inl k)) (\ k -> w (inl k))) j) (mul (w (inr tt)) (f (c (inr tt)) j))
+     =< ap (\ y -> add y (mul (w (inr tt)) (f (c (inr tt)) j))) (r (\ k -> c (inl k)) (\ k -> w (inl k)) j)
+     > add (MM.apply p b (\ k -> f (c (inl k))) (\ k -> w (inl k)) j) (mul (w (inr tt)) (f (c (inr tt)) j))
+     =< addC (MM.apply p b (\ k -> f (c (inl k))) (\ k -> w (inl k)) j) (mul (w (inr tt)) (f (c (inr tt)) j))
+     > MM.apply (suc p) b (\ k -> f (c k)) w j } } ;
+  -- v = sum_k v_k e_k
+  expand (v : MM.Vec a) : FI.PEq a v (MM.apply a a (D.delta a) v) = \ i ->
+   sym (trans (MM.S.sum-cong a (\ k -> mul (v k) (D.delta a k i)) (\ k -> mul (D.delta a i k) (v k))
+         (\ k -> trans (mulC (v k) (D.delta a k i)) (ap (\ d -> mul d (v k)) (D.delta-sym a k i))))
+    (D.sum-delta a i v)) ;
+  value (v : MM.Vec a) : FI.PEq b (MM.apply a b mat v) (f v) = \ j ->
+   sym (trans (fx v (MM.apply a a (D.delta a) v) (expand v) j) (sum a (D.delta a) v j)) ;
+ } ;
+ module LinearFun (a b j : Nat) (f : MM.Vec a -> MM.Vec b)
+  (lin : (x : MM.Vec a) (c : R) (y : MM.Vec a) -> FI.PEq b (f (FI.vcomb a x c y)) (FI.vcomb b (f x) c (f y)))
+  (G1 : MM.Vec a -> U l) (G2 : MM.Vec b -> U l)
+  (pre : (w : MM.Vec b) -> G2 w -> (v : MM.Vec a) * (G1 v * FI.PEq b w (f v))) {
+  module FU = FunMat[a,b,f,lin] ;
+  result (r : R) (h : FI.Fit b j G2 r) : FI.Fit a j G1 r =
+   Linear[a,b,j,FU.mat,G1,G2,\ w hw -> ((pre w hw).1,((pre w hw).2.1,
+    \ i -> trans ((pre w hw).2.2 i) (sym (FU.value (pre w hw).1 i))))].result r h ;
+ } ;
+} ;

@@ -1,0 +1,156 @@
+-- [QT] II.6: the subsets I of {1..m} indexing the exterior basis e_I, and
+-- the sign of the Koszul differential
+--   d(e_I) = sum_(i in I) (-1)^eps_i(I) P_i e_(I\i),
+--   eps_i(I) = #{j in I | j < i}.
+-- A subset is a tuple of bits, the last element last: Sub 0 = 1,
+-- Sub (m+1) = Sub m * Bit.  count is #I, dI b I = sum_(i in I) b_i (the
+-- degree d_I of e_I for the format b), rm i I = I\{i} (I if i is not in
+-- I), and eps m i I in A is the sign (-1)^eps_i(I) if i is in I, 0 if not.
+-- By definition eps (i < m+1) (I', c) = eps i I' (the new element is
+-- larger than i) and eps (m+1) (I', c) = (-1)^#I' if c, 0 if not.
+--
+-- * rm-comm: I\i\j = I\j\i; eps-rm: i is not in I\i.
+-- * in-or-out: eps i I = 0, or i is in I, whence #I = #(I\i) + 1 and
+--   d_I = b_i + d_(I\i).
+-- * flip: eps_i(I) (-1)^#(I\i) + (-1)^#I eps_i(I) = 0 (if i is in I,
+--   #I = #(I\i) + 1).
+-- * anti: eps_i(I) eps_j(I\i) + eps_j(I) eps_i(I\j) = 0.  Induction on m;
+--   for i, j < m+1 it is the induction hypothesis; if j = m+1 is in I it
+--   is flip for I' (and 0 if not); i = j = m+1 gives 0 since m+1 is not
+--   in I\(m+1).
+-- * pairing: sum_i sum_j A(i,j) = 0 when A(i,i) = 0 and
+--   A(i,j) + A(j,i) = 0.  Induction on m: the terms with i or j = m+1 are
+--   A(m+1,m+1) + sum_j (A(m+1,j) + A(j,m+1)) = 0.
+level l ; open Ring[l] ;
+module Ps = Presentations[l] ;
+open Monomials[l] ;
+
+-- a bit: is the element in the subset
+data Bit = absent | present ;
+Sub : Nat -> U l = split { zero -> Top ; suc m | r -> r * Bit } ;
+count-bit (k : Nat) : Bit -> Nat = split { present -> suc k ; absent -> k } ;
+count : (m : Nat) -> Sub m -> Nat = split {
+ zero -> \ I -> zero ; suc m | r -> \ I -> count-bit (r I.1) I.2 } ;
+-- the degree d_I of e_I
+add-bit (c k : Nat) : Bit -> Nat = split { present -> plus c k ; absent -> k } ;
+dI : (m : Nat) -> (Ps.Fin m -> Nat) -> Sub m -> Nat = split {
+ zero -> \ b I -> zero ;
+ suc m | r -> \ b I -> add-bit (b (inr tt)) (r (\ i -> b (inl i)) I.1) I.2 } ;
+-- I \ {i}
+rm : (m : Nat) -> Ps.Fin m -> Sub m -> Sub m = split {
+ zero -> \ i I -> efq i ;
+ suc m | r -> split { inl i -> \ I -> (r i I.1,I.2) ; inr t -> \ I -> (I.1,absent) } } ;
+rm-comm : (m : Nat) -> (i j : Ps.Fin m) -> (I : Sub m) -> Id (Sub m) (rm m i (rm m j I)) (rm m j (rm m i I)) = split {
+ zero -> \ i j I -> efq i ;
+ suc m | r -> split {
+  inl i -> split {
+   inl j -> \ I -> ap (\ x -> (x,I.2)) (r i j I.1) ;
+   inr t -> \ I -> refl (rm m i I.1,absent) } ;
+  inr s -> split {
+   inl j -> \ I -> refl (rm m j I.1,absent) ;
+   inr t -> \ I -> refl (I.1,absent) } } } ;
+-- I \ i contains j (as needed: i in I, d_I = b_i + d_(I\i))
+Inside (m : Nat) (b : Ps.Fin m -> Nat) (i : Ps.Fin m) (I : Sub m) : U l =
+ Id Nat (count m I) (suc (count m (rm m i I))) * Id Nat (dI m b I) (plus (b i) (dI m b (rm m i I))) ;
+
+module Over (Rg : CRing) {
+ open Rg ; module L = RL[Rg] ;
+ module S = FiniteIdeal[l].Sums[Rg] ;
+ -- (-1)^k
+ sg : Nat -> R = split { zero -> o ; suc k | r -> neg r } ;
+ eps-top (k : Nat) : Bit -> R = split { present -> sg k ; absent -> z } ;
+ eps : (m : Nat) -> Ps.Fin m -> Sub m -> R = split {
+  zero -> \ i I -> efq i ;
+  suc m | r -> split { inl i -> \ I -> r i I.1 ; inr t -> \ I -> eps-top (count m I.1) I.2 } } ;
+ -- [c = c'] and [I = J]
+ dB : Bit -> Bit -> R = split {
+  present -> split { present -> o ; absent -> z } ;
+  absent -> split { present -> z ; absent -> o } } ;
+ dB-refl : (c : Bit) -> Id R (dB c c) o = split { present -> refl o ; absent -> refl o } ;
+ dS : (m : Nat) -> Sub m -> Sub m -> R = split {
+  zero -> \ I J -> o ; suc m | r -> \ I J -> mul (r I.1 J.1) (dB I.2 J.2) } ;
+ -- i is not in I \ i
+ eps-rm : (m : Nat) -> (i : Ps.Fin m) -> (I : Sub m) -> Id R (eps m i (rm m i I)) z = split {
+  zero -> \ i I -> efq i ;
+  suc m | r -> split { inl i -> \ I -> r i I.1 ; inr t -> \ I -> refl z } } ;
+ -- eps i I = 0, or i is in I
+ inside-step (m : Nat) (b : Ps.Fin (suc m) -> Nat) (i : Ps.Fin m) (I1 : Sub m)
+  (h : Inside m (\ j -> b (inl j)) i I1) : (c : Bit) -> Inside (suc m) b (inl i) (I1,c) = split {
+  present -> (ap (\ k -> suc k) h.1,
+   trans (ap (plus (b (inr tt))) h.2) (plus-swap (b (inr tt)) (b (inl i)) (dI m (\ j -> b (inl j)) (rm m i I1)))) ;
+  absent -> h } ;
+ in-or-out-top (m : Nat) (b : Ps.Fin (suc m) -> Nat) (I1 : Sub m) :
+  (c : Bit) -> Plus (Id R (eps-top (count m I1) c) z) (Inside (suc m) b (inr tt) (I1,c)) = split {
+  present -> inr (refl (suc (count m I1)),refl (plus (b (inr tt)) (dI m (\ j -> b (inl j)) I1))) ;
+  absent -> inl (refl z) } ;
+ in-or-out-lift (m : Nat) (b : Ps.Fin (suc m) -> Nat) (i : Ps.Fin m) (I1 : Sub m) (c : Bit) :
+  Plus (Id R (eps m i I1) z) (Inside m (\ j -> b (inl j)) i I1) ->
+  Plus (Id R (eps m i I1) z) (Inside (suc m) b (inl i) (I1,c)) = split {
+  inl e -> inl e ; inr h -> inr (inside-step m b i I1 h c) } ;
+ top-branch (m : Nat) (b : Ps.Fin (suc m) -> Nat) : (t : Top) -> (I : Sub (suc m)) ->
+  Plus (Id R (eps-top (count m I.1) I.2) z) (Inside (suc m) b (inr t) I) = split {
+  tt -> \ I -> in-or-out-top m b I.1 I.2 } ;
+ in-or-out : (m : Nat) -> (b : Ps.Fin m -> Nat) -> (i : Ps.Fin m) -> (I : Sub m) ->
+  Plus (Id R (eps m i I) z) (Inside m b i I) = split {
+  zero -> \ b i I -> efq i ;
+  suc m | r -> \ b -> split {
+   inl i -> \ I -> in-or-out-lift m b i I.1 I.2 (r (\ j -> b (inl j)) i I.1) ;
+   inr t -> top-branch m b t } } ;
+ -- x y + (-y) x = 0
+ cancel (x y : R) : Id R (add (mul x y) (mul (neg y) x)) z = calc R {
+  add (mul x y) (mul (neg y) x) =< ap (add (mul x y)) (trans (L.neg-mul-left y x) (ap neg (mulC y x)))
+   > add (mul x y) (neg (mul x y)) =< addN (mul x y) > z } ;
+ zero-sides (x y y1 : R) (e : Id R x z) : Id R (add (mul x y) (mul y1 x)) z = calc R {
+  add (mul x y) (mul y1 x) =< Ps.cong2 R add _ _ _ _ (trans (ap (\ t -> mul t y) e) (L.zero-mul y)) (trans (ap (mul y1) e) (L.mul-zero y1))
+   > add z z =< addZ z > z } ;
+ zero-middle (x y y1 : R) (e : Id R x z) : Id R (add (mul y x) (mul x y1)) z = calc R {
+  add (mul y x) (mul x y1) =< Ps.cong2 R add _ _ _ _ (trans (ap (mul y) e) (L.mul-zero y)) (trans (ap (\ t -> mul t y1) e) (L.zero-mul y1))
+   > add z z =< addZ z > z } ;
+ -- eps_i(I) (-1)^#(I\i) + (-1)^#I eps_i(I) = 0
+ flip-cases (m : Nat) (b : Ps.Fin m -> Nat) (i : Ps.Fin m) (I : Sub m) :
+  Plus (Id R (eps m i I) z) (Inside m b i I) ->
+  Id R (add (mul (eps m i I) (sg (count m (rm m i I)))) (mul (sg (count m I)) (eps m i I))) z = split {
+  inl e -> zero-sides (eps m i I) (sg (count m (rm m i I))) (sg (count m I)) e ;
+  inr h -> trans (ap (\ k -> add (mul (eps m i I) (sg (count m (rm m i I)))) (mul (sg k) (eps m i I))) h.1)
+   (cancel (eps m i I) (sg (count m (rm m i I)))) } ;
+ flip (m : Nat) (i : Ps.Fin m) (I : Sub m) :
+  Id R (add (mul (eps m i I) (sg (count m (rm m i I)))) (mul (sg (count m I)) (eps m i I))) z =
+  flip-cases m (\ j -> zero) i I (in-or-out m (\ j -> zero) i I) ;
+ -- the sign identity
+ Anti (m : Nat) (i j : Ps.Fin m) (I : Sub m) : U l =
+  Id R (add (mul (eps m i I) (eps m j (rm m i I))) (mul (eps m j I) (eps m i (rm m j I)))) z ;
+ anti-mixed (m : Nat) (i : Ps.Fin m) (I1 : Sub m) : (c : Bit) ->
+  Id R (add (mul (eps m i I1) (eps-top (count m (rm m i I1)) c)) (mul (eps-top (count m I1) c) (eps m i I1))) z = split {
+  present -> flip m i I1 ;
+  absent -> zero-middle z (eps m i I1) (eps m i I1) (refl z) } ;
+ anti-top (k : Nat) : (c : Bit) -> Id R (add (mul (eps-top k c) z) (mul (eps-top k c) z)) z = split {
+  present -> trans (Ps.cong2 R add _ _ _ _ (L.mul-zero (sg k)) (L.mul-zero (sg k))) (addZ z) ;
+  absent -> trans (Ps.cong2 R add _ _ _ _ (L.mul-zero z) (L.mul-zero z)) (addZ z) } ;
+ anti : (m : Nat) -> (i j : Ps.Fin m) -> (I : Sub m) -> Anti m i j I = split {
+  zero -> \ i j I -> efq i ;
+  suc m | r -> split {
+   inl i -> split {
+    inl j -> \ I -> r i j I.1 ;
+    inr t -> \ I -> anti-mixed m i I.1 I.2 } ;
+   inr s -> split {
+    inl j -> \ I -> trans (addC (mul (eps-top (count m I.1) I.2) (eps m j I.1)) (mul (eps m j I.1) (eps-top (count m (rm m j I.1)) I.2)))
+     (anti-mixed m j I.1 I.2) ;
+    inr t -> \ I -> anti-top (count m I.1) I.2 } } } ;
+ -- sum_i sum_j A(i,j) = 0
+ pairing : (m : Nat) (A : Ps.Fin m -> Ps.Fin m -> R) -> ((i : Ps.Fin m) -> Id R (A i i) z) ->
+  ((i j : Ps.Fin m) -> Id R (add (A i j) (A j i)) z) -> Id R (S.sum m (\ i -> S.sum m (A i))) z = split {
+  zero -> \ A hd ha -> refl z ;
+  suc m | r -> \ A hd ha -> calc R {
+   S.sum (suc m) (\ i -> S.sum (suc m) (A i))
+    =< Ps.cong2 R add _ _ _ _ (ap (\ t -> add t (S.sum m (\ j -> A (inr tt) (inl j)))) (hd (inr tt)))
+        (S.sum-add m (\ i -> A (inl i) (inr tt)) (\ i -> S.sum m (\ j -> A (inl i) (inl j))))
+    > add (add z (S.sum m (\ j -> A (inr tt) (inl j)))) (add (S.sum m (\ i -> A (inl i) (inr tt))) (S.sum m (\ i -> S.sum m (\ j -> A (inl i) (inl j)))))
+    =< Ps.cong2 R add _ _ _ _ (L.zl (S.sum m (\ j -> A (inr tt) (inl j))))
+        (ap (add (S.sum m (\ i -> A (inl i) (inr tt)))) (r (\ i j -> A (inl i) (inl j)) (\ i -> hd (inl i)) (\ i j -> ha (inl i) (inl j))))
+    > add (S.sum m (\ j -> A (inr tt) (inl j))) (add (S.sum m (\ i -> A (inl i) (inr tt))) z)
+    =< ap (add (S.sum m (\ j -> A (inr tt) (inl j)))) (addZ (S.sum m (\ i -> A (inl i) (inr tt))))
+    > add (S.sum m (\ j -> A (inr tt) (inl j))) (S.sum m (\ i -> A (inl i) (inr tt)))
+    =< sym (S.sum-add m (\ j -> A (inr tt) (inl j)) (\ i -> A (inl i) (inr tt)))
+    > S.sum m (\ j -> add (A (inr tt) (inl j)) (A (inl j) (inr tt)))
+    =< trans (S.sum-cong m _ (\ j -> z) (\ j -> ha (inr tt) (inl j))) (S.sum-zero m) > z } } ;
+} ;

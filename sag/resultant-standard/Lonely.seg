@@ -1,0 +1,265 @@
+-- [QT] II.5.3: for d >= delta + 1, the number of monomials X^alpha of
+-- degree d with Div(X^alpha) = {i} is dh_i = prod_(j /= i) d_j.
+--
+-- Counting along the list.  S n e f = sum of f over the monomials of
+-- degree e in n variables (the list dec n e).  Pascal's rule gives
+--   S (n+1) 0 f = S n 0 f(-,0),
+--   S (n+1) (e+1) f = S n (e+1) f(-,0) + S (n+1) e f(-,a+1)       (S-succ).
+-- Indicators.  box-ind: all exponents below the format (alpha_j <= c_j);
+-- lone-ind i: Div(X^alpha) = {i} (alpha_i >= d_i, alpha_j <= c_j for
+-- j /= i), both defined along the last variable with
+--   upto C a x = x if a <= C, else 0;   from D a x = x if a >= D, else 0.
+-- lone-one, lone-zero-a, lone-zero-b: lone-ind i is 1 exactly when
+-- Div = {i} (with Divisibility.InDiv).
+-- As functions of the degree (Count's box and sh: box (C+1) f e =
+-- f e + ... + f (e - C), sh D f e = f (e - D)), with B n = the count of
+-- box-ind and cum f e = f 0 + .. + f e:
+--   S (n+1) (-) [last exponent <= C] g = box (C+1) (S n (-) g)   (upto-rec)
+--   S (n+1) (-) [last exponent >= D] g = sh D (S (n+1) (-) g)    (from-rec)
+--   S (n+1) (-) g(first n exponents) = cum (S n (-) g)          (free-rec)
+-- so the count T i of lone-ind i satisfies
+--   T (i < n+1) = box (c_(n+1) + 1) (T i),
+--   T (n+1) = sh d_(n+1) (cum (B n)),   B (n+1) = box (c_(n+1) + 1) (B n).
+-- Eventually constant functions (EvConst f s K: f e = K for e >= s):
+-- box (C+1) multiplies the value by C + 1 and raises the threshold by C
+-- (box-ev), sh D raises it by D (sh-ev), cum commutes with box (cum-box)
+-- and cum (B 0) = 1.  Hence cum (B n) = prod_j d_j from delta on
+-- (cumB-ev), and T i = dh_i from delta + 1 on (T-ev): this is II.5.3
+-- (count-lonely).  [QT]'s proof is the bijection with prod_(j/=i) [0, d_j - 1];
+-- the recursion above is that bijection counted one variable at a time.
+level l ; open Ring[l] ;
+module Ps = Presentations[l] ;
+open Monomials[l] ; open StrandSpace[l] ;
+module CT = Count[l] ; module EN = Encode[l] ; module DV = Divisibility[l] ;
+
+-- sums of natural numbers
+nsum : (q : Nat) -> (Ps.Fin q -> Nat) -> Nat = split {
+ zero -> \ f -> zero ; suc q | r -> \ f -> plus (f (inr tt)) (r (\ i -> f (inl i))) } ;
+nsum-cong : (q : Nat) (f g : Ps.Fin q -> Nat) -> ((i : Ps.Fin q) -> Id Nat (f i) (g i)) -> Id Nat (nsum q f) (nsum q g) = split {
+ zero -> \ f g h -> refl zero ;
+ suc q | r -> \ f g h -> Ps.cong2 Nat plus _ _ _ _ (h (inr tt)) (r (\ i -> f (inl i)) (\ i -> g (inl i)) (\ i -> h (inl i))) } ;
+nsum-zero : (q : Nat) (f : Ps.Fin q -> Nat) -> ((i : Ps.Fin q) -> Id Nat (f i) zero) -> Id Nat (nsum q f) zero = split {
+ zero -> \ f h -> refl zero ;
+ suc q | r -> \ f h -> Ps.cong2 Nat plus _ _ _ _ (h (inr tt)) (r (\ i -> f (inl i)) (\ i -> h (inl i))) } ;
+nsum-join (X : U l) (G : X -> Nat) : (q r : Nat) (a : Ps.Fin q -> X) (b : Ps.Fin r -> X) ->
+ Id Nat (nsum (plus q r) (\ i -> G (join X q r a b i))) (plus (nsum q (\ j -> G (a j))) (nsum r (\ j -> G (b j)))) = split {
+ zero -> \ r a b -> refl (nsum r (\ j -> G (b j))) ;
+ suc q | h -> \ r a b -> trans (ap (plus (G (a (inr tt)))) (h r (\ j -> a (inl j)) b))
+  (sym (plus-assoc (G (a (inr tt))) (nsum q (\ j -> G (a (inl j)))) (nsum r (\ j -> G (b j))))) } ;
+-- sums over the monomials of degree e
+S (n e : Nat) (f : Exp n -> Nat) : Nat = nsum (N n e) (\ y -> f (dec n e y)) ;
+S-cong (n e : Nat) (f g : Exp n -> Nat) (h : (b : Exp n) -> Id Nat (f b) (g b)) : Id Nat (S n e f) (S n e g) =
+ nsum-cong (N n e) (\ y -> f (dec n e y)) (\ y -> g (dec n e y)) (\ y -> h (dec n e y)) ;
+S-zero (n e : Nat) (f : Exp n -> Nat) (h : (b : Exp n) -> Id Nat (f b) zero) : Id Nat (S n e f) zero =
+ nsum-zero (N n e) (\ y -> f (dec n e y)) (\ y -> h (dec n e y)) ;
+S-succ (n e : Nat) (f : Exp (suc n) -> Nat) :
+ Id Nat (S (suc n) (suc e) f) (plus (S n (suc e) (\ b -> f (b,zero))) (S (suc n) e (\ b -> f (bump n b)))) =
+ nsum-join (Exp (suc n)) f (N n (suc e)) (N (suc n) e) (\ j -> (dec n (suc e) j,zero)) (\ j -> bump n (dec (suc n) e j)) ;
+
+-- x if a <= C, else 0; x if a >= D, else 0
+upto : (C : Nat) -> Nat -> Nat -> Nat = split {
+ zero -> split { zero -> \ x -> x ; suc a -> \ x -> zero } ;
+ suc C | r -> split { zero -> \ x -> x ; suc a -> r a } } ;
+from : (D : Nat) -> Nat -> Nat -> Nat = split {
+ zero -> \ a x -> x ;
+ suc D | r -> split { zero -> \ x -> zero ; suc a -> r a } } ;
+upto-zero : (C x : Nat) -> Id Nat (upto C zero x) x = split { zero -> \ x -> refl x ; suc C -> \ x -> refl x } ;
+upto-nil : (C a : Nat) -> Id Nat (upto C a zero) zero = split {
+ zero -> split { zero -> refl zero ; suc a -> refl zero } ;
+ suc C | r -> split { zero -> refl zero ; suc a -> r a } } ;
+from-nil : (D a : Nat) -> Id Nat (from D a zero) zero = split {
+ zero -> \ a -> refl zero ;
+ suc D | r -> split { zero -> refl zero ; suc a -> r a } } ;
+upto-le : (C a x : Nat) -> DV.Le a C -> Id Nat (upto C a x) x = split {
+ zero -> split { zero -> \ x h -> refl x ; suc a -> \ x h -> efq (suc-zero (plus a h.1) h.2) } ;
+ suc C | r -> split { zero -> \ x h -> refl x ; suc a -> \ x h -> r a x (h.1,suc-inj h.2) } } ;
+upto-div : (C a x : Nat) -> Divides (suc C) a -> Id Nat (upto C a x) zero = split {
+ zero -> split { zero -> \ x h -> efq (suc-zero h.1 h.2) ; suc a -> \ x h -> refl zero } ;
+ suc C | r -> split { zero -> \ x h -> efq (suc-zero (plus (suc C) h.1) h.2) ; suc a -> \ x h -> r a x (h.1,suc-inj h.2) } } ;
+from-div : (D a x : Nat) -> Divides D a -> Id Nat (from D a x) x = split {
+ zero -> \ a x h -> refl x ;
+ suc D | r -> split { zero -> \ x h -> efq (suc-zero (plus D h.1) h.2) ; suc a -> \ x h -> r a x (h.1,suc-inj h.2) } } ;
+from-le : (C a x : Nat) -> DV.Le a C -> Id Nat (from (suc C) a x) zero = split {
+ zero -> split { zero -> \ x h -> refl zero ; suc a -> \ x h -> efq (suc-zero (plus a h.1) h.2) } ;
+ suc C | r -> split { zero -> \ x h -> refl zero ; suc a -> \ x h -> r a x (h.1,suc-inj h.2) } } ;
+
+-- the indicators
+div-last (n : Nat) (c : Ps.Fin (suc n) -> Nat) (a x : Nat) : (t : Top) -> Divides (suc (c (inr t))) a ->
+ Id Nat (upto (c (inr tt)) a x) zero = split { tt -> upto-div (c (inr tt)) a x } ;
+box-ind : (n : Nat) -> (Ps.Fin n -> Nat) -> Exp n -> Nat = split {
+ zero -> \ c b -> suc zero ;
+ suc n | r -> \ c b -> upto (c (inr tt)) b.2 (r (\ j -> c (inl j)) b.1) } ;
+lone-last (n : Nat) (c : Ps.Fin (suc n) -> Nat) : Top -> Exp (suc n) -> Nat = split {
+ tt -> \ b -> from (suc (c (inr tt))) b.2 (box-ind n (\ j -> c (inl j)) b.1) } ;
+lone-ind : (n : Nat) -> (Ps.Fin n -> Nat) -> Ps.Fin n -> Exp n -> Nat = split {
+ zero -> \ c i -> efq i ;
+ suc n | r -> \ c -> split {
+  inl i -> \ b -> upto (c (inr tt)) b.2 (r (\ j -> c (inl j)) i b.1) ;
+  inr t -> lone-last n c t } } ;
+-- box-ind and lone-ind are the indicators of alpha <= c and Div = {i}
+box-one : (n : Nat) (c : Ps.Fin n -> Nat) (b : Exp n) -> ((j : Ps.Fin n) -> DV.Le (exponent n b j) (c j)) ->
+ Id Nat (box-ind n c b) (suc zero) = split {
+ zero -> \ c b h -> refl (suc zero) ;
+ suc n | r -> \ c b h -> trans (upto-le (c (inr tt)) b.2 (box-ind n (\ j -> c (inl j)) b.1) (h (inr tt)))
+  (r (\ j -> c (inl j)) b.1 (\ j -> h (inl j))) } ;
+box-zero : (n : Nat) (c : Ps.Fin n -> Nat) (b : Exp n) (j : Ps.Fin n) -> Divides (suc (c j)) (exponent n b j) ->
+ Id Nat (box-ind n c b) zero = split {
+ zero -> \ c b j -> efq j ;
+ suc n | r -> \ c b -> split {
+  inl j -> \ h -> trans (ap (upto (c (inr tt)) b.2) (r (\ i -> c (inl i)) b.1 j h)) (upto-nil (c (inr tt)) b.2) ;
+  inr t -> div-last n c b.2 (box-ind n (\ i -> c (inl i)) b.1) t } } ;
+inl-ne {n : Nat} {j i : Ps.Fin n} (ne : Not (Id (Ps.Fin n) j i)) : Not (Id (Ps.Fin (suc n)) (inl j) (inl i)) =
+ \ e -> ne (DV.inl-inj e) ;
+lone-one-last (n : Nat) (c : Ps.Fin (suc n) -> Nat) (b : Exp (suc n)) : (t : Top) ->
+ Divides (suc (c (inr t))) b.2 -> ((j : Ps.Fin (suc n)) -> Not (Id (Ps.Fin (suc n)) j (inr t)) -> DV.Le (exponent (suc n) b j) (c j)) ->
+ Id Nat (lone-ind (suc n) c (inr t) b) (suc zero) = split {
+ tt -> \ h hl -> trans (from-div (suc (c (inr tt))) b.2 (box-ind n (\ j -> c (inl j)) b.1) h)
+  (box-one n (\ j -> c (inl j)) b.1 (\ j -> hl (inl j) (\ e -> DV.inl-inr {Ps.Fin n} {Top} {j} {tt} e))) } ;
+lone-one : (n : Nat) (c : Ps.Fin n -> Nat) (i : Ps.Fin n) (b : Exp n) -> Divides (suc (c i)) (exponent n b i) ->
+ ((j : Ps.Fin n) -> Not (Id (Ps.Fin n) j i) -> DV.Le (exponent n b j) (c j)) -> Id Nat (lone-ind n c i b) (suc zero) = split {
+ zero -> \ c i -> efq i ;
+ suc n | r -> \ c -> split {
+  inl i -> \ b h hl -> trans (upto-le (c (inr tt)) b.2 (lone-ind n (\ j -> c (inl j)) i b.1) (hl (inr tt) (\ e -> DV.inl-inr {Ps.Fin n} {Top} {i} {tt} (sym e))))
+   (r (\ j -> c (inl j)) i b.1 h (\ j ne -> hl (inl j) (inl-ne ne))) ;
+  inr t -> \ b -> lone-one-last n c b t } } ;
+lone-zero-a-last (n : Nat) (c : Ps.Fin (suc n) -> Nat) (b : Exp (suc n)) : (t : Top) ->
+ DV.Le b.2 (c (inr t)) -> Id Nat (lone-ind (suc n) c (inr t) b) zero = split {
+ tt -> \ h -> from-le (c (inr tt)) b.2 (box-ind n (\ j -> c (inl j)) b.1) h } ;
+lone-zero-a : (n : Nat) (c : Ps.Fin n -> Nat) (i : Ps.Fin n) (b : Exp n) -> DV.Le (exponent n b i) (c i) ->
+ Id Nat (lone-ind n c i b) zero = split {
+ zero -> \ c i -> efq i ;
+ suc n | r -> \ c -> split {
+  inl i -> \ b h -> trans (ap (upto (c (inr tt)) b.2) (r (\ j -> c (inl j)) i b.1 h)) (upto-nil (c (inr tt)) b.2) ;
+  inr t -> \ b -> lone-zero-a-last n c b t } } ;
+lone-zero-b-last (n : Nat) (c : Ps.Fin (suc n) -> Nat) (b : Exp (suc n)) : (t : Top) -> (j : Ps.Fin (suc n)) ->
+ Not (Id (Ps.Fin (suc n)) j (inr t)) -> Divides (suc (c j)) (exponent (suc n) b j) -> Id Nat (lone-ind (suc n) c (inr t) b) zero = split {
+ tt -> split {
+  inl j -> \ ne h -> trans (ap (from (suc (c (inr tt))) b.2) (box-zero n (\ i -> c (inl i)) b.1 j h)) (from-nil (suc (c (inr tt))) b.2) ;
+  inr s -> \ ne h -> efq (ne (ap (\ x -> inr x) (top-eq s tt))) } } ;
+lone-zero-b : (n : Nat) (c : Ps.Fin n -> Nat) (i : Ps.Fin n) (b : Exp n) (j : Ps.Fin n) -> Not (Id (Ps.Fin n) j i) ->
+ Divides (suc (c j)) (exponent n b j) -> Id Nat (lone-ind n c i b) zero = split {
+ zero -> \ c i -> efq i ;
+ suc n | r -> \ c -> split {
+  inl i -> \ b -> split {
+   inl j -> \ ne h -> trans (ap (upto (c (inr tt)) b.2) (r (\ k -> c (inl k)) i b.1 j (\ e -> ne (ap (\ x -> inl x) e)) h))
+    (upto-nil (c (inr tt)) b.2) ;
+   inr t -> \ ne -> div-last n c b.2 (lone-ind n (\ k -> c (inl k)) i b.1) t } ;
+  inr t -> \ b -> lone-zero-b-last n c b t } } ;
+
+-- counting along the last variable
+upto-rec-succ (n : Nat) (g : Exp n -> Nat) (e : Nat)
+ (r : (C : Nat) -> Id Nat (S (suc n) e (\ b -> upto C b.2 (g b.1))) (CT.box (suc C) (\ e1 -> S n e1 g) e)) :
+ (C : Nat) -> Id Nat (S (suc n) e (\ b -> upto C (suc b.2) (g b.1))) (sh (suc zero) (CT.box C (\ e1 -> S n e1 g)) (suc e)) = split {
+ zero -> S-zero (suc n) e (\ b -> zero) (\ b -> refl zero) ;
+ suc C -> r C } ;
+upto-rec (n : Nat) (g : Exp n -> Nat) : (e : Nat) -> (C : Nat) ->
+ Id Nat (S (suc n) e (\ b -> upto C b.2 (g b.1))) (CT.box (suc C) (\ e1 -> S n e1 g) e) = split {
+ zero -> \ C -> trans (S-cong n zero (\ b -> upto C zero (g b)) g (\ b -> upto-zero C (g b))) (sym (plus-zero (S n zero g))) ;
+ suc e | r -> \ C -> trans (S-succ n e (\ b -> upto C b.2 (g b.1)))
+  (Ps.cong2 Nat plus _ _ _ _ (S-cong n (suc e) (\ b -> upto C zero (g b)) g (\ b -> upto-zero C (g b)))
+   (upto-rec-succ n g e r C)) } ;
+from-rec (n : Nat) (g : Exp n -> Nat) : (D : Nat) -> (e : Nat) ->
+ Id Nat (S (suc n) e (\ b -> from D b.2 (g b.1))) (sh D (\ e1 -> S (suc n) e1 (\ b -> g b.1)) e) = split {
+ zero -> \ e -> refl (S (suc n) e (\ b -> g b.1)) ;
+ suc D | r -> split {
+  zero -> S-zero n zero (\ b -> zero) (\ b -> refl zero) ;
+  suc e -> trans (S-succ n e (\ b -> from (suc D) b.2 (g b.1)))
+   (Ps.cong2 Nat plus _ _ _ _ (S-zero n (suc e) (\ b -> zero) (\ b -> refl zero)) (r e)) } } ;
+-- f 0 + .. + f e
+cum (f : Nat -> Nat) : Nat -> Nat = split { zero -> f zero ; suc e | r -> plus (f (suc e)) r } ;
+free-rec (n : Nat) (g : Exp n -> Nat) : (e : Nat) -> Id Nat (S (suc n) e (\ b -> g b.1)) (cum (\ e1 -> S n e1 g) e) = split {
+ zero -> refl (S n zero g) ;
+ suc e | r -> trans (S-succ n e (\ b -> g b.1)) (ap (plus (S n (suc e) g)) r) } ;
+
+-- functions of the degree
+sh-cong : (D : Nat) (f g : Nat -> Nat) -> ((e : Nat) -> Id Nat (f e) (g e)) -> (e : Nat) -> Id Nat (sh D f e) (sh D g e) = split {
+ zero -> \ f g h -> h ;
+ suc D | r -> \ f g h -> split { zero -> refl zero ; suc e -> r f g h e } } ;
+cum-cong (f g : Nat -> Nat) (h : (e : Nat) -> Id Nat (f e) (g e)) : (e : Nat) -> Id Nat (cum f e) (cum g e) = split {
+ zero -> h zero ;
+ suc e | r -> Ps.cong2 Nat plus _ _ _ _ (h (suc e)) r } ;
+cum-nil : (e : Nat) -> Id Nat (cum (\ x -> zero) e) zero = split { zero -> refl zero ; suc e | r -> r } ;
+cum-add (f g : Nat -> Nat) : (e : Nat) -> Id Nat (cum (\ x -> plus (f x) (g x)) e) (plus (cum f e) (cum g e)) = split {
+ zero -> refl (plus (f zero) (g zero)) ;
+ suc e | r -> trans (ap (plus (plus (f (suc e)) (g (suc e)))) r) (CT.plus-four (f (suc e)) (g (suc e)) (cum f e) (cum g e)) } ;
+cum-sh-step (g : Nat -> Nat) : (e : Nat) -> Id Nat (plus (g e) (sh (suc zero) (cum g) e)) (cum g e) = split {
+ zero -> plus-zero (g zero) ;
+ suc e -> refl (cum g (suc e)) } ;
+cum-sh (g : Nat -> Nat) : (e : Nat) -> Id Nat (cum (sh (suc zero) g) e) (sh (suc zero) (cum g) e) = split {
+ zero -> refl zero ;
+ suc e | r -> trans (ap (plus (g e)) r) (cum-sh-step g e) } ;
+cum-box : (c : Nat) (f : Nat -> Nat) (e : Nat) -> Id Nat (cum (CT.box c f) e) (CT.box c (cum f) e) = split {
+ zero -> \ f e -> cum-nil e ;
+ suc c | r -> \ f e -> calc Nat {
+  cum (\ x -> plus (f x) (sh (suc zero) (CT.box c f) x)) e
+   =< cum-add f (sh (suc zero) (CT.box c f)) e > plus (cum f e) (cum (sh (suc zero) (CT.box c f)) e)
+   =< ap (plus (cum f e)) (trans (cum-sh (CT.box c f) e) (sh-cong (suc zero) (cum (CT.box c f)) (CT.box c (cum f)) (r f) e))
+   > plus (cum f e) (sh (suc zero) (CT.box c (cum f)) e) } } ;
+nmul : Nat -> Nat -> Nat = split { zero -> \ k -> zero ; suc a | r -> \ k -> plus k (r k) } ;
+-- f e = K for e >= s
+EvConst (f : Nat -> Nat) (s K : Nat) : U l = (x : Nat) -> Id Nat (f (plus x s)) K ;
+ev-cong (f g : Nat -> Nat) (s s1 K : Nat) (hf : (e : Nat) -> Id Nat (f e) (g e)) (hs : Id Nat s s1) (h : EvConst f s K) : EvConst g s1 K =
+ \ x -> trans (sym (hf (plus x s1))) (subst (\ s2 -> Id Nat (f (plus x s2)) K) hs (h x)) ;
+box-ev : (C : Nat) (f : Nat -> Nat) (s K : Nat) -> EvConst f s K -> EvConst (CT.box (suc C) f) (plus C s) (nmul (suc C) K) = split {
+ zero -> \ f s K h x -> Ps.cong2 Nat plus _ _ _ _ (h x) (CT.sh-zero (suc zero) (plus x s)) ;
+ suc C | r -> \ f s K h x -> calc Nat {
+  CT.box (suc (suc C)) f (plus x (suc (plus C s)))
+   =< ap (CT.box (suc (suc C)) f) (plus-suc x (plus C s)) > CT.box (suc (suc C)) f (suc (plus x (plus C s)))
+   =< Ps.cong2 Nat plus _ _ _ _
+       (trans (ap f (trans (sym (plus-suc x (plus C s))) (sym (plus-assoc x (suc C) s)))) (h (plus x (suc C))))
+       (r f s K h x)
+   > plus K (nmul (suc C) K) } } ;
+sh-ev : (D : Nat) (f : Nat -> Nat) (s K : Nat) -> EvConst f s K -> EvConst (sh D f) (plus D s) K = split {
+ zero -> \ f s K h -> h ;
+ suc D | r -> \ f s K h x -> trans (ap (sh (suc D) f) (plus-suc x (plus D s))) (r f s K h x) } ;
+
+-- the counts
+P : (n : Nat) -> (Ps.Fin n -> Nat) -> Nat = split {
+ zero -> \ c -> suc zero ; suc n | r -> \ c -> nmul (suc (c (inr tt))) (r (\ j -> c (inl j))) } ;
+-- dh_i = prod_(j /= i) d_j
+dh-last (n : Nat) (c : Ps.Fin (suc n) -> Nat) (t : Top) : Nat = P n (\ j -> c (inl j)) ;
+dh : (n : Nat) -> (Ps.Fin n -> Nat) -> Ps.Fin n -> Nat = split {
+ zero -> \ c i -> efq i ;
+ suc n | r -> \ c -> split { inl i -> nmul (suc (c (inr tt))) (r (\ j -> c (inl j)) i) ; inr t -> dh-last n c t } } ;
+B (n : Nat) (c : Ps.Fin n -> Nat) (e : Nat) : Nat = S n e (box-ind n c) ;
+T (n : Nat) (c : Ps.Fin n -> Nat) (i : Ps.Fin n) (e : Nat) : Nat = S n e (lone-ind n c i) ;
+cum-B0 (c : Ps.Fin zero -> Nat) : (e : Nat) -> Id Nat (cum (B zero c) e) (suc zero) = split {
+ zero -> refl (suc zero) ; suc e | r -> r } ;
+-- cum (B n) = prod_j d_j from delta on
+cumB-ev : (n : Nat) (c : Ps.Fin n -> Nat) -> EvConst (cum (B n c)) (CT.delta-deg n c) (P n c) = split {
+ zero -> \ c x -> cum-B0 c (plus x zero) ;
+ suc n | r -> \ c -> ev-cong (CT.box (suc (c (inr tt))) (cum (B n (\ j -> c (inl j))))) (cum (B (suc n) c))
+   (plus (c (inr tt)) (CT.delta-deg n (\ j -> c (inl j)))) (CT.delta-deg (suc n) c) (P (suc n) c)
+   (\ e -> sym (trans (cum-cong (B (suc n) c) (CT.box (suc (c (inr tt))) (B n (\ j -> c (inl j))))
+                         (\ e1 -> upto-rec n (box-ind n (\ j -> c (inl j))) e1 (c (inr tt))) e)
+                (cum-box (suc (c (inr tt))) (B n (\ j -> c (inl j))) e)))
+   (plus-comm (c (inr tt)) (CT.delta-deg n (\ j -> c (inl j))))
+   (box-ev (c (inr tt)) (cum (B n (\ j -> c (inl j)))) (CT.delta-deg n (\ j -> c (inl j))) (P n (\ j -> c (inl j)))
+     (r (\ j -> c (inl j)))) } ;
+-- the threshold delta + 1 after adding a variable
+thr (c0 s : Nat) : Id Nat (plus c0 (suc s)) (suc (plus s c0)) = trans (plus-suc c0 s) (ap (\ k -> suc k) (plus-comm c0 s)) ;
+T-ev-last (n : Nat) (c : Ps.Fin (suc n) -> Nat) : (t : Top) ->
+ EvConst (T (suc n) c (inr t)) (suc (CT.delta-deg (suc n) c)) (dh (suc n) c (inr t)) = split {
+ tt -> ev-cong (sh (suc (c (inr tt))) (cum (B n (\ j -> c (inl j))))) (T (suc n) c (inr tt))
+   (plus (suc (c (inr tt))) (CT.delta-deg n (\ j -> c (inl j)))) (suc (CT.delta-deg (suc n) c)) (P n (\ j -> c (inl j)))
+   (\ e -> sym (trans (from-rec n (box-ind n (\ j -> c (inl j))) (suc (c (inr tt))) e)
+     (sh-cong (suc (c (inr tt))) (\ e1 -> S (suc n) e1 (\ b -> box-ind n (\ j -> c (inl j)) b.1)) (cum (B n (\ j -> c (inl j))))
+       (free-rec n (box-ind n (\ j -> c (inl j)))) e)))
+   (ap (\ k -> suc k) (plus-comm (c (inr tt)) (CT.delta-deg n (\ j -> c (inl j)))))
+   (sh-ev (suc (c (inr tt))) (cum (B n (\ j -> c (inl j)))) (CT.delta-deg n (\ j -> c (inl j))) (P n (\ j -> c (inl j)))
+     (cumB-ev n (\ j -> c (inl j)))) } ;
+-- T i = dh_i from delta + 1 on
+T-ev : (n : Nat) (c : Ps.Fin n -> Nat) (i : Ps.Fin n) -> EvConst (T n c i) (suc (CT.delta-deg n c)) (dh n c i) = split {
+ zero -> \ c i -> efq i ;
+ suc n | r -> \ c -> split {
+  inl i -> ev-cong (CT.box (suc (c (inr tt))) (T n (\ j -> c (inl j)) i)) (T (suc n) c (inl i))
+   (plus (c (inr tt)) (suc (CT.delta-deg n (\ j -> c (inl j))))) (suc (CT.delta-deg (suc n) c)) (dh (suc n) c (inl i))
+   (\ e -> sym (upto-rec n (lone-ind n (\ j -> c (inl j)) i) e (c (inr tt))))
+   (thr (c (inr tt)) (CT.delta-deg n (\ j -> c (inl j))))
+   (box-ev (c (inr tt)) (T n (\ j -> c (inl j)) i) (suc (CT.delta-deg n (\ j -> c (inl j)))) (dh n (\ j -> c (inl j)) i)
+     (r (\ j -> c (inl j)) i)) ;
+  inr t -> T-ev-last n c t } } ;
+-- [QT] II.5.3: #{alpha : |alpha| = d, Div(X^alpha) = {i}} = dh_i for d >= delta + 1
+count-lonely (n : Nat) (c : Ps.Fin n -> Nat) (i : Ps.Fin n) (a : Nat) :
+ Id Nat (S n (suc (plus a (CT.delta-deg n c))) (lone-ind n c i)) (dh n c i) =
+ trans (ap (\ e -> T n c i e) (sym (plus-suc a (CT.delta-deg n c)))) (T-ev n c i a) ;
