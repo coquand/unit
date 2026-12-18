@@ -1,0 +1,216 @@
+-- [QT] II.1.5 proof, m.txt 4596: "La suite (p_1 X_1^d_1, .., p_n X_n^d_n)
+-- est régulière", in k[p][X] = k[p_1..p_n][X_1..X_n], k any commutative
+-- ring, any degrees d_i = c_i + 1.
+--
+-- The book states it without proof.  Proof (the w-trick of II.1.4, m.txt
+-- 4581-4585, with no other coefficients):
+-- (1) In the tower k[p][X], one element per indeterminate: p_i^(d_i+1)
+--     for p_i, then X_i - p_i.  Each has a coefficient 1 in its last
+--     indeterminate, so the list, in the order of the tower, is regular
+--     (Elementary.tower).
+-- (2) Every element of the list is homogeneous of positive total degree
+--     (GradedTower), so I.3.4 moves the p_i^(d_i+1) to the end:
+--     X - p, p^(d+1) is regular (Graded.Select).
+-- (3) Modulo J = <X - p>: X_i = p_i, so p_i^(d_i+1) = p_i X_i^(d_i) (cong-P);
+--     hence X - p, p X^D is regular (regL-cong).
+-- (4) p_i X_i^(d_i) is homogeneous of degree d_i + 1: I.3.4 again moves
+--     X - p to the end, and I.3.3 i keeps the prefix p X^D (regular).
+-- Then Bridge.regseq reads it degreewise (StrandExact.RegSeq).
+-- The form p_i X_i^(d_i) is Standard's coefficient vector p_i [g = d_i e_i]
+-- read in k[p][X] (form-std: equal coefficients, Tower.E-ext).
+level l ; open Ring[l] ; open Poly[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ;
+module TG = TrueGrade[l] ;
+module GR = Graded[l] ; module GT = GradedTower[l] ; module EL = Elementary[l] ;
+open Lists[l] ; open Monomials[l] ; open GenericIndex[l] ; open GenericRing[l] ;
+
+-- a test moving every term of a list leaves the whole list at the back
+module FilterBack (T : U l) (q : T -> Plus Top Top) {
+ module F = Filter[T,q] ;
+ all-move-back : (xs : List T) -> ((t : T) -> Elem t xs -> Id (Plus Top Top) (q t) (inr tt)) -> Id (List T) (F.back xs) xs = split {
+  nil -> \ h -> refl nil ;
+  cons x xs | r -> \ h -> trans (ap (\ b -> F.selB b x (F.back xs)) (h x (inl (refl x)))) (ap (\ u -> cons x u) (r (\ t e -> h t (inr e)))) } ;
+} ;
+
+-- powers of a homogeneous element of degree 1
+pw-hom (A : CRing) (setA : Pr.isSet A.R) (G : GR.Graded[A]) (x : A.R) (hx : GR.Laws[A,setA,G].Hm (suc zero) x) :
+ (h : Nat) -> GR.Laws[A,setA,G].Hm h (pw A x h) = split {
+ zero -> G.one-hom ;
+ suc h | r -> GR.Laws[A,setA,G].hom-mul (suc zero) h x (pw A x h) hx r } ;
+
+-- congruences modulo an ideal J
+module Congruence (E : CRing) (setE : Pr.isSet E.R) (J : RegList[l].Over[E,setE].Ideal) {
+ module RE = RegList[l].Over[E,setE] ; module LE = RL[E] ;
+ Cg (x y : E.R) : U l = RE.Cong J x y ;
+ cg-eq (x y : E.R) (h : Id E.R x y) : Cg x y = (E.z,J.in-zero,trans (LE.zl x) h) ;
+ cg-trans (x y w : E.R) (c : Cg x y) (c1 : Cg y w) : Cg x w =
+  (E.add c1.1 c.1,J.in-add c1.1 c.1 c1.2.1 c.2.1,trans (sym (E.addA c1.1 c.1 x)) (trans (ap (E.add c1.1) c.2.2) c1.2.2)) ;
+ cg-mul (u x y : E.R) (c : Cg x y) : Cg (E.mul u x) (E.mul u y) =
+  (E.mul u c.1,J.in-mul u c.1 c.2.1,trans (sym (E.dist u c.1 x)) (ap (E.mul u) c.2.2)) ;
+ cg-mulr (u x y : E.R) (c : Cg x y) : Cg (E.mul x u) (E.mul y u) =
+  (E.mul c.1 u,RE.in-eq J (E.mul u c.1) (E.mul c.1 u) (E.mulC u c.1) (J.in-mul u c.1 c.2.1),
+   trans (sym (LE.dist-left c.1 x u)) (ap (\ t -> E.mul t u) c.2.2)) ;
+ cg-pw (x y : E.R) (c : Cg x y) : (h : Nat) -> Cg (pw E x h) (pw E y h) = split {
+  zero -> cg-eq E.o E.o (refl E.o) ;
+  suc h | r -> cg-trans (E.mul x (pw E x h)) (E.mul y (pw E x h)) (E.mul y (pw E y h))
+   (cg-mulr (pw E x h) x y c) (cg-mul y (pw E x h) (pw E y h) r) } ;
+ -- a member of a list is in the ideal it generates over I
+ elem-in : (xs : List E.R) (I : RE.Ideal) (x : E.R) -> Elem x xs -> (RE.plusL xs I).In x = split {
+  nil -> \ I x e -> efq e ;
+  cons y ys | r -> \ I x -> split {
+   inl e -> RE.plusL-base ys (RE.plusI I y) x (RE.in-eq (RE.plusI I y) y x (sym e) (RE.gen-in I y)) ;
+   inr e -> r (RE.plusI I y) x e } } ;
+} ;
+
+module Over (K : CRing) (setK : Pr.isSet K.R) (n : Nat) (c : Ps.Fin n -> Nat) {
+ K0 : TG.RD = (K,setK) ;
+ CR : CRing = (TG.ext n K0).1 ;
+ setCR : Pr.isSet CR.R = (TG.ext n K0).2 ;
+ CD : TG.RD = (CR,setCR) ;
+ E : CRing = (TG.ext n CD).1 ;
+ setE : Pr.isSet E.R = (TG.ext n CD).2 ;
+ module B = Bridge[l].Over[CR,setCR,n] ;
+ module RC = RegList[l].Over[CR,setCR] ;
+ module RE = RegList[l].Over[E,setE] ;
+ module CF = Count[l].Forms[n,c] ;
+ -- p_i, the indeterminates of k[p]; P_i = p_i X_i^(d_i) (Standard)
+ gp (i : Ps.Fin n) : CR.R = GenericP[l].Over[K0].gen n i ;
+ module SD = Standard[l].Over[CR,n,c,gp] ;
+ Pstd (i : Ps.Fin n) : E.R = B.form (CF.D i) (SD.P i) ;
+ p (i : Ps.Fin n) : CR.R = varAt n K0 i ;
+ inE (x : CR.R) : E.R = (TG.incl n CD).1 x ;
+ Xv (i : Ps.Fin n) : E.R = varAt n CD i ;
+ -- gradings: total degree
+ G0 : GR.Graded[K] = GT.Trivial[K,setK].graded ;
+ GC : GR.Graded[CR] = GT.tower n K0 G0 ;
+ GE : GR.Graded[E] = GT.tower n CD GC ;
+ module HE = GR.Laws[E,setE,GE] ;
+
+ -- the form P_i is p_i X_i^(d_i)
+ form-mono (i : Ps.Fin n) : Id E.R (Pstd i) (B.TW.monoC n (gp i) (Standard[l].power n i (CF.D i))) =
+  B.TW.E-ext n (Pstd i) (B.TW.monoC n (gp i) (Standard[l].power n i (CF.D i))) (\ a -> calc CR.R {
+   B.TW.coefE n (Pstd i) a
+    =< B.TW.coef-iota n (N n (CF.D i)) (dec n (CF.D i)) (SD.P i) a
+    > B.S.sum (N n (CF.D i)) (\ g -> CR.mul (SD.P i g) (B.K.dE n (dec n (CF.D i) g) a))
+    =< B.S.sum-cong (N n (CF.D i)) _ (\ g -> CR.mul (gp i) (CR.mul (B.K.dE n (Standard[l].power n i (CF.D i)) (dec n (CF.D i) g)) (B.K.dE n (dec n (CF.D i) g) a)))
+        (\ g -> sym (CR.mulA (gp i) (B.K.dE n (Standard[l].power n i (CF.D i)) (dec n (CF.D i) g)) (B.K.dE n (dec n (CF.D i) g) a)))
+    > B.S.sum (N n (CF.D i)) (\ g -> CR.mul (gp i) (CR.mul (B.K.dE n (Standard[l].power n i (CF.D i)) (dec n (CF.D i) g)) (B.K.dE n (dec n (CF.D i) g) a)))
+    =< B.S.sum-scale (gp i) (N n (CF.D i)) (\ g -> CR.mul (B.K.dE n (Standard[l].power n i (CF.D i)) (dec n (CF.D i) g)) (B.K.dE n (dec n (CF.D i) g) a))
+    > CR.mul (gp i) (B.S.sum (N n (CF.D i)) (\ g -> CR.mul (B.K.dE n (Standard[l].power n i (CF.D i)) (dec n (CF.D i) g)) (B.K.dE n (dec n (CF.D i) g) a)))
+    =< ap (CR.mul (gp i)) (B.K.delta-mon n (CF.D i) (Standard[l].power n i (CF.D i)) (Standard[l].power-deg n i (CF.D i)) (\ y -> B.K.dE n y a))
+    > CR.mul (gp i) (B.K.dE n (Standard[l].power n i (CF.D i)) a)
+    =< sym (B.TW.E-mono n (gp i) (Standard[l].power n i (CF.D i)) a)
+    > B.TW.coefE n (B.TW.monoC n (gp i) (Standard[l].power n i (CF.D i))) a }) ;
+ form-std (i : Ps.Fin n) : Id E.R (Pstd i) (E.mul (inE (p i)) (pw E (Xv i) (CF.D i))) = calc E.R {
+  Pstd i =< form-mono i > B.TW.monoC n (gp i) (Standard[l].power n i (CF.D i))
+   =< ap (B.TW.monoC n (gp i)) (Specialise[l].power-unit n i (CF.D i)) > B.TW.monoC n (gp i) (unitE n i (CF.D i))
+   =< Mono[CD].monoC-unit n (gp i) i (CF.D i) > E.mul (inE (gp i)) (pw E (Xv i) (CF.D i))
+   =< ap (\ x -> E.mul (inE x) (pw E (Xv i) (CF.D i))) (Specialise[l].gen-var K0 n i) > E.mul (inE (p i)) (pw E (Xv i) (CF.D i)) } ;
+
+ -- (1) the elementary sequence, in the order of the tower
+ hgt (i : Ps.Fin n) : Nat = suc (CF.D i) ;
+ powV (i : Ps.Fin n) : CR.R = pw CR (p i) (hgt i) ;
+ T : U l = Plus (Ps.Fin n) (Ps.Fin n) ;
+ fE : T -> E.R = split { inl i -> inE (powV i) ; inr i -> linL CD n p i } ;
+ Ls : List T = mapL (\ i -> inl i) (finL n) ;
+ Rs : List T = mapL (\ i -> inr i) (finL n) ;
+ ts0 : List T = app Ls Rs ;
+ J0C (j : Ps.Fin zero) : K.R = efq j ;
+ J0E (j : Ps.Fin zero) : CR.R = efq j ;
+ reg-C : RC.RegL (toL CR.R n powV) RC.zeroI =
+  RC.regL-equiv (toL CR.R n powV) (RegGen[l].Over[TG.ext n K0].GenI zero (TG.img n K0 zero J0C)) RC.zeroI
+   (RegGen[l].Over[TG.ext n K0].zero-equiv (TG.img n K0 zero J0C))
+   (subst (\ xs -> RC.RegL xs (RegGen[l].Over[TG.ext n K0].GenI zero (TG.img n K0 zero J0C))) (towerL-pow K0 n hgt)
+    (EL.tower K0 n (powTops K0 n hgt) nil zero J0C tt)) ;
+ list0 : Id (List E.R) (app (mapL (TG.incl n CD).1 (toL CR.R n powV)) (toL E.R n (linL CD n p))) (mapL fE ts0) =
+  trans (Ps.cong2 (List E.R) (\ u v -> app u v)
+    (mapL (TG.incl n CD).1 (toL CR.R n powV)) (mapL (\ j -> fE (inl j)) (finL n))
+    (toL E.R n (linL CD n p)) (mapL (\ i -> fE (inr i)) (finL n))
+    (trans (ap {List CR.R} {List E.R} (mapL (TG.incl n CD).1) (toL-fin n powV)) (map-map (TG.incl n CD).1 powV (finL n)))
+    (toL-fin n (linL CD n p)))
+   (sym (trans (map-app fE Ls Rs)
+     (Ps.cong2 (List E.R) (\ u v -> app u v) _ _ _ _ (map-map fE (\ j -> inl j) (finL n)) (map-map fE (\ i -> inr i) (finL n))))) ;
+ reg-E : RE.RegL (mapL fE ts0) RE.zeroI =
+  subst (\ xs -> RE.RegL xs RE.zeroI) list0
+   (RE.regL-equiv (app (mapL (TG.incl n CD).1 (toL CR.R n powV)) (toL E.R n (linL CD n p)))
+     (RegGen[l].Over[TG.ext n CD].GenI zero (TG.img n CD zero J0E)) RE.zeroI
+     (RegGen[l].Over[TG.ext n CD].zero-equiv (TG.img n CD zero J0E))
+     (subst (\ xs -> RE.RegL xs (RegGen[l].Over[TG.ext n CD].GenI zero (TG.img n CD zero J0E))) (towerL-lin CD n p (toL CR.R n powV))
+      (EL.tower CD n (linTops CD n p) (toL CR.R n powV) zero J0E
+       (RC.regL-equiv (toL CR.R n powV) RC.zeroI (RegGen[l].Over[CD].GenI zero J0E)
+         ((RegGen[l].Over[CD].zero-equiv J0E).2,(RegGen[l].Over[CD].zero-equiv J0E).1) reg-C)))) ;
+
+ -- (2) degrees; the left terms move to the end
+ p-hom (i : Ps.Fin n) : GR.Laws[CR,setCR,GC].Hm (suc zero) (p i) = var-hom n K0 G0 i ;
+ hf : (t : T) -> (e : Nat) * HE.Hm (suc e) (fE t) = split {
+  inl i -> (CF.D i,incl-hom n CD GC (hgt i) (powV i) (pw-hom CR setCR GC (p i) (p-hom i) (hgt i))) ;
+  inr i -> (zero,HE.hom-add (suc zero) (Xv i) (E.neg (inE (p i))) (var-hom n CD GC i)
+   (HE.hom-neg (suc zero) (inE (p i)) (incl-hom n CD GC (suc zero) (p i) (p-hom i)))) } ;
+ qT : T -> Plus Top Top = split { inl i -> inr tt ; inr i -> inl tt } ;
+ module FT = Filter[T,qT] ;
+ move-tag : (xs : List (Ps.Fin n)) (t : T) -> Elem t (mapL (\ i -> inl i) xs) -> Id (Plus Top Top) (qT t) (inr tt) = split {
+  nil -> \ t e -> efq e ;
+  cons x xs | r -> \ t -> split { inl e -> ap qT e ; inr e -> r t e } } ;
+ keep-tag : (xs : List (Ps.Fin n)) (t : T) -> Elem t (mapL (\ i -> inr i) xs) -> Id (Plus Top Top) (qT t) (inl tt) = split {
+  nil -> \ t e -> efq e ;
+  cons x xs | r -> \ t -> split { inl e -> ap qT e ; inr e -> r t e } } ;
+ front0 : Id (List T) (FT.front ts0) Rs =
+  trans (FT.front-app Ls Rs)
+   (Ps.cong2 (List T) (\ u v -> app u v) _ _ _ _ (FT.all-move Ls (move-tag (finL n))) (FT.all-keep-front Rs (keep-tag (finL n)))) ;
+ back0 : Id (List T) (FT.back ts0) Ls =
+  trans (FT.back-app Ls Rs)
+   (trans (Ps.cong2 (List T) (\ u v -> app u v) _ _ _ _ (FilterBack[T,qT].all-move-back Ls (move-tag (finL n))) (FT.all-keep Rs (keep-tag (finL n))))
+    (app-nil Ls)) ;
+ module S1 = HE.Select[T,fE,hf,qT] ;
+ reg-part : RE.RegL (app (mapL fE Rs) (mapL fE Ls)) RE.zeroI =
+  subst (\ xs -> RE.RegL (app (mapL fE xs) (mapL fE Ls)) RE.zeroI) front0
+   (subst (\ xs -> RE.RegL (app (mapL fE (FT.front ts0)) (mapL fE xs)) RE.zeroI) back0
+    (S1.partition ts0 RE.zeroI HE.hom-zeroI reg-E)) ;
+ regA : RE.RegL (mapL fE Rs) RE.zeroI = RE.prefix (mapL fE Rs) (mapL fE Ls) RE.zeroI reg-part ;
+ regB : RE.RegL (mapL fE Ls) (RE.plusL (mapL fE Rs) RE.zeroI) = (RE.regL-app (mapL fE Rs) (mapL fE Ls) RE.zeroI reg-part).2 ;
+
+ -- (3) modulo J = <X - p>
+ J : RE.Ideal = RE.plusL (mapL fE Rs) RE.zeroI ;
+ module CG = Congruence[E,setE,J] ;
+ lin-in (i : Ps.Fin n) : J.In (linL CD n p i) =
+  CG.elem-in (mapL fE Rs) RE.zeroI (fE (inr i))
+   (elem-map fE (inr i) Rs (elem-map {Ps.Fin n} {T} (\ i1 -> inr i1) i (finL n) (elem-finL n i))) ;
+ -- p_i = X_i modulo J
+ cg-p (i : Ps.Fin n) : CG.Cg (inE (p i)) (Xv i) = (linL CD n p i,lin-in i,RE.sub-add (Xv i) (inE (p i))) ;
+ -- p_i^(d_i+1) = p_i X_i^(d_i) modulo J
+ cong-P (i : Ps.Fin n) : CG.Cg (fE (inl i)) (Pstd i) =
+  CG.cg-trans (fE (inl i)) (E.mul (inE (p i)) (pw E (inE (p i)) (CF.D i))) (Pstd i)
+   (CG.cg-eq (fE (inl i)) (E.mul (inE (p i)) (pw E (inE (p i)) (CF.D i))) (hom-pw CR E (TG.incl n CD) (p i) (hgt i)))
+   (CG.cg-trans (E.mul (inE (p i)) (pw E (inE (p i)) (CF.D i))) (E.mul (inE (p i)) (pw E (Xv i) (CF.D i))) (Pstd i)
+    (CG.cg-mul (inE (p i)) (pw E (inE (p i)) (CF.D i)) (pw E (Xv i) (CF.D i)) (CG.cg-pw (inE (p i)) (Xv i) (cg-p i) (CF.D i)))
+    (CG.cg-eq (E.mul (inE (p i)) (pw E (Xv i) (CF.D i))) (Pstd i) (sym (form-std i)))) ;
+ Ls-list : Id (List E.R) (mapL fE Ls) (mapL (\ i -> fE (inl i)) (finL n)) = map-map fE (\ i -> inl i) (finL n) ;
+ regP : RE.RegL (mapL Pstd (finL n)) J =
+  RE.regL-cong (Ps.Fin n) (\ i -> fE (inl i)) Pstd J cong-P (finL n) J (RE.le-refl J) (subst (\ xs -> RE.RegL xs J) Ls-list regB) ;
+
+ -- (4) the forms first
+ Pstd-hom (i : Ps.Fin n) : HE.Hm (suc (CF.D i)) (Pstd i) =
+  subst (HE.Hm (suc (CF.D i))) (sym (form-std i))
+   (HE.hom-mul (suc zero) (CF.D i) (inE (p i)) (pw E (Xv i) (CF.D i)) (incl-hom n CD GC (suc zero) (p i) (p-hom i))
+    (pw-hom E setE GE (Xv i) (var-hom n CD GC i) (CF.D i))) ;
+ f2 : T -> E.R = split { inl i -> linL CD n p i ; inr i -> Pstd i } ;
+ hf2 : (t : T) -> (e : Nat) * HE.Hm (suc e) (f2 t) = split { inl i -> hf (inr i) ; inr i -> (CF.D i,Pstd-hom i) } ;
+ module S2 = HE.Select[T,f2,hf2,qT] ;
+ list2 : Id (List E.R) (app (mapL fE Rs) (mapL Pstd (finL n))) (mapL f2 ts0) =
+  sym (trans (map-app f2 Ls Rs)
+   (Ps.cong2 (List E.R) (\ u v -> app u v) _ _ _ _
+    (trans (map-map f2 (\ i -> inl i) (finL n)) (sym (map-map fE (\ i -> inr i) (finL n))))
+    (map-map f2 (\ i -> inr i) (finL n)))) ;
+ regF : RE.RegL (mapL Pstd (finL n)) RE.zeroI =
+  subst (\ xs -> RE.RegL xs RE.zeroI) (map-map f2 (\ i -> inr i) (finL n))
+   (subst (\ xs -> RE.RegL (mapL f2 xs) RE.zeroI) front0
+    (RE.prefix (mapL f2 (FT.front ts0)) (mapL f2 (FT.back ts0)) RE.zeroI
+     (S2.partition ts0 RE.zeroI HE.hom-zeroI
+      (subst (\ xs -> RE.RegL xs RE.zeroI) list2
+       (RE.app-regL (mapL fE Rs) (mapL Pstd (finL n)) RE.zeroI regA regP))))) ;
+ -- [QT] II.1.5 proof: p_1 X_1^(d_1), .., p_n X_n^(d_n) is a regular sequence of k[p][X]
+ regular : B.BookReg n CF.D SD.P =
+  RegGen[l].ToBridge[CR,setCR,n].bridge n Pstd (subst (\ xs -> RE.RegL xs RE.zeroI) (sym (toL-fin n Pstd)) regF) ;
+ -- read degreewise (the hypothesis RegStd of Normal.Main)
+ regseq : B.SE.RegSeq n CF.D SD.P = B.regseq n CF.D SD.P regular ;
+} ;
