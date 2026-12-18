@@ -1,0 +1,365 @@
+-- [QT] VI.3.1, VI.3.2 (m.txt 14581-14670): the height H0, read on the
+-- monomials of degree delta, and its decrease by one along a move.
+--
+-- Format D = (c_1 + 1, .., c_n + 1), n = T + 1 variables, delta = sum c_k.
+-- The circular order of the variables (VI.1.1: X_i is followed by X_(i+1),
+-- X_n by X_1) is the order of Fin (T + 1) closed up: next (inl j) = sh j
+-- (the index after inl j, Shift), next (last) = first.  A move at i
+-- (VI.2.1: x |-> x - e_i, x = alpha - (D - 1)) sends X^gamma X_i to
+-- X^gamma X_(next i).
+--
+-- The book writes x = sum b_j e_j with b_j >= 0 and min b = 0 (a positive
+-- writing on the e_j = eps_j - eps_(j+1)); then b_j = M - T_j with
+--   T_j = (sum of the alpha_k, k after j) + (sum of the c_k, k <= j)
+-- (in N: the book's a_j = -(x_(j+1) + .. + x_n) is T_j - delta) and M the
+-- maximum of the T_j, and H0 = sum_j (M - T_j).  We take this as the
+-- definition (Hm), all in N.
+--
+-- Proof of VI.3.2 (step), alpha = X^gamma X_i of degree delta, i in Div:
+-- * T(X^gamma X_k)_j = T(X^gamma)_j + [k after j] (tm-move).
+-- * i not last: [sh j0 after j] = [inl j0 after j] + [j = inl j0]
+--   (after-sh): the move adds 1 to T_i only.  i last: next = first,
+--   after nothing, and [last after j] + [j = last] = 1: the move takes 1
+--   from every T_j but T_last, i.e. T' + 1 = T + [. = last].
+-- * the raised entry is not a maximum (steep): if i = sh j, T_(inl j) +
+--   c_i = T_i + alpha_i (consecutive), and alpha_i >= c_i + 1 gives T_(inl j)
+--   >= T_i + 1; if i = first, T_first + alpha_first = delta + c_first
+--   (first-sum) and T_last = delta.
+-- * Generic facts on f : Fin n -> N with H(f) = sum_j (max f - f_j):
+--   raising a non-maximal entry by one lowers H by one (raise), adding one
+--   everywhere does not change H (shift).
+level l ; open Ring[l] ;
+module Ps = Presentations[l] ;
+open Monomials[l] ;
+module DV = Divisibility[l] ; module SD = Standard[l] ; module SH = Shift[l] ; module CT = Count[l] ;
+module CM = CriticalMinors[l] ; module EH = ExteriorHomogeneous[l] ;
+module F = Axioms[l].FunExtLemmas[fe @l] ;
+
+---------------------------------------------------------------------
+-- N: truncated subtraction, maximum, sums
+
+-- m - x (0 if x > m)
+sub : Nat -> Nat -> Nat = split {
+ zero -> \ x -> zero ;
+ suc m | r -> split { zero -> suc m ; suc x -> r x } } ;
+sub-zero : (m : Nat) -> Id Nat (sub m zero) m = split { zero -> refl zero ; suc m -> refl (suc m) } ;
+sub-plus : (x k : Nat) -> Id Nat (sub (plus x k) x) k = split {
+ zero -> \ k -> sub-zero k ;
+ suc x | r -> \ k -> r k } ;
+-- x <= m gives x + (m - x) = m
+sub-le (x m : Nat) (h : DV.Le x m) : Id Nat (plus x (sub m x)) m = calc Nat {
+ plus x (sub m x) =< ap (\ y -> plus x (sub y x)) (sym h.2) > plus x (sub (plus x h.1) x)
+  =< ap (plus x) (sub-plus x h.1) > plus x h.1 =< h.2 > m } ;
+le-of-suc (x m : Nat) (h : DV.Le (suc x) m) : DV.Le x m = (suc h.1,trans (plus-suc x h.1) h.2) ;
+-- x + 1 <= m gives (m - (x + 1)) + 1 = m - x
+sub-suc (x m : Nat) (h : DV.Le (suc x) m) : Id Nat (suc (sub m (suc x))) (sub m x) =
+ EH.plus-cancel-left x (suc (sub m (suc x))) (sub m x)
+  (trans (plus-suc x (sub m (suc x))) (trans (sub-le (suc x) m h) (sym (sub-le x m (le-of-suc x m h))))) ;
+
+plus-one (a : Nat) : Id Nat (plus a (suc zero)) (suc a) = trans (plus-suc a zero) (ap (\ k -> suc k) (plus-zero a)) ;
+le-zero (b : Nat) : DV.Le zero b = (b,refl b) ;
+le-suc (a b : Nat) (h : DV.Le a b) : DV.Le (suc a) (suc b) = (h.1,ap (\ k -> suc k) h.2) ;
+le-trans (a b c : Nat) (h : DV.Le a b) (h1 : DV.Le b c) : DV.Le a c =
+ (plus h.1 h1.1,trans (sym (plus-assoc a h.1 h1.1)) (trans (ap (\ k -> plus k h1.1) h.2) h1.2)) ;
+le-plus (a k : Nat) : DV.Le a (plus a k) = (k,refl (plus a k)) ;
+le-antisym (a b : Nat) (h : DV.Le a b) (h1 : DV.Le b a) : Id Nat a b =
+ trans (sym (plus-zero a)) (trans (ap (plus a) (sym (CM.zero-of-plus h1.1 h.1
+   (trans (plus-comm h1.1 h.1) (CM.slack-zero a (plus h.1 h1.1) (trans (sym (plus-assoc a h.1 h1.1))
+     (trans (ap (\ k -> plus k h1.1) h.2) h1.2)))))))
+  h.2) ;
+
+max2 : Nat -> Nat -> Nat = split {
+ zero -> \ b -> b ;
+ suc a | r -> split { zero -> suc a ; suc b -> suc (r b) } } ;
+le-max-l : (a b : Nat) -> DV.Le a (max2 a b) = split {
+ zero -> \ b -> le-zero b ;
+ suc a | r -> split { zero -> (zero,plus-zero (suc a)) ; suc b -> le-suc a (max2 a b) (r b) } } ;
+le-max-r : (a b : Nat) -> DV.Le b (max2 a b) = split {
+ zero -> \ b -> (zero,plus-zero b) ;
+ suc a | r -> split { zero -> le-zero (suc a) ; suc b -> le-suc b (max2 a b) (r b) } } ;
+le-pred (a b : Nat) (h : DV.Le (suc a) (suc b)) : DV.Le a b = (h.1,suc-inj h.2) ;
+max-lub-z (b B : Nat) (hb : DV.Le b B) : DV.Le (max2 zero b) B = hb ;
+max-lub : (a b B : Nat) -> DV.Le a B -> DV.Le b B -> DV.Le (max2 a b) B = split {
+ zero -> \ b B ha hb -> hb ;
+ suc a | r -> split {
+  zero -> \ B ha hb -> ha ;
+  suc b -> split {
+   zero -> \ ha hb -> efq (suc-zero (plus a ha.1) ha.2) ;
+   suc B -> \ ha hb -> le-suc (max2 a b) B (r b B (le-pred a B ha) (le-pred b B hb)) } } } ;
+-- the maximum is one of the two
+Either (a b : Nat) : U l = Plus (Id Nat (max2 a b) a) (Id Nat (max2 a b) b) ;
+either-suc (a b : Nat) : Either a b -> Either (suc a) (suc b) = split {
+ inl e -> inl (ap (\ k -> suc k) e) ; inr e -> inr (ap (\ k -> suc k) e) } ;
+either : (a b : Nat) -> Either a b = split {
+ zero -> \ b -> inr (refl b) ;
+ suc a | r -> split { zero -> inl (refl (suc a)) ; suc b -> either-suc a b (r b) } } ;
+
+-- the maximum of f : Fin n -> N
+mx : (n : Nat) -> (Ps.Fin n -> Nat) -> Nat = split {
+ zero -> \ f -> zero ;
+ suc n | r -> \ f -> max2 (r (\ j -> f (inl j))) (f (inr tt)) } ;
+le-mx : (n : Nat) (f : Ps.Fin n -> Nat) (j : Ps.Fin n) -> DV.Le (f j) (mx n f) = split {
+ zero -> \ f j -> efq j ;
+ suc n | r -> \ f -> split {
+  inl j -> le-trans (f (inl j)) (mx n (\ i -> f (inl i))) (mx (suc n) f) (r (\ i -> f (inl i)) j)
+   (le-max-l (mx n (\ i -> f (inl i))) (f (inr tt))) ;
+  inr t -> DV.top-case (\ t1 -> DV.Le (f (inr t1)) (mx (suc n) f)) (le-max-r (mx n (\ i -> f (inl i))) (f (inr tt))) t } } ;
+mx-lub : (n : Nat) (f : Ps.Fin n -> Nat) (B : Nat) -> ((j : Ps.Fin n) -> DV.Le (f j) B) -> DV.Le (mx n f) B = split {
+ zero -> \ f B h -> le-zero B ;
+ suc n | r -> \ f B h -> max-lub (mx n (\ i -> f (inl i))) (f (inr tt)) B (r (\ i -> f (inl i)) B (\ j -> h (inl j))) (h (inr tt)) } ;
+-- max (f + 1) = max f + 1
+mx-suc : (n : Nat) (f : Ps.Fin (suc n) -> Nat) -> Id Nat (mx (suc n) (\ j -> suc (f j))) (suc (mx (suc n) f)) = split {
+ zero -> \ f -> refl (suc (f (inr tt))) ;
+ suc n | r -> \ f -> ap (\ k -> max2 k (suc (f (inr tt)))) (r (\ j -> f (inl j))) } ;
+
+-- the point mass [j = i]
+pt : (n : Nat) -> Ps.Fin n -> Ps.Fin n -> Nat = split {
+ zero -> \ i j -> zero ;
+ suc n | r -> split {
+  inl i -> split { inl j -> r i j ; inr t -> zero } ;
+  inr s -> split { inl j -> zero ; inr t -> suc zero } } } ;
+-- sums (Count.delta-deg is the sum of a family of natural numbers)
+sum-add : (n : Nat) (f g : Ps.Fin n -> Nat) ->
+ Id Nat (CT.delta-deg n (\ j -> plus (f j) (g j))) (plus (CT.delta-deg n f) (CT.delta-deg n g)) = split {
+ zero -> \ f g -> refl zero ;
+ suc n | r -> \ f g -> trans (ap (\ k -> plus k (plus (f (inr tt)) (g (inr tt)))) (r (\ j -> f (inl j)) (\ j -> g (inl j))))
+  (Count[l].plus-four (CT.delta-deg n (\ j -> f (inl j))) (CT.delta-deg n (\ j -> g (inl j))) (f (inr tt)) (g (inr tt))) } ;
+sum-zero : (n : Nat) -> Id Nat (CT.delta-deg n (\ j -> zero)) zero = split {
+ zero -> refl zero ; suc n | r -> trans (plus-zero (CT.delta-deg n (\ j -> zero))) r } ;
+sum-pt : (n : Nat) (i : Ps.Fin n) -> Id Nat (CT.delta-deg n (pt n i)) (suc zero) = split {
+ zero -> \ i -> efq i ;
+ suc n | r -> split {
+  inl i -> trans (plus-zero (CT.delta-deg n (pt n i))) (r i) ;
+  inr s -> ap (\ k -> plus k (suc zero)) (sum-zero n) } } ;
+
+-- the height: H(f) = sum_j (max f - f_j)
+Hgt (n : Nat) (f : Ps.Fin n -> Nat) : Nat = CT.delta-deg n (\ j -> sub (mx n f) (f j)) ;
+-- [j = i] is 1 at i, 0 elsewhere
+pt-at : (n : Nat) (i : Ps.Fin n) -> Id Nat (pt n i i) (suc zero) = split {
+ zero -> \ i -> efq i ;
+ suc n | r -> split { inl i -> r i ; inr t -> refl (suc zero) } } ;
+pt-off : (n : Nat) (i j : Ps.Fin n) -> Not (Id (Ps.Fin n) j i) -> Id Nat (pt n i j) zero = split {
+ zero -> \ i j ne -> efq i ;
+ suc n | r -> split {
+  inl i -> split { inl j -> \ ne -> r i j (\ e -> ne (ap (\ x -> inl x) e)) ; inr t -> \ ne -> refl zero } ;
+  inr s -> split { inl j -> \ ne -> refl zero ; inr t -> \ ne -> efq (ne (ap (\ x -> inr x) (top-eq t s))) } } } ;
+
+-- raising a non-maximal entry by one lowers the height by one
+module Raise (n : Nat) (f : Ps.Fin n -> Nat) (i k : Ps.Fin n) (hk : DV.Le (suc (f i)) (f k)) {
+ f1 (j : Ps.Fin n) : Nat = plus (f j) (pt n i j) ;
+ M : Nat = mx n f ;
+ at-i : Id Nat (f1 i) (suc (f i)) = trans (ap (plus (f i)) (pt-at n i)) (plus-one (f i)) ;
+ hi : DV.Le (suc (f i)) M = le-trans (suc (f i)) (f k) M hk (le-mx n f k) ;
+ le-i : DV.Le (f1 i) M = subst (\ y -> DV.Le y M) (sym at-i) hi ;
+ below-c (j : Ps.Fin n) : DV.FinDec n j i -> DV.Le (f1 j) M = split {
+  inl e -> subst (\ x -> DV.Le (f1 x) M) (sym e) le-i ;
+  inr ne -> subst (\ y -> DV.Le y M) (sym (trans (ap (plus (f j)) (pt-off n i j ne)) (plus-zero (f j)))) (le-mx n f j) } ;
+ same-max : Id Nat (mx n f1) M =
+  le-antisym (mx n f1) M (mx-lub n f1 M (\ j -> below-c j (DV.fin-dec n j i)))
+   (mx-lub n f (mx n f1) (\ j -> le-trans (f j) (f1 j) (mx n f1) (le-plus (f j) (pt n i j)) (le-mx n f1 j))) ;
+ point-c (j : Ps.Fin n) : DV.FinDec n j i -> Id Nat (plus (sub M (f1 j)) (pt n i j)) (sub M (f j)) = split {
+  inl e -> subst (\ x -> Id Nat (plus (sub M (f1 x)) (pt n i x)) (sub M (f x))) (sym e) (calc Nat {
+   plus (sub M (f1 i)) (pt n i i) =< Ps.cong2 Nat plus _ _ _ _ (ap (sub M) at-i) (pt-at n i)
+    > plus (sub M (suc (f i))) (suc zero) =< plus-one (sub M (suc (f i)))
+    > suc (sub M (suc (f i))) =< sub-suc (f i) M hi > sub M (f i) }) ;
+  inr ne -> trans (ap (plus (sub M (f1 j))) (pt-off n i j ne))
+   (trans (plus-zero (sub M (f1 j))) (ap (sub M) (trans (ap (plus (f j)) (pt-off n i j ne)) (plus-zero (f j))))) } ;
+ result : Id Nat (suc (Hgt n f1)) (Hgt n f) = calc Nat {
+  suc (Hgt n f1) =< sym (plus-one (Hgt n f1)) > plus (Hgt n f1) (suc zero)
+   =< ap (plus (Hgt n f1)) (sym (sum-pt n i)) > plus (Hgt n f1) (CT.delta-deg n (pt n i))
+   =< sym (sum-add n (\ j -> sub (mx n f1) (f1 j)) (pt n i)) > CT.delta-deg n (\ j -> plus (sub (mx n f1) (f1 j)) (pt n i j))
+   =< ap (CT.delta-deg n) (F.funext (Ps.Fin n) (\ j -> Nat) (\ j -> plus (sub (mx n f1) (f1 j)) (pt n i j)) (\ j -> sub M (f j))
+        (\ j -> trans (ap (\ m -> plus (sub m (f1 j)) (pt n i j)) same-max) (point-c j (DV.fin-dec n j i))))
+   > Hgt n f } ;
+} ;
+-- adding one everywhere does not change the height
+shift-point : (n : Nat) (f : Ps.Fin n -> Nat) (j : Ps.Fin n) ->
+ Id Nat (sub (mx n (\ i -> suc (f i))) (suc (f j))) (sub (mx n f) (f j)) = split {
+ zero -> \ f j -> efq j ;
+ suc n -> \ f j -> ap (\ m -> sub m (suc (f j))) (mx-suc n f) } ;
+shift (n : Nat) (f : Ps.Fin n -> Nat) : Id Nat (Hgt n (\ j -> suc (f j))) (Hgt n f) =
+ ap (CT.delta-deg n) (F.funext (Ps.Fin n) (\ j -> Nat) (\ j -> sub (mx n (\ i -> suc (f i))) (suc (f j))) (\ j -> sub (mx n f) (f j))
+  (shift-point n f)) ;
+
+---------------------------------------------------------------------
+-- the circular order of Fin (T + 1)
+
+first : (T : Nat) -> Ps.Fin (suc T) = split { zero -> inr tt ; suc T | r -> inl r } ;
+next (T : Nat) : Ps.Fin (suc T) -> Ps.Fin (suc T) = split { inl j -> SH.sh T j ; inr t -> first T } ;
+-- every index is first, or comes right after an inl j
+Cls (T : Nat) (i : Ps.Fin (suc T)) : U l = Plus (Id (Ps.Fin (suc T)) i (first T)) ((j : Ps.Fin T) * Id (Ps.Fin (suc T)) i (SH.sh T j)) ;
+cls-inl (T : Nat) (i : Ps.Fin (suc T)) : Cls T i -> Cls (suc T) (inl i) = split {
+ inl e -> inl (ap (\ x -> inl x) e) ;
+ inr w -> inr (inl w.1,ap (\ x -> inl x) w.2) } ;
+cls : (T : Nat) (i : Ps.Fin (suc T)) -> Cls T i = split {
+ zero -> split { inl x -> efq x ; inr t -> inl (ap (\ x -> inr x) (top-eq t tt)) } ;
+ suc T | r -> split { inl i -> cls-inl T i (r i) ; inr t -> inr (inr t,refl (inr t)) } } ;
+
+-- [k after j]
+after : (n : Nat) -> Ps.Fin n -> Ps.Fin n -> Nat = split {
+ zero -> \ k j -> zero ;
+ suc n | r -> split {
+  inl k -> split { inl j -> r k j ; inr t -> zero } ;
+  inr s -> split { inl j -> suc zero ; inr t -> zero } } } ;
+-- [sh j0 after j] = [inl j0 after j] + [j = inl j0]
+after-sh-top (T : Nat) (s : Top) : (j : Ps.Fin (suc T)) ->
+ Id Nat (suc zero) (plus (after (suc T) (inr s) j) (pt (suc T) (inr s) j)) = split {
+ inl j -> refl (suc zero) ; inr t -> refl (suc zero) } ;
+after-sh : (T : Nat) (j0 : Ps.Fin T) (j : Ps.Fin (suc T)) ->
+ Id Nat (after (suc T) (SH.sh T j0) j) (plus (after (suc T) (inl j0) j) (pt (suc T) (inl j0) j)) = split {
+ zero -> \ j0 j -> efq j0 ;
+ suc T | r -> split {
+  inl j1 -> split { inl j -> r j1 j ; inr t -> refl zero } ;
+  inr s -> split { inl j -> after-sh-top T s j ; inr t -> refl zero } } } ;
+after-first : (T : Nat) (j : Ps.Fin (suc T)) -> Id Nat (after (suc T) (first T) j) zero = split {
+ zero -> split { inl x -> efq x ; inr t -> refl zero } ;
+ suc T | r -> split { inl j -> r j ; inr t -> refl zero } } ;
+after-last (n : Nat) (s : Top) : (j : Ps.Fin (suc n)) -> Id Nat (plus (after (suc n) (inr s) j) (pt (suc n) (inr s) j)) (suc zero) = split {
+ inl j -> refl (suc zero) ; inr t -> refl (suc zero) } ;
+
+---------------------------------------------------------------------
+-- the T_j of a monomial, and its height
+
+-- T_j(a) = (sum of the a_k, k after j) + (sum of the c_k, k <= j)
+Tm : (n : Nat) -> (Ps.Fin n -> Nat) -> Exp n -> Ps.Fin n -> Nat = split {
+ zero -> \ c a j -> efq j ;
+ suc n | r -> \ c a -> split {
+  inl j -> plus a.2 (r (\ i -> c (inl i)) a.1 j) ;
+  inr t -> CT.delta-deg (suc n) c } } ;
+-- [QT] VI.3.2: H0 of the monomial X^a
+Hm (n : Nat) (c : Ps.Fin n -> Nat) (a : Exp n) : Nat = Hgt n (Tm n c a) ;
+-- X_k
+Xe (n : Nat) (k : Ps.Fin n) : Exp n = SD.power n k (suc zero) ;
+
+-- T(X^g X_k)_j = T(X^g)_j + [k after j]
+move-last-l (a b x : Nat) : Id Nat (plus (plus a (suc zero)) b) (plus (plus a b) (suc zero)) = calc Nat {
+ plus (plus a (suc zero)) b =< plus-assoc a (suc zero) b > plus a (plus (suc zero) b)
+  =< ap (plus a) (plus-comm (suc zero) b) > plus a (plus b (suc zero)) =< sym (plus-assoc a b (suc zero)) > plus (plus a b) (suc zero) } ;
+tm-move : (n : Nat) (c : Ps.Fin n -> Nat) (g : Exp n) (k j : Ps.Fin n) ->
+ Id Nat (Tm n c (mon-add n g (Xe n k)) j) (plus (Tm n c g j) (after n k j)) = split {
+ zero -> \ c g k j -> efq j ;
+ suc n | r -> \ c g -> split {
+  inl k -> split {
+   inl j -> calc Nat {
+    plus (plus g.2 zero) (Tm n (\ i -> c (inl i)) (mon-add n g.1 (Xe n k)) j)
+     =< Ps.cong2 Nat plus _ _ _ _ (plus-zero g.2) (r (\ i -> c (inl i)) g.1 k j)
+     > plus g.2 (plus (Tm n (\ i -> c (inl i)) g.1 j) (after n k j))
+     =< sym (plus-assoc g.2 (Tm n (\ i -> c (inl i)) g.1 j) (after n k j))
+     > plus (plus g.2 (Tm n (\ i -> c (inl i)) g.1 j)) (after n k j) } ;
+   inr t -> sym (plus-zero (CT.delta-deg (suc n) c)) } ;
+  inr s -> split {
+   inl j -> calc Nat {
+    plus (plus g.2 (suc zero)) (Tm n (\ i -> c (inl i)) (mon-add n g.1 (SD.zero-exp n)) j)
+     =< ap (\ x -> plus (plus g.2 (suc zero)) (Tm n (\ i -> c (inl i)) x j)) (DV.mon-add-zero n g.1)
+     > plus (plus g.2 (suc zero)) (Tm n (\ i -> c (inl i)) g.1 j)
+     =< move-last-l g.2 (Tm n (\ i -> c (inl i)) g.1 j) zero
+     > plus (plus g.2 (Tm n (\ i -> c (inl i)) g.1 j)) (suc zero) } ;
+   inr t -> sym (plus-zero (CT.delta-deg (suc n) c)) } } } ;
+
+-- consecutive indices: T_(inl j0) + c_(sh j0) = T_(sh j0) + a_(sh j0)
+consecutive-top (T : Nat) (c : Ps.Fin (suc (suc T)) -> Nat) (a : Exp (suc (suc T))) : (s : Top) ->
+ Id Nat (plus (plus a.2 (CT.delta-deg (suc T) (\ i -> c (inl i)))) (c (inr s)))
+  (plus (CT.delta-deg (suc (suc T)) c) a.2) = split {
+ tt -> calc Nat {
+  plus (plus a.2 (CT.delta-deg (suc T) (\ i -> c (inl i)))) (c (inr tt))
+   =< plus-assoc a.2 (CT.delta-deg (suc T) (\ i -> c (inl i))) (c (inr tt))
+   > plus a.2 (CT.delta-deg (suc (suc T)) c) =< plus-comm a.2 (CT.delta-deg (suc (suc T)) c)
+   > plus (CT.delta-deg (suc (suc T)) c) a.2 } } ;
+consecutive : (T : Nat) (c : Ps.Fin (suc T) -> Nat) (a : Exp (suc T)) (j0 : Ps.Fin T) ->
+ Id Nat (plus (Tm (suc T) c a (inl j0)) (c (SH.sh T j0))) (plus (Tm (suc T) c a (SH.sh T j0)) (exponent (suc T) a (SH.sh T j0))) = split {
+ zero -> \ c a j0 -> efq j0 ;
+ suc T | r -> \ c a -> split {
+  inl j1 -> calc Nat {
+   plus (plus a.2 (Tm (suc T) (\ i -> c (inl i)) a.1 (inl j1))) (c (inl (SH.sh T j1)))
+    =< plus-assoc a.2 (Tm (suc T) (\ i -> c (inl i)) a.1 (inl j1)) (c (inl (SH.sh T j1)))
+    > plus a.2 (plus (Tm (suc T) (\ i -> c (inl i)) a.1 (inl j1)) (c (inl (SH.sh T j1))))
+    =< ap (plus a.2) (r (\ i -> c (inl i)) a.1 j1)
+    > plus a.2 (plus (Tm (suc T) (\ i -> c (inl i)) a.1 (SH.sh T j1)) (exponent (suc T) a.1 (SH.sh T j1)))
+    =< sym (plus-assoc a.2 (Tm (suc T) (\ i -> c (inl i)) a.1 (SH.sh T j1)) (exponent (suc T) a.1 (SH.sh T j1)))
+    > plus (plus a.2 (Tm (suc T) (\ i -> c (inl i)) a.1 (SH.sh T j1))) (exponent (suc T) a.1 (SH.sh T j1)) } ;
+  inr s -> consecutive-top T c a s } } ;
+-- T_first + a_first = deg a + c_first
+first-sum : (T : Nat) (c : Ps.Fin (suc T) -> Nat) (a : Exp (suc T)) ->
+ Id Nat (plus (Tm (suc T) c a (first T)) (exponent (suc T) a (first T))) (plus (deg (suc T) a) (c (first T))) = split {
+ zero -> \ c a -> calc Nat {
+  plus (c (inr tt)) a.2 =< plus-comm (c (inr tt)) a.2 > plus a.2 (c (inr tt))
+   =< ap (\ x -> plus x (c (inr tt))) (sym (plus-zero a.2)) > plus (plus a.2 zero) (c (inr tt)) } ;
+ suc T | r -> \ c a -> calc Nat {
+  plus (plus a.2 (Tm (suc T) (\ i -> c (inl i)) a.1 (first T))) (exponent (suc T) a.1 (first T))
+   =< plus-assoc a.2 (Tm (suc T) (\ i -> c (inl i)) a.1 (first T)) (exponent (suc T) a.1 (first T))
+   > plus a.2 (plus (Tm (suc T) (\ i -> c (inl i)) a.1 (first T)) (exponent (suc T) a.1 (first T)))
+   =< ap (plus a.2) (r (\ i -> c (inl i)) a.1)
+   > plus a.2 (plus (deg (suc T) a.1) (c (inl (first T))))
+   =< sym (plus-assoc a.2 (deg (suc T) a.1) (c (inl (first T))))
+   > plus (plus a.2 (deg (suc T) a.1)) (c (inl (first T))) } } ;
+
+---------------------------------------------------------------------
+-- [QT] VI.3.2: a move at i in Div lowers H0 by one
+
+-- t + (x + 1 + e) = y + x gives t + 1 <= y
+gap (t x e y : Nat) (h : Id Nat (plus t (plus (suc x) e)) (plus y x)) : DV.Le (suc t) y =
+ (e,EH.plus-cancel-right (plus (suc t) e) y x (calc Nat {
+  plus (plus (suc t) e) x =< plus-assoc (suc t) e x > suc (plus t (plus e x))
+   =< ap (\ k -> suc (plus t k)) (plus-comm e x) > suc (plus t (plus x e))
+   =< sym (plus-suc t (plus x e)) > plus t (plus (suc x) e) =< h > plus y x })) ;
+
+module Format (T : Nat) (c : Ps.Fin (suc T) -> Nat) {
+ n : Nat = suc T ;
+ module CF = CT.Forms[n,c] ;
+ -- i in Div(X^a): a_i = c_i + 1 + e
+ module FM = DV.Format[n,c] ;
+ -- the T_j are not all maximal at i: some T_k >= T_i + 1
+ Steep (a : Exp n) (i : Ps.Fin n) : U l = (k : Ps.Fin n) * DV.Le (suc (Tm n c a i)) (Tm n c a k) ;
+ steep-c (a : Exp n) (hd : Id Nat (deg n a) CF.delta) (i : Ps.Fin n) (hi : FM.InDiv a i) : Cls T i -> Steep a i = split {
+  inl e -> (inr tt,gap (Tm n c a i) (c i) hi.1 CF.delta (calc Nat {
+   plus (Tm n c a i) (plus (suc (c i)) hi.1) =< ap (plus (Tm n c a i)) hi.2 > plus (Tm n c a i) (exponent n a i)
+    =< subst (\ x -> Id Nat (plus (Tm n c a x) (exponent n a x)) (plus (deg n a) (c x))) (sym e) (first-sum T c a)
+    > plus (deg n a) (c i) =< ap (\ x -> plus x (c i)) hd > plus CF.delta (c i) })) ;
+  inr w -> (inl w.1,gap (Tm n c a i) (c i) hi.1 (Tm n c a (inl w.1)) (calc Nat {
+   plus (Tm n c a i) (plus (suc (c i)) hi.1) =< ap (plus (Tm n c a i)) hi.2 > plus (Tm n c a i) (exponent n a i)
+    =< sym (subst (\ x -> Id Nat (plus (Tm n c a (inl w.1)) (c x)) (plus (Tm n c a x) (exponent n a x))) (sym w.2)
+         (consecutive T c a w.1))
+    > plus (Tm n c a (inl w.1)) (c i) })) } ;
+ steep (a : Exp n) (hd : Id Nat (deg n a) CF.delta) (i : Ps.Fin n) (hi : FM.InDiv a i) : Steep a i = steep-c a hd i hi (cls T i) ;
+
+ -- the move at i: X^g X_i |-> X^g X_(next i)
+ module Move (g : Exp n) (i : Ps.Fin n) (hd : Id Nat (deg n (mon-add n g (Xe n i))) CF.delta) (hi : FM.InDiv (mon-add n g (Xe n i)) i) {
+  a : Exp n = mon-add n g (Xe n i) ;
+  a' : Exp n = mon-add n g (Xe n (next T i)) ;
+  st : Steep a i = steep a hd i hi ;
+  module R = Raise[n,Tm n c a,i,st.1,st.2] ;
+  -- the T_j after the move: T + [. = i] (i not last), T + [. = last] - 1 (i last)
+  after-move-c : (i1 : Ps.Fin n) -> Id (Ps.Fin n) i1 i -> (j : Ps.Fin n) ->
+   Id Nat (Hm n c (mon-add n g (Xe n (next T i1)))) (Hgt n R.f1) = split {
+   inl j0 -> \ e j -> ap (Hgt n) (F.funext (Ps.Fin n) (\ j1 -> Nat) (Tm n c (mon-add n g (Xe n (SH.sh T j0)))) R.f1
+     (\ j1 -> calc Nat {
+      Tm n c (mon-add n g (Xe n (SH.sh T j0))) j1 =< tm-move n c g (SH.sh T j0) j1 > plus (Tm n c g j1) (after n (SH.sh T j0) j1)
+       =< ap (plus (Tm n c g j1)) (after-sh T j0 j1) > plus (Tm n c g j1) (plus (after n (inl j0) j1) (pt n (inl j0) j1))
+       =< sym (plus-assoc (Tm n c g j1) (after n (inl j0) j1) (pt n (inl j0) j1))
+       > plus (plus (Tm n c g j1) (after n (inl j0) j1)) (pt n (inl j0) j1)
+       =< ap (\ x -> plus x (pt n (inl j0) j1)) (sym (tm-move n c g (inl j0) j1))
+       > plus (Tm n c (mon-add n g (Xe n (inl j0))) j1) (pt n (inl j0) j1)
+       =< subst (\ x -> Id Nat (plus (Tm n c (mon-add n g (Xe n x)) j1) (pt n x j1)) (R.f1 j1)) (sym e) (refl (R.f1 j1))
+       > R.f1 j1 })) ;
+   inr s -> \ e j -> calc Nat {
+    Hgt n (Tm n c (mon-add n g (Xe n (first T)))) =< sym (shift n (Tm n c (mon-add n g (Xe n (first T)))))
+     > Hgt n (\ j1 -> suc (Tm n c (mon-add n g (Xe n (first T))) j1))
+     =< ap (Hgt n) (F.funext (Ps.Fin n) (\ j1 -> Nat) (\ j1 -> suc (Tm n c (mon-add n g (Xe n (first T))) j1)) R.f1
+       (\ j1 -> calc Nat {
+        suc (Tm n c (mon-add n g (Xe n (first T))) j1)
+         =< ap (\ k -> suc k) (trans (tm-move n c g (first T) j1) (trans (ap (plus (Tm n c g j1)) (after-first T j1)) (plus-zero (Tm n c g j1))))
+         > suc (Tm n c g j1) =< sym (plus-one (Tm n c g j1)) > plus (Tm n c g j1) (suc zero)
+         =< ap (plus (Tm n c g j1)) (sym (after-last T s j1))
+         > plus (Tm n c g j1) (plus (after n (inr s) j1) (pt n (inr s) j1))
+         =< sym (plus-assoc (Tm n c g j1) (after n (inr s) j1) (pt n (inr s) j1))
+         > plus (plus (Tm n c g j1) (after n (inr s) j1)) (pt n (inr s) j1)
+         =< ap (\ x -> plus x (pt n (inr s) j1)) (sym (tm-move n c g (inr s) j1))
+         > plus (Tm n c (mon-add n g (Xe n (inr s))) j1) (pt n (inr s) j1)
+         =< subst (\ x -> Id Nat (plus (Tm n c (mon-add n g (Xe n x)) j1) (pt n x j1)) (R.f1 j1)) (sym e) (refl (R.f1 j1))
+         > R.f1 j1 }))
+     > Hgt n R.f1 } } ;
+  -- [QT] VI.3.2: H0(x - e_i) = H0(x) - 1
+  result : Id Nat (suc (Hm n c a')) (Hm n c a) =
+   trans (ap (\ k -> suc k) (after-move-c i (refl i) i)) R.result ;
+ } ;
+} ;
