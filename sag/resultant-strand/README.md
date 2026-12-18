@@ -4,8 +4,8 @@ Reference [QT]: C. Quitté, C. Tête, *Une approche combinatoire pour le
 fondement du résultant multivarié* (arXiv:2308.12232).  Plan:
 `../RESULTANT-DESIGN.md` (worker A, items 1-4).
 
-Check: `./segc sag/resultant-strand all` from the `unit` root (cold: 196
-modules, 0 failed, about 5.6 s; the owned modules each take under 0.1 s).
+Check: `./segc sag/resultant-strand all` from the `unit` root (cold: 203
+modules, 0 failed, about 6 s; the owned modules each take under 0.1 s).
 
 Assumptions: the Theory parameters of `All.seg`, the same as `sag/cffr`:
 function extensionality `fe`, univalence for propositions `propUA` and
@@ -14,9 +14,12 @@ replacement (`images`, `surjections`); no new axioms.  The owned files use
 propositional truncation (`Truncation`, from replacement) for images
 (`StrandExact`, `StrandRes`); cffr Thm 6.8 (used by `StrandRes`) uses the
 linked library's parameters.  No univalence.  The library files
-are relative links to `../cffr/*.seg` (read-only); the owned files are
-`Monomials`, `Kronecker`, `Subsets`, `StrandSpace`, `Strand`, `Count`,
-`Layout`, `Standard`, `JoinBlocks`, `Cone`, `StrandExact`, `StrandRes`.
+are relative links to `../cffr/*.seg` (read-only), and `Divisibility`,
+`Encode`, `Lonely` link `../resultant-standard` (read-only); the owned
+files are `Monomials`, `Kronecker`, `Subsets`, `StrandSpace`, `Strand`,
+`Count`, `Layout`, `Standard`, `JoinBlocks`, `Cone`, `StrandExact`,
+`StrandRes`, and for the critical degree `StrandResAt`, `CayleyVector`,
+`Critical`, `LonelyCritical`.
 
 Setting: any commutative ring `Rg : Ring[l].CRing` (with `setR` where cffr
 §8 needs it), n variables, m forms of degrees `b : Fin m -> Nat` given by
@@ -52,6 +55,16 @@ of basis elements is proved to list each point once (`Kronecker.Delta.Holds`).
 | II.6.6 i => hypotheses of IX.5.2 | P regular: gm (Gr >= 2 of the inner determinantal ideals) and rg (D_(s_d)(S_d) regular) | `StrandRes.Over.Main.Reg.gm`, `rg` (cffr Thm 6.8 + `GradeBridge`) |
 | IX.5.2 for B_d, d >= delta+1 | P regular: the Cayley determinant of K_(.,d)(P) is a regular gcd of the maximal minors (order dim A[X]_d) of S_d; no remaining hypothesis | `StrandRes.Over.Main.Reg.gcd-sylvester`, `det-regular` (`gcd` in the layout's indexing) |
 | IV.1 | the standard system p X^D: X^beta P_i = p_i X^(beta + d_i e_i), the strand explicit | `Standard.Over.P`, `times-form-standard`, `dcoef-standard` |
+| II.6.9 i, II.6.6 i (any d) | P regular: the strand is a finite free resolution of B_d (layout of cffr Thm 6.8), inner maps stable of their expected ranks, gm and rg of Cor. 8.5, D_(r_0+1)(S_d) = 0 | `StrandResAt.Over.Main.Reg.res`, `stables`, `gm`, `rg`, `vanish-last` |
+| II.6.4 iii, II.6.3 ii (d = delta) | dim A[X]_delta = s_delta + 1 (chi_delta = 1); in the layout dim F_0 = r_1 + 1 | `Critical.Over.Main.dim-critical`, `ed` |
+| II.6.9 i (d = delta) | P regular: K_(.,delta)(P) is a finite free resolution of B_delta | `Critical.Over.Main.Reg.res` |
+| II.6.6 i (d = delta) | P regular: inner maps stable of expected rank; S_delta stable of rank s_delta = dim A[X]_delta - 1 (D_(s_delta+1) = 0, D_(s_delta) regular) | `Critical.Over.Main.Reg.stables`, `sylvester-stable` |
+| I.5.9 | strong gcd of a family of linear forms (torsion-free, mu_c = h_c w with Gr(h) >= 2); unique up to a unit | `CayleyVector.Over.StrongGcd`, `Unique.result` (`Divide`) |
+| IV.2, VIII.3 | pure determinantal form v -> det(B_c1, .., B_cq, v) | `CayleyVector.Over.pure`, `pure-det` |
+| IX.5.1 (c = 1) | complex (*) with dim F_0 = r_1 + 1: the form omega of beta_1 is a strong gcd of the pure determinantal forms of A_1 (vector Cayley determinant) | `CayleyVector.Over.Vector.Res.strong-gcd` (`omega`, `factor`, `omega-free`) |
+| IX.5.2 / IV.2.1 v (form on the cokernel) | D_(q+1)(B) = 0: a strong gcd of the pure forms of B vanishes on Im B | `CayleyVector.Over.Kernel.result` |
+| IX.5.1, IX.5.2 for B_delta (omega_res) | P regular: omega_res : A[X]_delta -> A, a strong gcd of the pure determinantal forms of S_delta (Gr(h) >= 2, torsion-free), zero on <P>_delta = Im S_delta, unique up to a unit: B_delta is MacRae of rank 1 with invariant omega_res | `Critical.Over.Main.Reg.omega-res`, `strong-gcd`, `kernel-sylvester`, `unique` |
+| IV.2.1 i (II.5.3 at delta) | #{alpha : abs(alpha) = delta, Div(X^alpha) = {i}} + 1 = dh_i | `LonelyCritical.count-lonely-critical` |
 
 Formats: in `Count.Forms`, `Layout`, `Standard` the degrees are
 `d_i = c_i + 1` (so delta = sum c_i, `Count.delta-deg`), and `Layout` takes
@@ -68,9 +81,21 @@ Not done:
   there is no multivariate polynomial ring A[X] with its grading in the
   linked library.  `RegSeq` is stated in the strand's own basis
   (A[X]_e = K_(0,e), <P'>_d = image of S_d(P')).
-- II.6.6 i and II.6.9 i are checked for d >= delta + 1 only (the layout
-  `Layout.Over.Sylvester`); exactness (II.6.1) holds for every d.
-  II.6.6 ii (any P), II.6.9 ii (B'_delta) and the case d = delta are not done.
+- II.6.6 ii (any P: D_(r+1) = 0 without regularity; needs the generic
+  system and specialisation) and II.6.7 (the direct proof via Wiebe) are
+  not done; II.6.9 ii (B'_delta resolved by adjoining mult_nabla) needs a
+  bezoutian determinant nabla and Wiebe's II.4.1, not formalised.
+- d = delta: omega_res is defined as a strong gcd (any P regular), as in
+  [QT] IX.5.1; its normalisation (X.1.1 ii: the generator whose value at
+  X^(D-1) contains p^(dh - 1)) needs the generic ring and is not done, nor
+  the Cramer property / Res = omega_res(nabla) (X.4, needs nabla).
+- IV.2.1 ii-v for p X^D at delta (every pure form is a multiple of
+  (X^(D-1))*, the selection-mechanism forms p^nu (X^(D-1))* with
+  nu_i >= dh_i - 1, omega_res(p X^D) = p^(dh - 1) (X^(D-1))* a strong gcd
+  of D*_(s_delta)(S_delta(p X^D))): only i (the count dh_i - 1) is checked.
+  The resultant-standard machinery (StandardMinors, Weight) is fixed at
+  d = delta + 1 + a; the delta case needs it redone with the mouton-noir
+  row X^(D-1) removed.
 
 Design choice (exactness, decided by measuring the library): the strand
 is exact by the mapping cone directly on the strand (`Cone`,
