@@ -1,4 +1,4 @@
-# resultant-delta/: [QT] X.1.1 ii (the normalised omega_res at delta), XI.2.1 at d = delta, VIII.7.2 i, XI.2.2 i/iii at delta
+# resultant-delta/: [QT] X.1.1 ii (the normalised omega_res at delta), XI.2.1 at d = delta, VIII.7.2 i, XI.2.2 i/iii at delta, XI.1.1 at delta (omega_res(nabla) = R_(delta+1))
 
 Reference [QT]: C. Quitté, C. Tête, *Une approche combinatoire pour le
 fondement du résultant multivarié* (arXiv:2308.12232); line numbers are
@@ -7,11 +7,13 @@ VIII.7.3 at 20202, XI.2.1 at 26317, XI.2.2 at 26371, XI.1.1 (second proof,
 case d = delta) at 26252.
 
 Check: `cd unit && timeout 55 ./segc sag/resultant-delta all`
-(284 modules, 0 failed, 11.2 s from a stopped server; the owned modules
+(294 modules, 0 failed, 12.6 s from a stopped server; the owned modules
 take 0.06 s (`VectorSpec`), 0.17 s (`OmegaNormal`), 0.11 s (`AddColumn`),
 0.02 s (`BPrime`); the copied `CriticalForms` 0.10 s;
 second round: `PureCramer` 0.15 s, `ResRegular` 0.11 s, `TowerMap` 0.05 s,
-`StdBezout` 0.06 s, `PhiRes` 0.15 s).
+`StdBezout` 0.06 s, `PhiRes` 0.15 s; third round: `XI13Delta` 0.22 s,
+`DeltaExact` 0.45 s, `OmegaHom` 0.33 s, `NablaHom` 0.06 s, `DeltaCompare`
+0.13 s).
 
 Assumptions: the Theory parameters of `All.seg` (function extensionality
 `fe`, univalence for propositions `propUA`, replacement `images`,
@@ -23,7 +25,8 @@ Files.  Library files are relative links (read-only) to the files of
 `../resultant-main` (hence resultant-degree, -saturation, -bezout,
 -dominant, -regular, -strand, -standard, -graded, macrae, wiebe, cffr) and
 its three owned files, to `../resultant-normal` (`HomBase`, `CayleySpec`,
-`Specialise`, `Normal`, `StdRegular`, `Normalised`), to `../resultant-bezout`
+`Specialise`, `Normal`, `StdRegular`, `Normalised`; third round:
+`HomUnique`, `HomGraded`, `HomExterior`, `HomCayley`, `HomExists`), to `../resultant-bezout`
 (`Resultant`), to `../resultant-critical` (`SquareRows`, `CriticalMinors`).
 resultant-generic's `Generic.seg` is linked twice: as `GenericCoprime.seg`
 (the name resultant-main uses) and as `GenericP.seg` (the name
@@ -36,7 +39,8 @@ resultant-regular's generic system, and a file-module takes the name of its
 link, so the original cannot be linked next to `Specialise`.
 Owned files: `VectorSpec`, `OmegaNormal`, `AddColumn`, `BPrime` (and the
 copy `CriticalForms`); second round: `PureCramer`, `ResRegular`,
-`TowerMap`, `StdBezout`, `PhiRes`.
+`TowerMap`, `StdBezout`, `PhiRes`; third round: `XI13Delta`,
+`DeltaExact`, `OmegaHom`, `NablaHom`, `DeltaCompare`.
 
 ## Route (measured before coding)
 
@@ -116,8 +120,64 @@ coordinate at the mouton noir is then read off nabla = sum_j kappa_j
 X^(row j) (`Resultant.nabla-iota`, `Bridge.kappa-iota`,
 `CriticalMinors.row-y0`) (`PhiRes`).
 
-Target 3, XI.2.2 (omega_res(nabla) = R_(delta+1)), measured and not
-started (see Gaps).
+Target 3, XI.2.2 (omega_res(nabla) = R_(delta+1)): third round below.
+
+## Route, third round (measured before coding): XI.1.1 at delta
+
+The book's first proof of XI.1.1 at d = delta (m.txt 25945-25963,
+26172-26178), along the four steps measured in the second round.
+
+1. `DeltaExact`: the exact sequence 0 -> B'_delta --(x l)--> B_(delta+1)
+   -> G_(delta+1) -> 0 in the module form of `ExactSequence.Over.Theorem`:
+   E = coker W, W = (S_delta | nabla) (`BPrime.AC.W`), F = coker S_(delta+1)
+   (`DegreeStep.Over.S zero`), l = the last variable (the book's X_1, as in
+   `GenericXI13`).  hP: l S_delta e_i and l nabla are in <P>_(delta+1)
+   (Bridge.fwd, `Times.times-eq`, Bezout.Format.cramer = II.2.4 i), read
+   back in Im S_(delta+1) (Bridge.back: `InImage`).  inj: l F in <P>
+   gives F in <P>^sat (VII.1.3 ii), F - a nabla in <P> (II.4.1 ii in degree
+   delta, `Saturation.sat-delta`), and the coordinates x of F - a nabla give
+   W (x, a) = F.  ME = `ResRegular.Main.macrae`, MF = the Cayley
+   determinant of K_(.,delta+1) (`DegreeStep.Reg.At zero`).  DegreeStep's
+   `Shift`/`Inj` are written for d = a + delta + 1, so the degree-general
+   pieces (`Times`, `InImage`) are re-stated for any degree e (40 lines).
+2. `XI13Delta`: XI.1.3 in degree delta + 1, i.e. Gr F_0(G_(delta+1)) >= 2.
+   resultant-dominant's `XI13.Over.At` (260 lines) indexes the source of
+   x l by `DegreeStep.dd a`; generalising it would change a read-only file,
+   so At is copied with three changes (source A[X]_delta, `no-none` at
+   a = 0 and at a2 = k for D', `enc0` at delta); its helpers on products and
+   dominant components are used from `XI13.Over`.  The data (weight
+   grading, P_gen covers Q, p_i regular, Gr(p_i, q_j) >= 2) are
+   `GenericXI13.Over`'s.
+3. `DeltaCompare` 1-3: XI.1.2 gives Res ~ the Cayley determinant ~ R_(delta+1)
+   (`MacRae.invariant-unique`), R_(delta+1) = `HomExists.Main[.., zero].Rd`
+   (homogeneous of total degree D = sum dh_i, phi = p^dh); so R_(delta+1) =
+   Res lambda, lambda a unit, and phi(lambda) = 1 (phi(Res) = p^dh,
+   `PhiRes.phi-Res-dh`, p^dh regular).
+4. lambda = 1 needs Res homogeneous of degree D; then `HomExists.unique`
+   (the only generator homogeneous of degree D with phi = p^dh) gives
+   R_(delta+1) = Res.
+   * `OmegaHom` (X.1.1 ii, homogeneity for the total degree): the Final of
+     Cor. 8.5 used by OmegaNormal is HomCayley's homogeneous one: the stages
+     agree (`stage-eq`, induction on the stage; `step-eq` and `last-eq`:
+     the transports along N = q + p of Cor85.step / HomCayley.hstep and of
+     CayleySpec.pack / HomCayley.hlast agree, by J on that equation), so
+     gamma has a degree k0 and w = form(gamma) maps vectors of degree e to
+     degree k0 + e (ExteriorWeight top/emul/gen).  omega_res = iota(u') w
+     with phi(w(E)) = r u, r = p^(dh-1) regular of degree N0 =
+     sum (dh_i - 1): HomGraded.Fam gives u, then u' (u u' = 1), of degree 0,
+     or 1 = 0 in k[p] (then in k[a], where every element has every degree);
+     so omega_res(v) has degree k0 + e, and k0 = N0 (`Unique`: a regular
+     element homogeneous of two degrees forces them equal, or 1 = 0).
+   * `NablaHom` (II.2.2 with degrees): with k[a][X] graded by the total
+     degree in the a_(i,g) and the X_j (Generic.GE), V_ij has degree c_j + 1,
+     nabla = det V^t degree delta + n (ExteriorWeight.det), and the
+     coefficient of X^alpha of an element of degree |alpha| + m has degree
+     m (GradedTower.coef-pr, HomGraded.kd-shift, induction on the tower):
+     the coordinates of nabla have degree n.
+   * `DeltaCompare` 4: Res = omega_res(nabla) has degree N0 + n, and = D
+     since phi(Res) = p^dh is regular of degree D (or 1 = 0); Res = lambda' R
+     is a strong gcd of the minors of S_(delta+1) (Normal.UnitMul); so
+     `HomExists.unique` gives R_(delta+1) = Res, and lambda = 1 (Res regular).
 
 ## Statements checked
 
@@ -153,6 +213,18 @@ omega_std(v) = p^(dh-1) v_(X^(D-1)) (`CriticalForms.Over.omega`, with
 | II.2.2 for p X^D | V_ij = [i = j] p_j X_j^(c_j) and nabla(p X^D) = p_1 .. p_n X^(D-1), any ring, any p | `StdBezout.Over.V-value`, **`nabla-value`** |
 | **XI.2.2 iii (delta)**, normalisation of nabla | phi(nabla(P_gen))_(X^(D-1)) = p_1 .. p_n | **`PhiRes.Main.phi-nabla-mouton`** (and `phi-nabla`: Phi(nabla_gen) = nabla(p X^D)) |
 | **XI.2.2 i/iii (delta)** | phi(Res) = p^(dh-1) p_1 .. p_n = p_1^(dh_1) .. p_n^(dh_n) | **`PhiRes.Main.phi-Res`**, **`phi-Res-dh`** |
+| (XI.1.1 proof, m.txt 25945-25963) | the exact sequence 0 -> B'_delta -> B_(delta+1) -> G_(delta+1) -> 0, l = X_last: x l maps (S_delta \| nabla) into Im S_(delta+1) and is injective on B'_delta = coker (S_delta \| nabla) | `DeltaExact.Over.hP`, **`DeltaExact.Over.inj`** |
+| **XI.1.3 (d = delta)** | any N-graded A, P covering Q, p_i, q_j of degree 1, p_i regular, Gr(p_i, q_j) >= 2: Gr F_0(G_(delta+1)) >= 2 | **`XI13Delta.Over.Theorem.result`** (XI.1.4 iii: `regular-sequence`) |
+| XI.1.3 (d = delta), generic system | Gr F_0(G_(delta+1)) >= 2, no hypothesis | `DeltaCompare.Main.xi13` |
+| **XI.1.1 (d = delta, ideals)** | generic system, any k: R(B'_delta) = R(B_(delta+1)), i.e. Res and the Cayley determinant of K_(.,delta+1) are associated | `DeltaExact.Over.Step.result`, **`DeltaCompare.Main.res-R1`** |
+| (XI.1.1, first proof, up to the unit) | R_(delta+1) = Res lambda, lambda a unit, phi(lambda) = 1 (R_(delta+1) the normalised homogeneous generator of resultant-normal, `HomExists.Main[.., zero].Rd`) | `DeltaCompare.Main.value`, `lambda-unit`, `phi-lambda` |
+| **X.1.1 ii, homogeneity (total degree)** | omega_res(v) is homogeneous of degree N0 + e, N0 = sum (dh_i - 1), for v with entries of degree e (k[a] graded by the total degree) | **`OmegaHom.Main.omega-hom`** (`omega-hom-k0`, `gamma-hom`, `final-eq`) |
+| (Cor. 8.5 at delta) | OmegaNormal's Final is HomCayley's homogeneous Final | `OmegaHom.Main.final-eq`, `stage-eq` |
+| (graded rings) | a regular element homogeneous of degrees a and b: a = b or 1 = 0 | `OmegaHom.Unique.result` |
+| II.2.2 with degrees | the coordinates of nabla(P_gen) in A[X]_delta are homogeneous of degree n; V_ij of degree c_j + 1 and nabla of degree delta + n for the total grading of k[a][X] | **`NablaHom.Over.nabla-hom`**, `V-hom`, `nabla-tot` |
+| (polynomial towers over a graded ring) | the coefficient of X^alpha of an element of degree \|alpha\| + m has degree m | `NablaHom.Over.coef-hom`, `NablaHom.CoefStep.coef-step` |
+| **XI.2.2 iii (delta, total degree)** | Res = omega_res(nabla) is homogeneous of degree sum dh_i | **`DeltaCompare.Main.Res-hom`** |
+| **XI.1.1 at delta, XI.2.1 (the two definitions agree), exactly** | generic system, any commutative ring k: omega_res(nabla) = R_(delta+1), both normalised (R_(delta+1) = HomExists' homogeneous generator of R(B_(delta+1)) with phi = p^dh; with resultant-normal's `HomIndependence.Over.At.result`, R_d = R_d' for d, d' >= delta + 1, not linked here, Res = R_d for every d >= delta + 1) | **`DeltaCompare.Main.equal`**, `lambda-one` |
 
 ## Hypotheses remaining
 
@@ -162,44 +234,27 @@ omega_std(v) = p^(dh-1) v_(X^(D-1)) (`CriticalForms.Over.omega`, with
   (`OmegaNormal.Main`) has no hypothesis besides k a commutative ring
   (P_gen regular: II.1.4; p X^D regular: StdRegular; Gr(phi(h)) >= 2:
   gmL from the resolution of K_(.,delta)(p X^D)).
+  Third round: `DeltaCompare.Main` (hence `equal`) has no hypothesis
+  besides k a commutative ring whose carrier is a set: XI.1.3 at delta
+  (`xi13`), the injectivity of x l (`DeltaExact.Over.inj`: VII.1.3 ii,
+  II.4.1 ii) and both MacRae structures are discharged.
+  `XI13Delta.Over.Theorem` keeps the book's hypotheses of XI.1.3 (P covers
+  Q, p_i, q_j of degree 1, p_i regular, Gr(p_i, q_j) >= 2), discharged for
+  the generic system by `GenericXI13.Over`.
 
 ## Gaps
 
-* XI.2.2 (comparison with R_(delta+1)): omega_res(nabla) = R_(delta+1), first
-  up to a unit, then exactly, is not checked.  Measured route (the book's
-  first proof of XI.1.1 at d = delta, m.txt 26240-26262):
-  1. the exact sequence 0 -> B'_delta --(x X_l)--> B_(delta+1) -> G_(delta+1)
-     -> 0: B'_delta presented by (S_delta | nabla) (`AddColumn`), the shift
-     as in `DegreeStep.Shift` (plus X_l nabla in <P>_(delta+1),
-     `Bezout.Format.cramer`, II.2.4 i), injectivity from VII.1.3 ii
-     (`SaturationGeneric`) and II.4.1 ii at delta (`Saturation.Over.sat-delta`:
-     F in <P>^sat of degree delta is in <P> + A nabla); all ingredients
-     exist, but `DegreeStep` is written for B_d, d = a + delta + 1, so its
-     module form has to be redone for the presentation (S_delta | nabla);
-  2. XI.1.3 for G_(delta+1) (Gr F_0(G_(delta+1)) >= 2): resultant-dominant's
-     `XI13` and `GenericXI13` (374 + 213 lines) index the pair (d, d+1) by
-     `DegreeStep.dd a = a + delta + 1` throughout (the mult map from
-     A[X]_d, the rows of degree d + 1 = `DS.dd (suc a)`), so the
-     triangular-minor argument must be copied with mult from A[X]_delta;
-     the book's argument holds for d >= delta (Divisibility.no-none in
-     degree delta + 1);
-  3. XI.1.2 module form (`ExactSequence.Over.Theorem.result`) then gives
-     R(B_(delta+1)) = (R_(delta+1)) inside R(B'_delta) = (Res) (now
-     unconditional, `ResRegular.Main.macrae`): R_(delta+1) = lambda Res;
-  4. lambda = 1: phi(Res) = p^dh (`PhiRes.Main.phi-Res-dh`) and
-     phi(R_(delta+1)) = p^dh (resultant-normal) give phi(lambda) = 1; lambda
-     in k needs Res homogeneous of total degree sum dh_i in k[a] (X.1.1 ii,
-     second sentence: the vector analogue of resultant-normal's `HomCayley`
-     for the Cayley form of the strand at delta, then Res = omega_res(nabla)
-     with nabla linear in each coefficient row) and R_(delta+1) homogeneous
-     of the same degree (resultant-normal `HomGraded`), then lambda is
-     homogeneous of degree 0 (Res regular), i.e. in k.
-  Estimated as a round of its own (step 2 is the bulk).
-* Homogeneity of omega_res(X^alpha) in P_i of weight dh_i - 1 (X.1.1 ii,
-  second sentence) and of Res of weight dh_i: not formalised (as for
-  X.1.1 i in resultant-normal; no multigrading of k[a]).  Unicity is
-  therefore stated up to a unit w with phi(w) = 1, not among homogeneous
-  generators.
+* XI.1.1 at delta for a non-generic P (the book's "pour un système P
+  quelconque", by specialisation): not stated; XI.1.1 at delta is checked
+  for the generic system (`DeltaCompare.Main.equal`).
+* Homogeneity of omega_res(X^alpha) in each P_i separately (weight
+  dh_i - 1, X.1.1 ii, second sentence) and of Res of weight dh_i in P_i:
+  not formalised (as for X.1.1 i in resultant-normal; no multigrading of
+  k[a]).  The total degree is checked: omega_res(X^alpha) of degree
+  sum (dh_i - 1) (`OmegaHom.Main.omega-hom`), Res of degree sum dh_i
+  (`DeltaCompare.Main.Res-hom`).  `M.Unique` (X.1.1 ii unicity) is still
+  stated up to a unit w with phi(w) = 1; among generators homogeneous of
+  total degree N0 it would follow as in HomUnique (not stated here).
 * XI.2.2 i for an arbitrary P (Res(P) as the specialisation of the generic
   Res) and ii (Res regular for P regular), iv (the strong gcd over
   Sigma_2): not attempted here (XI.2.2 i/iii are checked at the generic
