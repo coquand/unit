@@ -1,0 +1,307 @@
+-- The grading of a polynomial tower: D[T] is graded when D is, with T of
+-- degree 1, so k[X_1..X_n] (TrueGrade.ext n) is graded by the total
+-- degree, every indeterminate of degree 1 (tower), starting from the
+-- trivial grading of k (Trivial: everything in degree 0).
+--
+-- Step: D graded, D[T] = coefficient lists modulo equality of
+-- coefficients (cffr PolynomialRing).  The component of degree d of
+-- sum_k r_k T^k is sum_(k <= d) pr (d - k) (r_k) T^k: on lists
+--   prL (r :: p) d = pr d r :: (nil if d = 0, prL p (d - 1)),
+-- so that the coefficient k of prL p d is sh k d (p_k) (coef-prL), which
+-- depends only on the coefficients of p: prL descends to D[T] (prQ).
+-- Every law is checked on coefficients (Tower.One.coefQ-ext):
+--   pr-add: sh is additive;
+--   pr-pr: sh k d (sh k e c) = [d = e] sh k e c (sh-sh, from pr-pr in D);
+--   separated: pr d (p_k) is the coefficient k of prQ (k + d) p;
+--   bounded: a bound for r :: p is (N' + 1) + N, N for r and N' for p;
+--   one-hom: the constant 1 (constants of degree e are of degree e).
+-- pr-mul (a homogeneous of degree e: pr d (a x) = a sh e d x), by
+-- induction on the list a = r :: a', a = c(r) + T a' (Horner):
+--   the coefficient k of c(r) x is r x_k, and sh k d (r y) =
+--   r sh (e + k) d y for r homogeneous of degree e in D (sh-const); the
+--   coefficient k of sh e d x is sh (e + k) d x_k (coef-sh); so
+--   pr d (c(r) x) = c(r) sh e d x (pr-const);
+--   the coefficients of T y are 0, y_0, y_1, .., so pr d (T y) =
+--   T sh 1 d y (pr-T);
+--   r is homogeneous of degree e (the coefficient 0), and a' of degree
+--   e - 1, or a' = 0 if e = 0 (the coefficients k + 1);
+--   then pr d (a x) = c(r) sh e d x + T sh 1 d (a' x), which is
+--   a sh e d x: for e = 0, a = c(r); for e > 0 and d > 0, by induction,
+--   sh 1 d (a' x) = pr (d - 1) (a' x) = a' sh (e - 1) (d - 1) x =
+--   a' sh e d x; for d = 0 both sides vanish.
+level l ; open Ring[l] ; open Poly[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ; module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+module F = Axioms[l].FunExtLemmas[fe @l] ;
+module TG = TrueGrade[l] ; module RH = RingHom[l] ;
+open Graded[l] ;
+
+-- (a + b) + c = b + (a + c)
+plus-swap3 (a b c : Nat) : Id Nat (plus (plus a b) c) (plus b (plus a c)) =
+ trans (ap (\ m -> plus m c) (plus-comm a b)) (Monomials[l].plus-assoc b a c) ;
+
+-- the trivial grading
+module Trivial (A : CRing) (setA : Pr.isSet A.R) {
+ open A ; module L = RL[A] ; module K = Kd[A,setA] ;
+ pr : Nat -> R -> R = split { zero -> \ x -> x ; suc d -> \ x -> z } ;
+ pr-z : (d : Nat) -> Id R (pr d z) z = split { zero -> refl z ; suc d -> refl z } ;
+ pr-add : (d : Nat) (x y : R) -> Id R (pr d (add x y)) (add (pr d x) (pr d y)) = split {
+  zero -> \ x y -> refl (add x y) ; suc d -> \ x y -> sym (addZ z) } ;
+ pr-pr : (e : Nat) (x : R) -> Hom A pr e (pr e x) = split {
+  zero -> \ x -> split { zero -> refl x ; suc d -> refl z } ;
+  suc e -> \ x -> split { zero -> refl z ; suc d -> sym (K.kd-zero e d) } } ;
+ pr-mul : (e : Nat) (a : R) (ha : Hom A pr e a) (d : Nat) (x : R) -> Id R (pr d (mul a x)) (mul a (sh A pr e d x)) = split {
+  zero -> \ a ha -> split { zero -> \ x -> refl (mul a x) ; suc d -> \ x -> sym (L.mul-zero a) } ;
+  suc e -> \ a ha d x -> calc R {
+   pr d (mul a x) =< ap (\ t -> pr d (mul t x)) (ha zero) > pr d (mul z x)
+    =< ap (pr d) (L.zero-mul x) > pr d z =< pr-z d > z
+    =< sym (L.zero-mul (sh A pr (suc e) d x)) > mul z (sh A pr (suc e) d x)
+    =< ap (\ t -> mul t (sh A pr (suc e) d x)) (sym (ha zero)) > mul a (sh A pr (suc e) d x) } } ;
+ one-hom : Hom A pr zero o = split { zero -> refl o ; suc d -> refl z } ;
+ graded : Graded[l].Graded[A] = new Graded[l].Graded[A,pr,pr-add,pr-pr,pr-mul,\ x h -> h zero,
+  \ x -> Tr.Trunc[(N : Nat) * ((c : Nat) -> Id R (pr (plus N c) x) z)].inc (suc zero,\ c -> refl z),one-hom] ;
+} ;
+
+module Step (A : CRing) (setA : Pr.isSet A.R) (G : Graded[l].Graded[A]) {
+ open A ; module L = RL[A] ;
+ open PolyR[A] ;
+ D : TG.RD = (A,setA) ;
+ module X = TG.PolyX[D].X ;
+ module PR = PolyRegular[l].Over[A,setA] ;
+ module TO = Tower[l].One[A,setA] ;
+ module GL = Laws[A,setA,G] ; module K = Kd[A,setA] ;
+ E : CRing = X.ring ;
+ module L1 = RL[E] ;
+ C : U l = X.Carrier ;
+ cq (x : C) (k : Nat) : R = PR.coefQ x k ;
+ sg (k d : Nat) (c : R) : R = GL.sg k d c ;
+ ext (x y : C) (h : (k : Nat) -> Id R (cq x k) (cq y k)) : Id C x y = TO.coefQ-ext x y h ;
+ ---------------------------------------------------------------------
+ -- the components on lists
+ tl (f : Nat -> P) : Nat -> P = split { zero -> nil ; suc d -> f d } ;
+ prL : P -> Nat -> P = split {
+  nil -> \ d -> nil ;
+  cons r p | ih -> \ d -> cons (G.pr d r) (tl ih d) } ;
+ tail-coef (p : P) (ih : (d k : Nat) -> Id R (coef (prL p d) k) (sg k d (coef p k))) :
+  (d k : Nat) -> Id R (coef (tl (prL p) d) k) (sg (suc k) d (coef p k)) = split {
+  zero -> \ k -> refl z ; suc d -> ih d } ;
+ coef-prL : (p : P) (d k : Nat) -> Id R (coef (prL p d) k) (sg k d (coef p k)) = split {
+  nil -> \ d k -> sym (GL.sh-zero k d) ;
+  cons r p | ih -> \ d -> split {
+   zero -> refl (G.pr d r) ;
+   suc k -> tail-coef p ih d k } } ;
+ prL-peq (p q : P) (h : peq p q) (d : Nat) : peq (prL p d) (prL q d) =
+  \ k -> trans (coef-prL p d k) (trans (ap (sg k d) (h k)) (sym (coef-prL q d k))) ;
+ module PrD (d : Nat) {
+  module M = X.Q.Descend[C,X.set,\ p -> X.include (prL p d),\ p q h -> X.Q.relates _ _ (prL-peq p q h d)] ;
+ } ;
+ prQ (d : Nat) (x : C) : C = PrD[d].M.map x ;
+ prQ-beta (d : Nat) (p : P) : Id C (prQ d (X.include p)) (X.include (prL p d)) = PrD[d].M.beta p ;
+ -- the coefficient k of pr d x is sh k d x_k
+ coef-pr (d k : Nat) (x : C) : Id R (cq (prQ d x) k) (sg k d (cq x k)) =
+  X.Q.induction @l (\ x1 -> Id R (cq (prQ d x1) k) (sg k d (cq x1 k))) (\ x1 -> setA _ _)
+   (\ p -> calc R {
+     cq (prQ d (X.include p)) k =< ap (\ t -> cq t k) (prQ-beta d p) > cq (X.include (prL p d)) k
+      =< PR.coefQ-include (prL p d) k > coef (prL p d) k
+      =< coef-prL p d k > sg k d (coef p k)
+      =< ap (sg k d) (sym (PR.coefQ-include p k)) > sg k d (cq (X.include p) k) }) x ;
+ shE (e d : Nat) (x : C) : C = sh E prQ e d x ;
+ HmE (e : Nat) (a : C) : U l = Hom E prQ e a ;
+ -- the coefficients of [d = e] y
+ coef-kd : (e d : Nat) (y : C) (k : Nat) -> Id R (cq (kd E e d y) k) (kd A e d (cq y k)) = split {
+  zero -> split { zero -> \ y k -> refl (cq y k) ; suc d -> \ y k -> TO.coefQ-zero k } ;
+  suc e | r -> split { zero -> \ y k -> TO.coefQ-zero k ; suc d -> r d } } ;
+ ---------------------------------------------------------------------
+ -- the laws
+ pr-add (d : Nat) (x y : C) : Id C (prQ d (X.addQ x y)) (X.addQ (prQ d x) (prQ d y)) =
+  ext _ _ (\ k -> calc R {
+   cq (prQ d (X.addQ x y)) k =< coef-pr d k (X.addQ x y) > sg k d (cq (X.addQ x y) k)
+    =< ap (sg k d) (TO.coefQ-add x y k) > sg k d (add (cq x k) (cq y k))
+    =< GL.sh-add k d (cq x k) (cq y k) > add (sg k d (cq x k)) (sg k d (cq y k))
+    =< sym (Ps.cong2 R add _ _ _ _ (coef-pr d k x) (coef-pr d k y)) > add (cq (prQ d x) k) (cq (prQ d y) k)
+    =< sym (TO.coefQ-add (prQ d x) (prQ d y) k) > cq (X.addQ (prQ d x) (prQ d y)) k }) ;
+ sh-sh : (k d e : Nat) (c : R) -> Id R (sg k d (sg k e c)) (kd A e d (sg k e c)) = split {
+  zero -> \ d e c -> G.pr-pr e c d ;
+  suc k | r -> split {
+   zero -> split { zero -> \ c -> refl z ; suc e -> \ c -> refl z } ;
+   suc d -> split { zero -> \ c -> GL.sh-zero k d ; suc e -> \ c -> r d e c } } } ;
+ pr-pr (e : Nat) (x : C) : HmE e (prQ e x) = \ d -> ext _ _ (\ k -> calc R {
+  cq (prQ d (prQ e x)) k =< coef-pr d k (prQ e x) > sg k d (cq (prQ e x) k)
+   =< ap (sg k d) (coef-pr e k x) > sg k d (sg k e (cq x k))
+   =< sh-sh k d e (cq x k) > kd A e d (sg k e (cq x k))
+   =< ap (kd A e d) (sym (coef-pr e k x)) > kd A e d (cq (prQ e x) k)
+   =< sym (coef-kd e d (prQ e x) k) > cq (kd E e d (prQ e x)) k }) ;
+ separated (x : C) (h : (d : Nat) -> Id C (prQ d x) X.zeroQ) : Id C x X.zeroQ =
+  ext x X.zeroQ (\ k -> trans (G.separated (cq x k) (\ d -> calc R {
+   G.pr d (cq x k) =< sym (GL.sh-at k d (cq x k)) > sg k (plus k d) (cq x k)
+    =< sym (coef-pr (plus k d) k x) > cq (prQ (plus k d) x) k
+    =< ap (\ t -> cq t k) (h (plus k d)) > cq X.zeroQ k
+    =< TO.coefQ-zero k > z })) (sym (TO.coefQ-zero k))) ;
+ -- bounds
+ BoundL (p : P) : U l = (N : Nat) * ((c : Nat) -> peq (prL p (plus N c)) nil) ;
+ BoundR (r : R) : U l = (N : Nat) * ((c : Nat) -> Id R (G.pr (plus N c) r) z) ;
+ cons-bound (r : R) (p : P) (u : BoundR r) (v : BoundL p) (c : Nat) : peq (prL (cons r p) (plus (plus (suc v.1) u.1) c)) nil = split {
+  zero -> trans (ap (\ m -> G.pr m r) (plus-swap3 (suc v.1) u.1 c)) (u.2 (plus (suc v.1) c)) ;
+  suc k -> trans (ap (\ m -> coef (prL p m) k) (Monomials[l].plus-assoc v.1 u.1 c)) (v.2 (plus u.1 c) k) } ;
+ bound-raw : (p : P) -> Tr.Trunc[BoundL p].carrier = split {
+  nil -> Tr.Trunc[BoundL nil].inc (zero,\ c k -> refl z) ;
+  cons r p | ih -> TC.map2 (BoundR r) (BoundL p) (BoundL (cons r p))
+   (\ u v -> (plus (suc v.1) u.1,cons-bound r p u v)) (G.bounded r) ih } ;
+ bounded (x : C) : Tr.Trunc[(N : Nat) * ((c : Nat) -> Id C (prQ (plus N c) x) X.zeroQ)].carrier =
+  X.Q.induction @l (\ x1 -> Tr.Trunc[(N : Nat) * ((c : Nat) -> Id C (prQ (plus N c) x1) X.zeroQ)].carrier)
+   (\ x1 -> Tr.Trunc[(N : Nat) * ((c : Nat) -> Id C (prQ (plus N c) x1) X.zeroQ)].proposition)
+   (\ p -> TC.map (BoundL p) ((N : Nat) * ((c : Nat) -> Id C (prQ (plus N c) (X.include p)) X.zeroQ))
+     (\ w -> (w.1,\ c -> trans (prQ-beta (plus w.1 c) p) (X.Q.relates _ _ (w.2 c)))) (bound-raw p)) x ;
+ ---------------------------------------------------------------------
+ -- constants and T
+ constant-coef (e d : Nat) (r : R) (hr : Hom A G.pr e r) : (k : Nat) -> Id R (sg k d (coef (cons r nil) k)) (kd A e d (coef (cons r nil) k)) = split {
+  zero -> hr d ;
+  suc k -> trans (GL.sh-zero (suc k) d) (sym (K.kd-zero e d)) } ;
+ -- a constant of degree e has degree e
+ constant-hom (e : Nat) (r : R) (hr : Hom A G.pr e r) : HmE e (X.constant r) = \ d -> ext _ _ (\ k -> calc R {
+  cq (prQ d (X.constant r)) k =< coef-pr d k (X.constant r) > sg k d (cq (X.constant r) k)
+   =< ap (sg k d) (PR.coefQ-include (cons r nil) k) > sg k d (coef (cons r nil) k)
+   =< constant-coef e d r hr k > kd A e d (coef (cons r nil) k)
+   =< ap (kd A e d) (sym (PR.coefQ-include (cons r nil) k)) > kd A e d (cq (X.constant r) k)
+   =< sym (coef-kd e d (X.constant r) k) > cq (kd E e d (X.constant r)) k }) ;
+ variable-coef1 : (d k : Nat) -> Id R (sg (suc k) d (coef X.T (suc k))) (kd A (suc zero) d (coef X.T (suc k))) = split {
+  zero -> \ k -> refl z ;
+  suc d -> split { zero -> G.one-hom d ; suc k -> trans (GL.sh-zero (suc k) d) (sym (K.kd-zero zero d)) } } ;
+ variable-coef (d : Nat) : (k : Nat) -> Id R (sg k d (coef X.T k)) (kd A (suc zero) d (coef X.T k)) = split {
+  zero -> trans (GL.pr-zero d) (sym (K.kd-zero (suc zero) d)) ;
+  suc k -> variable-coef1 d k } ;
+ -- T has degree 1
+ variable-hom : HmE (suc zero) X.variable = \ d -> ext _ _ (\ k -> calc R {
+  cq (prQ d X.variable) k =< coef-pr d k X.variable > sg k d (cq X.variable k)
+   =< ap (sg k d) (PR.coefQ-include X.T k) > sg k d (coef X.T k)
+   =< variable-coef d k > kd A (suc zero) d (coef X.T k)
+   =< ap (kd A (suc zero) d) (sym (PR.coefQ-include X.T k)) > kd A (suc zero) d (cq X.variable k)
+   =< sym (coef-kd (suc zero) d X.variable k) > cq (kd E (suc zero) d X.variable) k }) ;
+ -- the coefficients of c(r) x and of T y
+ coef-const-mul (r : R) (x : C) (k : Nat) : Id R (cq (X.mulQ (X.constant r) x) k) (mul r (cq x k)) =
+  trans (ap (\ t -> cq t k) (X.mul-comm (X.constant r) x)) (trans (TO.shift x r zero k) (mulC (cq x k) r)) ;
+ coef-T-suc (y : C) (k : Nat) : Id R (cq (X.mulQ X.variable y) (suc k)) (cq y k) =
+  trans (ap (\ t -> cq t (suc k)) (X.mul-comm X.variable y)) (trans (TO.shift y o (suc zero) k) (mulO (cq y k))) ;
+ coef-T-zero (y : C) : Id R (cq (X.mulQ X.variable y) zero) z =
+  trans (ap (\ t -> cq t zero) (X.mul-comm X.variable y)) (TO.shift-zero y o (suc zero) zero (\ c e -> suc-zero c e)) ;
+ -- the coefficient k of sh e d x
+ coef-sh : (e d k : Nat) (x : C) -> Id R (cq (shE e d x) k) (sg (plus e k) d (cq x k)) = split {
+  zero -> \ d k x -> coef-pr d k x ;
+  suc e | r -> split { zero -> \ k x -> TO.coefQ-zero k ; suc d -> r d } } ;
+ -- sh k d (r c) = r sh (e + k) d c, r of degree e in D
+ sh-const (e : Nat) (r : R) (hr : Hom A G.pr e r) : (k d : Nat) (c : R) -> Id R (sg k d (mul r c)) (mul r (sg (plus e k) d c)) = split {
+  zero -> \ d c -> trans (G.pr-mul e r hr d c) (ap (\ m -> mul r (sg m d c)) (sym (plus-zero e))) ;
+  suc k | ih -> split {
+   zero -> \ c -> sym (trans (ap (\ m -> mul r (sg m zero c)) (plus-suc e k)) (L.mul-zero r)) ;
+   suc d -> \ c -> trans (ih d c) (ap (\ m -> mul r (sg m (suc d) c)) (sym (plus-suc e k))) } } ;
+ pr-const (e : Nat) (r : R) (hr : Hom A G.pr e r) (d : Nat) (x : C) :
+  Id C (prQ d (X.mulQ (X.constant r) x)) (X.mulQ (X.constant r) (shE e d x)) = ext _ _ (\ k -> calc R {
+  cq (prQ d (X.mulQ (X.constant r) x)) k =< coef-pr d k (X.mulQ (X.constant r) x) > sg k d (cq (X.mulQ (X.constant r) x) k)
+   =< ap (sg k d) (coef-const-mul r x k) > sg k d (mul r (cq x k))
+   =< sh-const e r hr k d (cq x k) > mul r (sg (plus e k) d (cq x k))
+   =< ap (mul r) (sym (coef-sh e d k x)) > mul r (cq (shE e d x) k)
+   =< sym (coef-const-mul r (shE e d x) k) > cq (X.mulQ (X.constant r) (shE e d x)) k }) ;
+ pr-T-coef (d : Nat) (y : C) : (k : Nat) -> Id R (cq (prQ d (X.mulQ X.variable y)) k) (cq (X.mulQ X.variable (shE (suc zero) d y)) k) = split {
+  zero -> calc R {
+   cq (prQ d (X.mulQ X.variable y)) zero =< coef-pr d zero (X.mulQ X.variable y) > G.pr d (cq (X.mulQ X.variable y) zero)
+    =< ap (G.pr d) (coef-T-zero y) > G.pr d z =< GL.pr-zero d > z
+    =< sym (coef-T-zero (shE (suc zero) d y)) > cq (X.mulQ X.variable (shE (suc zero) d y)) zero } ;
+  suc k -> calc R {
+   cq (prQ d (X.mulQ X.variable y)) (suc k) =< coef-pr d (suc k) (X.mulQ X.variable y) > sg (suc k) d (cq (X.mulQ X.variable y) (suc k))
+    =< ap (sg (suc k) d) (coef-T-suc y k) > sg (suc k) d (cq y k)
+    =< sym (coef-sh (suc zero) d k y) > cq (shE (suc zero) d y) k
+    =< sym (coef-T-suc (shE (suc zero) d y) k) > cq (X.mulQ X.variable (shE (suc zero) d y)) (suc k) } } ;
+ pr-T (d : Nat) (y : C) : Id C (prQ d (X.mulQ X.variable y)) (X.mulQ X.variable (shE (suc zero) d y)) = ext _ _ (pr-T-coef d y) ;
+ ---------------------------------------------------------------------
+ -- pr-mul, by induction on the list of a
+ MulLaw (a : C) (e : Nat) : U l = (d : Nat) (x : C) -> Id C (prQ d (X.mulQ a x)) (X.mulQ a (shE e d x)) ;
+ prQ-zero (d : Nat) : Id C (prQ d X.zeroQ) X.zeroQ = prQ-beta d nil ;
+ shE-zero : (e d : Nat) -> Id C (shE e d X.zeroQ) X.zeroQ = split {
+  zero -> prQ-zero ;
+  suc e | r -> split { zero -> refl X.zeroQ ; suc d -> r d } } ;
+ mul-nil (e d : Nat) (x : C) : Id C (prQ d (X.mulQ X.zeroQ x)) (X.mulQ X.zeroQ (shE e d x)) = calc C {
+  prQ d (X.mulQ X.zeroQ x) =< ap (prQ d) (L1.zero-mul x) > prQ d X.zeroQ
+   =< prQ-zero d > X.zeroQ =< sym (L1.zero-mul (shE e d x)) > X.mulQ X.zeroQ (shE e d x) } ;
+ module Cons (r : R) (p : P) {
+  a : C = X.include (cons r p) ; a1 : C = X.include p ; c : C = X.constant r ;
+  -- the coefficient 0: r has the degree of a
+  head-hom (e : Nat) (h : HmE e a) : Hom A G.pr e r = \ d -> calc R {
+   G.pr d r =< ap (G.pr d) (sym (PR.coefQ-include (cons r p) zero)) > G.pr d (cq a zero)
+    =< sym (coef-pr d zero a) > cq (prQ d a) zero
+    =< ap (\ t -> cq t zero) (h d) > cq (kd E e d a) zero
+    =< coef-kd e d a zero > kd A e d (cq a zero)
+    =< ap (kd A e d) (PR.coefQ-include (cons r p) zero) > kd A e d r } ;
+  -- the coefficient k of pr d a1 is the coefficient k + 1 of pr (d + 1) a
+  tail-eq (d k : Nat) : Id R (cq (prQ d a1) k) (cq (prQ (suc d) a) (suc k)) = calc R {
+   cq (prQ d a1) k =< coef-pr d k a1 > sg k d (cq a1 k)
+    =< ap (sg k d) (PR.coefQ-include p k) > sg k d (coef p k)
+    =< ap (sg (suc k) (suc d)) (sym (PR.coefQ-include (cons r p) (suc k))) > sg (suc k) (suc d) (cq a (suc k))
+    =< sym (coef-pr (suc d) (suc k) a) > cq (prQ (suc d) a) (suc k) } ;
+  -- a of degree e + 1: a1 of degree e
+  tail-hom (e : Nat) (h : HmE (suc e) a) : HmE e a1 = \ d -> ext _ _ (\ k -> calc R {
+   cq (prQ d a1) k =< tail-eq d k > cq (prQ (suc d) a) (suc k)
+    =< ap (\ t -> cq t (suc k)) (h (suc d)) > cq (kd E (suc e) (suc d) a) (suc k)
+    =< coef-kd (suc e) (suc d) a (suc k) > kd A e d (cq a (suc k))
+    =< ap (kd A e d) (trans (PR.coefQ-include (cons r p) (suc k)) (sym (PR.coefQ-include p k))) > kd A e d (cq a1 k)
+    =< sym (coef-kd e d a1 k) > cq (kd E e d a1) k }) ;
+  -- a of degree 0: a1 = 0
+  tail-zero (h : HmE zero a) : Id C a1 X.zeroQ = ext _ _ (\ k -> trans (G.separated (cq a1 k) (\ d -> calc R {
+   G.pr d (cq a1 k) =< sym (GL.sh-at k d (cq a1 k)) > sg k (plus k d) (cq a1 k)
+    =< sym (coef-pr (plus k d) k a1) > cq (prQ (plus k d) a1) k
+    =< tail-eq (plus k d) k > cq (prQ (suc (plus k d)) a) (suc k)
+    =< ap (\ t -> cq t (suc k)) (h (suc (plus k d))) > cq X.zeroQ (suc k)
+    =< TO.coefQ-zero (suc k) > z })) (sym (TO.coefQ-zero k))) ;
+  horner : Id C a (X.addQ c (X.mulQ X.variable a1)) = X.horner r p ;
+  -- pr d (a x) = c sh e d x + T sh 1 d (a1 x)
+  expand (e : Nat) (h : HmE e a) (d : Nat) (x : C) :
+   Id C (prQ d (X.mulQ a x)) (X.addQ (X.mulQ c (shE e d x)) (X.mulQ X.variable (shE (suc zero) d (X.mulQ a1 x)))) = calc C {
+   prQ d (X.mulQ a x) =< ap (\ t -> prQ d (X.mulQ t x)) horner > prQ d (X.mulQ (X.addQ c (X.mulQ X.variable a1)) x)
+    =< ap (prQ d) (L1.dist-left c (X.mulQ X.variable a1) x) > prQ d (X.addQ (X.mulQ c x) (X.mulQ (X.mulQ X.variable a1) x))
+    =< ap (\ t -> prQ d (X.addQ (X.mulQ c x) t)) (sym (X.mul-assoc X.variable a1 x)) > prQ d (X.addQ (X.mulQ c x) (X.mulQ X.variable (X.mulQ a1 x)))
+    =< pr-add d (X.mulQ c x) (X.mulQ X.variable (X.mulQ a1 x)) > X.addQ (prQ d (X.mulQ c x)) (prQ d (X.mulQ X.variable (X.mulQ a1 x)))
+    =< Ps.cong2 C X.addQ _ _ _ _ (pr-const e r (head-hom e h) d x) (pr-T d (X.mulQ a1 x))
+    > X.addQ (X.mulQ c (shE e d x)) (X.mulQ X.variable (shE (suc zero) d (X.mulQ a1 x))) } ;
+  module Laws0 (h : HmE zero a) {
+   a-c : Id C a c = calc C {
+    a =< horner > X.addQ c (X.mulQ X.variable a1)
+     =< ap (\ t -> X.addQ c (X.mulQ X.variable t)) (tail-zero h) > X.addQ c (X.mulQ X.variable X.zeroQ)
+     =< ap (X.addQ c) (L1.mul-zero X.variable) > X.addQ c X.zeroQ
+     =< X.add-zero c > c } ;
+   result (d : Nat) (x : C) : Id C (prQ d (X.mulQ a x)) (X.mulQ a (shE zero d x)) = calc C {
+    prQ d (X.mulQ a x) =< ap (\ t -> prQ d (X.mulQ t x)) a-c > prQ d (X.mulQ c x)
+     =< pr-const zero r (head-hom zero h) d x > X.mulQ c (shE zero d x)
+     =< ap (\ t -> X.mulQ t (shE zero d x)) (sym a-c) > X.mulQ a (shE zero d x) } ;
+  } ;
+  -- degree 0: a = c
+  law-zero (h : HmE zero a) (d : Nat) (x : C) : Id C (prQ d (X.mulQ a x)) (X.mulQ a (shE zero d x)) =
+   Laws0[h].result d x ;
+  -- degree e + 1, from the law for a1 in degree e
+  law-suc (e : Nat) (h : HmE (suc e) a) (ih : MulLaw a1 e) : (d : Nat) (x : C) -> Id C (prQ d (X.mulQ a x)) (X.mulQ a (shE (suc e) d x)) = split {
+   zero -> \ x -> calc C {
+    prQ zero (X.mulQ a x) =< expand (suc e) h zero x > X.addQ (X.mulQ c X.zeroQ) (X.mulQ X.variable X.zeroQ)
+     =< Ps.cong2 C X.addQ _ _ _ _ (L1.mul-zero c) (L1.mul-zero X.variable) > X.addQ X.zeroQ X.zeroQ
+     =< X.add-zero X.zeroQ > X.zeroQ =< sym (L1.mul-zero a) > X.mulQ a X.zeroQ } ;
+   suc d -> \ x -> calc C {
+    prQ (suc d) (X.mulQ a x) =< expand (suc e) h (suc d) x > X.addQ (X.mulQ c (shE e d x)) (X.mulQ X.variable (prQ d (X.mulQ a1 x)))
+     =< ap (\ t -> X.addQ (X.mulQ c (shE e d x)) (X.mulQ X.variable t)) (ih d x) > X.addQ (X.mulQ c (shE e d x)) (X.mulQ X.variable (X.mulQ a1 (shE e d x)))
+     =< ap (X.addQ (X.mulQ c (shE e d x))) (X.mul-assoc X.variable a1 (shE e d x)) > X.addQ (X.mulQ c (shE e d x)) (X.mulQ (X.mulQ X.variable a1) (shE e d x))
+     =< sym (L1.dist-left c (X.mulQ X.variable a1) (shE e d x)) > X.mulQ (X.addQ c (X.mulQ X.variable a1)) (shE e d x)
+     =< ap (\ t -> X.mulQ t (shE e d x)) (sym horner) > X.mulQ a (shE e d x) } } ;
+ } ;
+ mul-cons (r : R) (p : P) (ih : (e : Nat) -> HmE e (X.include p) -> MulLaw (X.include p) e) :
+  (e : Nat) -> HmE e (X.include (cons r p)) -> MulLaw (X.include (cons r p)) e = split {
+  zero -> \ h -> Cons[r,p].law-zero h ;
+  suc e -> \ h -> Cons[r,p].law-suc e h (ih e (Cons[r,p].tail-hom e h)) } ;
+ mul-raw : (p : P) (e : Nat) -> HmE e (X.include p) -> MulLaw (X.include p) e = split {
+  nil -> \ e h -> mul-nil e ;
+  cons r p | ih -> mul-cons r p ih } ;
+ pr-mul (e : Nat) (a : C) (ha : HmE e a) (d : Nat) (x : C) : Id C (prQ d (X.mulQ a x)) (X.mulQ a (shE e d x)) =
+  X.Q.induction @l (\ a1 -> HmE e a1 -> Id C (prQ d (X.mulQ a1 x)) (X.mulQ a1 (shE e d x)))
+   (\ a1 -> F.isProp-Pi (HmE e a1) (\ h -> Id C (prQ d (X.mulQ a1 x)) (X.mulQ a1 (shE e d x))) (\ h -> X.set _ _))
+   (\ p h -> mul-raw p e h d x) a ha ;
+ graded : Graded[l].Graded[E] = new Graded[l].Graded[E,prQ,pr-add,pr-pr,pr-mul,separated,bounded,constant-hom zero o G.one-hom] ;
+} ;
+
+-- k[X_1..X_n] over a graded ring, every indeterminate of degree 1
+tower : (n : Nat) (D : TG.RD) -> Graded[l].Graded[D.1] -> Graded[l].Graded[(TG.ext n D).1] = split {
+ zero -> \ D G -> G ;
+ suc n | r -> \ D G -> Step[(TG.ext n D).1,(TG.ext n D).2,r D G].graded } ;

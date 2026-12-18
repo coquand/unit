@@ -1,0 +1,209 @@
+-- [QT] I.3.2, I.3.3 i, I.3.5: regular sequences, read as lists, modulo
+-- ideals.
+--
+-- An ideal is a membership predicate with values in propositions, closed
+-- under 0, sums and multiples (Ideal).  I + <x> (plusI I x): y = i + c x
+-- for some i in I and c, merely.  It is the least ideal containing I and
+-- x (plus-least), so the order of the added elements does not matter
+-- (plus-swap) and equivalent ideals stay equivalent (plus-equiv).
+--
+-- [QT] I.3.2 (E = the ring): a regular modulo I (RegI I a) when a y in I
+-- gives y in I; the list x_1, .., x_m is regular modulo I (RegL) when
+-- x_1 is regular modulo I and x_2, .., x_m is regular modulo I + <x_1>.
+-- A regular sequence is a list regular modulo the zero ideal.  plusL xs I
+-- = I + <xs>.  Both notions depend only on the ideal up to equivalence
+-- (regI-equiv, regL-equiv).
+--
+-- Concatenation (regL-app, app-regL): xs ++ ys is regular modulo I iff
+-- xs is, and ys is regular modulo I + <xs>.  [QT] I.3.3 i: a prefix of a
+-- regular sequence is regular (prefix).
+--
+-- Replacing a term by a congruent one ([QT] II.1.4, "par definition d'une
+-- suite reguliere"): if x' = j + x with j in J, J contained in I, then x'
+-- is regular modulo I when x is, and I + <x'> = I + <x> (regI-cong,
+-- plus-cong); along a list with the same J (regL-cong).
+--
+-- [QT] I.3.5.  Let x_1, x_2 be regular modulo I (x_1 regular modulo I,
+-- x_2 regular modulo I + <x_1>).  Then (2) x_1 is regular modulo
+-- I + <x_2> (Swap.result).  Proof as in [QT]: let x_1 u in I + <x_2>,
+-- x_1 u = i + c x_2.  Then x_2 c = -i + u x_1 is in I + <x_1>, so
+-- c = j + d x_1 with j in I.  Then x_1 u = (i + j x_2) + x_1 (d x_2), so
+-- x_1 (u - d x_2) = i + j x_2 is in I and u - d x_2 is in I: u is in
+-- I + <x_2>.  Hence (swap): x_2, x_1, S is regular modulo I iff x_2 is
+-- regular modulo I (the ideals after the pair agree, plus-swap).
+level l ; open Ring[l] ; open Lists[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ; module Tr = Truncation[l] ; module TC = TruncationCombinators[l] ;
+
+
+module Over (Rg : CRing) (setR : Pr.isSet Rg.R) {
+ open Rg ; module L = RL[Rg] ;
+
+ record Ideal {
+  In : R -> U l ;
+  prop (y : R) : Pr.isProp (In y) ;
+  in-zero : In z ;
+  in-add (a b : R) : In a -> In b -> In (add a b) ;
+  in-mul (b y : R) : In y -> In (mul b y) ;
+ } ;
+ in-eq (I : Ideal) (a b : R) (h : Id R a b) (ha : I.In a) : I.In b = subst I.In h ha ;
+ in-neg (I : Ideal) (a : R) (ha : I.In a) : I.In (neg a) =
+  in-eq I (mul (neg o) a) (neg a) (trans (L.neg-mul-left o a) (ap neg (L.one-left a))) (I.in-mul (neg o) a ha) ;
+ Le (I J : Ideal) : U l = (y : R) -> I.In y -> J.In y ;
+ Equiv (I J : Ideal) : U l = Le I J * Le J I ;
+ le-refl (I : Ideal) : Le I I = \ y h -> h ;
+ le-trans (I J K : Ideal) (h : Le I J) (k : Le J K) : Le I K = \ y u -> k y (h y u) ;
+
+ -- the zero ideal
+ zeroI : Ideal = new Ideal[\ y -> Id R y z,\ y -> setR y z,refl z,
+  \ a b ha hb -> trans (ap (\ t -> add t b) ha) (trans (L.zl b) hb),
+  \ b y h -> trans (ap (mul b) h) (L.mul-zero b)] ;
+
+ -- I + <x>
+ Cert (I : Ideal) (x y : R) : U l = (c : R) * (i : R) * (I.In i * Id R (add i (mul c x)) y) ;
+ -- (i + c x) + (j + d x) = (i + j) + (c + d) x
+ cert-add (i j c d x : R) : Id R (add (add i (mul c x)) (add j (mul d x))) (add (add i j) (mul (add c d) x)) =
+  trans (L.swap i (mul c x) j (mul d x)) (ap (add (add i j)) (sym (L.dist-left c d x))) ;
+ -- b (i + c x) = b i + (b c) x
+ cert-mul (b i c x : R) : Id R (mul b (add i (mul c x))) (add (mul b i) (mul (mul b c) x)) =
+  trans (dist b i (mul c x)) (ap (add (mul b i)) (mulA b c x)) ;
+ cert-zero (x : R) : Id R (add z (mul z x)) z = trans (L.zl (mul z x)) (L.zero-mul x) ;
+ plusI (I : Ideal) (x : R) : Ideal = new Ideal[\ y -> Tr.Trunc[Cert I x y].carrier,\ y -> Tr.Trunc[Cert I x y].proposition,
+  Tr.Trunc[Cert I x z].inc (z,z,I.in-zero,cert-zero x),
+  \ a b -> TC.map2 (Cert I x a) (Cert I x b) (Cert I x (add a b))
+   (\ u v -> (add u.1 v.1,add u.2.1 v.2.1,I.in-add u.2.1 v.2.1 u.2.2.1 v.2.2.1,
+     trans (sym (cert-add u.2.1 v.2.1 u.1 v.1 x)) (Ps.cong2 R add _ _ _ _ u.2.2.2 v.2.2.2))),
+  \ b y -> TC.map (Cert I x y) (Cert I x (mul b y))
+   (\ u -> (mul b u.1,mul b u.2.1,I.in-mul b u.2.1 u.2.2.1,trans (sym (cert-mul b u.2.1 u.1 x)) (ap (mul b) u.2.2.2)))] ;
+ gen-in (I : Ideal) (x : R) : (plusI I x).In x =
+  Tr.Trunc[Cert I x x].inc (o,z,I.in-zero,trans (L.zl (mul o x)) (L.one-left x)) ;
+ base-le (I : Ideal) (x : R) : Le I (plusI I x) =
+  \ y h -> Tr.Trunc[Cert I x y].inc (z,y,h,trans (ap (add y) (L.zero-mul x)) (addZ y)) ;
+ -- I + <x> is the least ideal containing I and x
+ plus-least (I J : Ideal) (x : R) (h : Le I J) (hx : J.In x) : Le (plusI I x) J =
+  \ y -> TC.rec (Cert I x y) @l (J.In y) (J.prop y)
+   (\ u -> in-eq J (add u.2.1 (mul u.1 x)) y u.2.2.2 (J.in-add u.2.1 (mul u.1 x) (h u.2.1 u.2.2.1) (J.in-mul u.1 x hx))) ;
+ plus-mono (I J : Ideal) (x : R) (h : Le I J) : Le (plusI I x) (plusI J x) =
+  plus-least I (plusI J x) x (le-trans I J (plusI J x) h (base-le J x)) (gen-in J x) ;
+ plus-equiv (I J : Ideal) (x : R) (h : Equiv I J) : Equiv (plusI I x) (plusI J x) =
+  (plus-mono I J x h.1,plus-mono J I x h.2) ;
+ plus-swap (I : Ideal) (x y : R) : Le (plusI (plusI I x) y) (plusI (plusI I y) x) =
+  plus-least (plusI I x) (plusI (plusI I y) x) y
+   (plus-mono I (plusI I y) x (base-le I y))
+   (base-le (plusI I y) x y (gen-in I y)) ;
+ swap-equiv (I : Ideal) (x y : R) : Equiv (plusI (plusI I x) y) (plusI (plusI I y) x) =
+  (plus-swap I x y,plus-swap I y x) ;
+
+ -- [QT] I.3.2: regular modulo I, regular sequences
+ RegI (I : Ideal) (a : R) : U l = (y : R) -> I.In (mul a y) -> I.In y ;
+ RegL : List R -> Ideal -> U l = split {
+  nil -> \ I -> Top ;
+  cons x xs | r -> \ I -> RegI I x * r (plusI I x) } ;
+ Regular (xs : List R) : U l = RegL xs zeroI ;
+ plusL : List R -> Ideal -> Ideal = split {
+  nil -> \ I -> I ;
+  cons x xs | r -> \ I -> r (plusI I x) } ;
+ regI-equiv (I J : Ideal) (a : R) (h : Equiv I J) (ra : RegI I a) : RegI J a =
+  \ y u -> h.1 y (ra y (h.2 (mul a y) u)) ;
+ regL-equiv : (xs : List R) (I J : Ideal) -> Equiv I J -> RegL xs I -> RegL xs J = split {
+  nil -> \ I J h r -> tt ;
+  cons x xs | ih -> \ I J h r -> (regI-equiv I J x h r.1,ih (plusI I x) (plusI J x) (plus-equiv I J x h) r.2) } ;
+ plusL-equiv : (xs : List R) (I J : Ideal) -> Equiv I J -> Equiv (plusL xs I) (plusL xs J) = split {
+  nil -> \ I J h -> h ;
+  cons x xs | ih -> \ I J h -> ih (plusI I x) (plusI J x) (plus-equiv I J x h) } ;
+ plusL-base : (xs : List R) (I : Ideal) -> Le I (plusL xs I) = split {
+  nil -> \ I -> le-refl I ;
+  cons x xs | ih -> \ I -> le-trans I (plusI I x) (plusL xs (plusI I x)) (base-le I x) (ih (plusI I x)) } ;
+
+ -- concatenation, and [QT] I.3.3 i
+ regL-app : (xs ys : List R) (I : Ideal) -> RegL (app xs ys) I -> RegL xs I * RegL ys (plusL xs I) = split {
+  nil -> \ ys I r -> (tt,r) ;
+  cons x xs | ih -> \ ys I r -> ((r.1,(ih ys (plusI I x) r.2).1),(ih ys (plusI I x) r.2).2) } ;
+ app-regL : (xs ys : List R) (I : Ideal) -> RegL xs I -> RegL ys (plusL xs I) -> RegL (app xs ys) I = split {
+  nil -> \ ys I r s -> s ;
+  cons x xs | ih -> \ ys I r s -> (r.1,ih ys (plusI I x) r.2 s) } ;
+ prefix (xs ys : List R) (I : Ideal) (r : RegL (app xs ys) I) : RegL xs I = (regL-app xs ys I r).1 ;
+
+ -- replacing terms by congruent ones
+ Cong (J : Ideal) (x x' : R) : U l = (j : R) * (J.In j * Id R (add j x) x') ;
+ cong-le (J I : Ideal) (le : Le J I) (x x' : R) (c : Cong J x x') : Cong I x x' = (c.1,le c.1 c.2.1,c.2.2) ;
+ -- x' y = j y + x y
+ cong-mul (x x' y j : R) (e : Id R (add j x) x') : Id R (mul x' y) (add (mul j y) (mul x y)) =
+  trans (ap (\ t -> mul t y) (sym e)) (L.dist-left j x y) ;
+ -- x y = -(j y) + x' y
+ cong-back (x x' y j : R) (e : Id R (add j x) x') : Id R (add (neg (mul j y)) (mul x' y)) (mul x y) =
+  calc R {
+   add (neg (mul j y)) (mul x' y) =< ap (add (neg (mul j y))) (cong-mul x x' y j e) > add (neg (mul j y)) (add (mul j y) (mul x y))
+    =< addA (neg (mul j y)) (mul j y) (mul x y) > add (add (neg (mul j y)) (mul j y)) (mul x y)
+    =< ap (\ t -> add t (mul x y)) (L.neg-cancel (mul j y)) > add z (mul x y)
+    =< L.zl (mul x y) > mul x y } ;
+ regI-cong (I : Ideal) (x x' : R) (c : Cong I x x') (rx : RegI I x) : RegI I x' =
+  \ y h -> rx y (in-eq I (add (neg (mul c.1 y)) (mul x' y)) (mul x y) (cong-back x x' y c.1 c.2.2)
+   (I.in-add (neg (mul c.1 y)) (mul x' y) (in-neg I (mul c.1 y) (in-eq I (mul y c.1) (mul c.1 y) (mulC y c.1) (I.in-mul y c.1 c.2.1))) h)) ;
+ plus-cong (I : Ideal) (x x' : R) (c : Cong I x x') : Equiv (plusI I x) (plusI I x') =
+  (plus-least I (plusI I x') x (base-le I x')
+    (in-eq (plusI I x') (add (neg c.1) x') x
+      (trans (ap (add (neg c.1)) (sym c.2.2)) (trans (addA (neg c.1) c.1 x) (trans (ap (\ t -> add t x) (L.neg-cancel c.1)) (L.zl x))))
+      ((plusI I x').in-add (neg c.1) x' (base-le I x' (neg c.1) (in-neg I c.1 c.2.1)) (gen-in I x'))),
+   plus-least I (plusI I x) x' (base-le I x)
+    (in-eq (plusI I x) (add c.1 x) x' c.2.2 ((plusI I x).in-add c.1 x (base-le I x c.1 c.2.1) (gen-in I x)))) ;
+ regL-cong (T : U l) (f g : T -> R) (J : Ideal) (hc : (t : T) -> Cong J (f t) (g t)) :
+  (ts : List T) (I : Ideal) -> Le J I -> RegL (mapL f ts) I -> RegL (mapL g ts) I = split {
+  nil -> \ I le r -> tt ;
+  cons t ts | ih -> \ I le r ->
+   (regI-cong I (f t) (g t) (cong-le J I le (f t) (g t) (hc t)) r.1,
+    regL-equiv (mapL g ts) (plusI I (f t)) (plusI I (g t)) (plus-cong I (f t) (g t) (cong-le J I le (f t) (g t) (hc t)))
+     (ih (plusI I (f t)) (le-trans J I (plusI I (f t)) le (base-le I (f t))) r.2)) } ;
+
+ -- [QT] I.3.5
+ -- from i + v = w: v = -i + w
+ solve (i v w : R) (h : Id R (add i v) w) : Id R v (add (neg i) w) =
+  calc R { v =< sym (L.zl v) > add z v
+   =< ap (\ t -> add t v) (sym (L.neg-cancel i)) > add (add (neg i) i) v
+   =< sym (addA (neg i) i v) > add (neg i) (add i v)
+   =< ap (add (neg i)) h > add (neg i) w } ;
+ -- (u - m) + m = u
+ sub-add (u m : R) : Id R (add (add u (neg m)) m) u =
+  calc R { add (add u (neg m)) m =< sym (addA u (neg m) m) > add u (add (neg m) m)
+   =< ap (add u) (L.neg-cancel m) > add u z =< addZ u > u } ;
+ module Swap (I : Ideal) (x y : R) (rx : RegI I x) (ry : RegI (plusI I x) y) {
+  module Given (u : R) (w : Cert I y (mul x u)) {
+   c : R = w.1 ; i : R = w.2.1 ;
+   -- y c = -i + u x
+   yc : Id R (add (neg i) (mul u x)) (mul y c) =
+    sym (trans (mulC y c) (trans (solve i (mul c y) (mul x u) w.2.2.2) (ap (add (neg i)) (mulC x u)))) ;
+   c-in : (plusI I x).In c = ry c (Tr.Trunc[Cert I x (mul y c)].inc (u,neg i,in-neg I i w.2.2.1,yc)) ;
+   module Second (v : Cert I x c) {
+    d : R = v.1 ; j : R = v.2.1 ;
+    M : R = mul x (mul d y) ;
+    t : R = add u (neg (mul d y)) ;
+    -- c y = j y + x (d y)
+    cy : Id R (mul c y) (add (mul j y) M) = calc R {
+     mul c y =< ap (\ s -> mul s y) (sym v.2.2.2) > mul (add j (mul d x)) y
+      =< L.dist-left j (mul d x) y > add (mul j y) (mul (mul d x) y)
+      =< ap (add (mul j y)) (trans (ap (\ s -> mul s y) (mulC d x)) (sym (mulA x d y))) > add (mul j y) M } ;
+    -- x u = (i + j y) + x (d y)
+    xu : Id R (mul x u) (add (add i (mul j y)) M) = calc R {
+     mul x u =< sym w.2.2.2 > add i (mul c y)
+      =< ap (add i) cy > add i (add (mul j y) M)
+      =< addA i (mul j y) M > add (add i (mul j y)) M } ;
+    -- x t = i + j y
+    xt : Id R (mul x t) (add i (mul j y)) = calc R {
+     mul x t =< dist x u (neg (mul d y)) > add (mul x u) (mul x (neg (mul d y)))
+      =< ap (add (mul x u)) (L.mul-neg x (mul d y)) > add (mul x u) (neg M)
+      =< ap (\ s -> add s (neg M)) xu > add (add (add i (mul j y)) M) (neg M)
+      =< L.add-neg-cancel (add i (mul j y)) M > add i (mul j y) } ;
+    t-in : I.In t = rx t (in-eq I (add i (mul j y)) (mul x t) (sym xt)
+     (I.in-add i (mul j y) w.2.2.1 (in-eq I (mul y j) (mul j y) (mulC y j) (I.in-mul y j v.2.2.1)))) ;
+    result : (plusI I y).In u = Tr.Trunc[Cert I y u].inc (d,t,t-in,sub-add u (mul d y)) ;
+   } ;
+   result : (plusI I y).In u = TC.rec (Cert I x c) @l ((plusI I y).In u) ((plusI I y).prop u) (\ v -> Second[v].result) c-in ;
+  } ;
+  -- (2) of [QT] I.3.5: x is regular modulo I + <y>
+  result : RegI (plusI I y) x =
+   \ u h -> TC.rec (Cert I y (mul x u)) @l ((plusI I y).In u) ((plusI I y).prop u) (\ w -> Given[u,w].result) h ;
+ } ;
+ -- [QT] I.3.5: x, y, S regular modulo I; then y, x, S is regular modulo I iff y is regular modulo I
+ swap (I : Ideal) (x y : R) (S : List R) (r : RegL (cons x (cons y S)) I) (ry : RegI I y) : RegL (cons y (cons x S)) I =
+  (ry,(Swap[I,x,y,r.1,r.2.1].result,regL-equiv S (plusI (plusI I x) y) (plusI (plusI I y) x) (swap-equiv I x y) r.2.2)) ;
+ swap-only-if (I : Ideal) (x y : R) (S : List R) (r : RegL (cons y (cons x S)) I) : RegI I y = r.1 ;
+} ;
