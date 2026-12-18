@@ -1,11 +1,13 @@
 {-# LANGUAGE ScopedTypeVariables #-}
--- seg file.seg [+id | -id | --none | -v]...
+-- seg file.seg [+id | -id | --none | -v | --timeout SECONDS]...
 --
 -- Parses, expands imports, resolves and checks a file.  Each declaration
 -- has a budget of ten seconds; an overrun is reported as a failure, with
--- the name of the declaration.  The lock strategy is a property of the
--- run (Wang, final.pdf): +id locks id and -id unlocks it on top of what
--- the file declares, --none ignores the file's locks.
+-- the name of the declaration.  --timeout SECONDS changes the budget
+-- (--timeout 0: no limit), e.g. on a slower machine.  The lock strategy
+-- is a property of the run (Wang, final.pdf): +id locks id and -id
+-- unlocks it on top of what the file declares, --none ignores the file's
+-- locks.
 --
 -- import F ;  splices the file F.seg (same directory) as  module F { .. }.
 -- A file is imported once; later imports of it are dropped.
@@ -37,12 +39,10 @@ import Data.List (sortBy)
 import Data.Ord (comparing, Down(..))
 import Text.Printf (printf)
 
-budget :: Int
-budget = 10000000
-
 data Opt = Opt { oOn :: [Id], oOff :: [Id], oNone :: Bool, oVerbose :: Bool
                , oOnly :: [String], oOnlyTop :: [String], oUnfolds :: Bool, oEach :: Bool, oRepl :: Bool
-               , oServe :: Maybe FilePath, oOpened :: Bool, oOpens :: Maybe FilePath }
+               , oServe :: Maybe FilePath, oOpened :: Bool, oOpens :: Maybe FilePath
+               , oTimeout :: Int }
 
 -- --only M  (repeatable): check only the declarations of module M (any
 -- module whose path has a component M); everything else is TRUSTED: it is
@@ -52,9 +52,12 @@ data Opt = Opt { oOn :: [Id], oOff :: [Id], oNone :: Bool, oVerbose :: Bool
 -- --only-top M  (repeatable): only the declarations directly in M, not in
 -- the modules nested in M (a segment whose files are imported inside it).
 opts :: [String] -> Opt
-opts = go (Opt [] [] False False [] [] False False False Nothing False Nothing)
+opts = go (Opt [] [] False False [] [] False False False Nothing False Nothing 10)
  where
   go o [] = o
+  go o ("--timeout" : n : rest) = case reads n of
+    [(k, "")] | k >= 0 -> go o { oTimeout = k } rest
+    _ -> errorWithoutStackTrace ("--timeout expects a number of seconds (0 for no limit), not " ++ show n)
   go o ("--only" : m : rest) = go o { oOnly = m : oOnly o } rest
   go o ("--only-top" : m : rest) = go o { oOnlyTop = m : oOnlyTop o } rest
   go o ("--serve" : d : rest) = go o { oServe = Just d } rest
@@ -213,7 +216,8 @@ loadFiles f o = do
     RModule _ _ _ vs -> importsOf vs
     _ -> []
 
--- check the given events (each with the ten-second budget); prints the
+-- check the given events (each with the budget of --timeout, ten seconds
+-- by default; 0 means no limit); prints the
 -- failures and outputs; returns (declarations, failures)
 runEvents :: Opt -> IORef (Map.Map Id Int) -> [Event] -> IO (Int, Int)
 runEvents o total evs = do
@@ -223,7 +227,8 @@ runEvents o total evs = do
            writeIORef unfoldCount Map.empty
            writeIORef convCount (0, 0, 0)
            t1 <- getCPUTime
-           r <- timeout budget (try (evaluate (forceRes (evResult e))))
+           let act = try (evaluate (forceRes (evResult e)))
+           r <- if oTimeout o == 0 then fmap Just act else timeout (oTimeout o * 1000000) act
            t2 <- getCPUTime
            let secs = fromIntegral (t2 - t1) / 1e12 :: Double
            if oUnfolds o then do
@@ -246,7 +251,8 @@ runEvents o total evs = do
            modifyIORef count (+1)
            case r of
              Nothing -> do modifyIORef failures (+1)
-                           putStrLn ("OVERRUN (10 s): " ++ evLabel e)
+                           putStrLn ("OVERRUN (" ++ show (oTimeout o) ++ " s): " ++ evLabel e
+                                     ++ "  (raise the limit with --timeout SECONDS; 0 for none)")
              Just (Left (ErrorCall m)) -> do
                modifyIORef failures (+1)
                putStrLn ("INTERNAL ERROR in " ++ evLabel e ++ ": " ++ m)
