@@ -1,0 +1,224 @@
+-- A[X] = A[X_1..X_n] as a ring, its coefficients and its monomials.
+--
+-- A[X] is cffr's tower TrueGrade.ext n (A, setA): one indeterminate at a
+-- time, the last on top, A[X_1..X_(n+1)] = A[X_1..X_n][X] (PolynomialRing:
+-- coefficient lists modulo equality of coefficients).  An exponent vector
+-- (Monomials.Exp, the last exponent last) is read in the same order.
+-- * coefE n x alpha, the coefficient of X^alpha in x: for n + 1, the
+--   coefficient of X^(alpha_(n+1)) (PolyRegular.coefQ), then recursively.
+-- * monoC n c alpha = c X^alpha: for n + 1, the list
+--   0, .., 0, c X^(alpha'), with alpha_(n+1) zeros (monoP).
+-- * iota n q f v = sum_i v_i X^(f_i), for a list f of exponents.
+--
+-- Facts, each by induction on n from the one-variable fact (One):
+--   coefE 0 = 0, coefE (x + y) = coefE x + coefE y, coefE of a sum
+--   (E-zero, E-add, E-sum);
+--   x = y when all their coefficients are equal (E-ext);
+--   coefE (c X^alpha) beta = c [alpha = beta] (E-mono);
+--   coefE (x c X^g) (g + d) = c coefE x d (E-shift), and
+--   coefE (x c X^g) a = 0 when X^g does not divide X^a (E-shift-zero).
+-- One variable: the coefficient k of p (y X^h) is 0 for k < h and
+-- y p_(k-h) at k = h + k' (raw-shift, raw-zero: induction on h, by the
+-- definition of the product, p (b + X g) = b p + X (p g)).
+--
+-- Shift (the coefficient of x c X^g at a): if, for every d with g + d = a,
+-- coefE x d = sum_i u_i [f_i = d], then
+--   coefE (x c X^g) a = c sum_i u_i [f_i + g = a].
+-- Proof: if a = g + d, E-shift gives c coefE x d, and [f_i + g = g + d] =
+-- [f_i = d]; otherwise both sides are 0 (E-shift-zero; f_i + g /= a).
+level l ; open Ring[l] ; open Poly[l] ; open Mul[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ;
+module F = Axioms[l].FunExtLemmas[fe @l] ;
+module TG = TrueGrade[l] ;
+open Monomials[l] ; open ExpDivide[l] ;
+-- y X^g as a coefficient list
+monoP (A : CRing) (y : A.R) : Nat -> PolyR[A].P = split { zero -> cons y nil ; suc g | r -> cons A.z r } ;
+
+module One (A : CRing) (setA : Pr.isSet A.R) {
+ open A ; open PolyR[A] ; open MulR[A] ;
+ module L = RL[A] ;
+ module AX = PolynomialRing[l].Extension[A,setA] ;
+ module PR = PolyRegular[l].Over[A,setA] ;
+ coefQ-zero (k : Nat) : Id R (PR.coefQ AX.zeroQ k) z = PR.coefQ-include nil k ;
+ coefQ-add : (x y : AX.Carrier) (k : Nat) -> Id R (PR.coefQ (AX.addQ x y) k) (add (PR.coefQ x k) (PR.coefQ y k)) =
+  AX.forall2 (\ x y -> (k : Nat) -> Id R (PR.coefQ (AX.addQ x y) k) (add (PR.coefQ x k) (PR.coefQ y k)))
+   (\ x y -> F.isProp-Pi Nat (\ k -> Id R (PR.coefQ (AX.addQ x y) k) (add (PR.coefQ x k) (PR.coefQ y k))) (\ k -> setA _ _))
+   (\ p q k -> calc R {
+     PR.coefQ (AX.addQ (AX.include p) (AX.include q)) k
+      =< ap (\ t -> PR.coefQ t k) (AX.Add.beta p q) > PR.coefQ (AX.include (addP p q)) k
+      =< PR.coefQ-include (addP p q) k > coef (addP p q) k
+      =< coef-addP p q k > add (coef p k) (coef q k)
+      =< ap (\ t -> add t (coef q k)) (sym (PR.coefQ-include p k)) > add (PR.coefQ (AX.include p) k) (coef q k)
+      =< ap (add (PR.coefQ (AX.include p) k)) (sym (PR.coefQ-include q k)) > add (PR.coefQ (AX.include p) k) (PR.coefQ (AX.include q) k) }) ;
+ coefQ-ext : (x y : AX.Carrier) -> ((k : Nat) -> Id R (PR.coefQ x k) (PR.coefQ y k)) -> Id AX.Carrier x y =
+  AX.forall2 (\ x y -> ((k : Nat) -> Id R (PR.coefQ x k) (PR.coefQ y k)) -> Id AX.Carrier x y)
+   (\ x y -> F.isProp-Pi ((k : Nat) -> Id R (PR.coefQ x k) (PR.coefQ y k)) (\ h -> Id AX.Carrier x y) (\ h -> AX.set x y))
+   (\ p q h -> AX.Q.relates p q (\ k -> trans (sym (PR.coefQ-include p k)) (trans (h k) (PR.coefQ-include q k)))) ;
+ -- the coefficient h + k of p (y X^h) is y p_k
+ raw-shift (p : P) (y : R) : (h k : Nat) -> Id R (coef (pmul p (monoP A y h)) (plus h k)) (mul y (coef p k)) = split {
+  zero -> \ k -> calc R {
+   coef (pmul p (cons y nil)) k =< coef-addP (scal y p) (cons z nil) k > add (coef (scal y p) k) (coef (cons z nil) k)
+    =< ap (add (coef (scal y p) k)) (cz k) > add (coef (scal y p) k) z
+    =< addZ (coef (scal y p) k) > coef (scal y p) k =< coef-scal y p k > mul y (coef p k) } ;
+  suc h | r -> \ k -> calc R {
+   coef (pmul p (cons z (monoP A y h))) (suc (plus h k))
+    =< coef-addP (scal z p) (cons z (pmul p (monoP A y h))) (suc (plus h k))
+    > add (coef (scal z p) (suc (plus h k))) (coef (pmul p (monoP A y h)) (plus h k))
+    =< ap (\ t -> add t (coef (pmul p (monoP A y h)) (plus h k))) (trans (coef-scal z p (suc (plus h k))) (L.zero-mul (coef p (suc (plus h k)))))
+    > add z (coef (pmul p (monoP A y h)) (plus h k))
+    =< L.zl (coef (pmul p (monoP A y h)) (plus h k)) > coef (pmul p (monoP A y h)) (plus h k)
+    =< r k > mul y (coef p k) } } ;
+ -- the coefficient k < h of p (y X^h) is 0
+ raw-zero (p : P) (y : R) : (h k : Nat) -> ((c : Nat) -> Not (Id Nat (plus h c) k)) -> Id R (coef (pmul p (monoP A y h)) k) z = split {
+  zero -> \ k nd -> efq (nd k (refl k)) ;
+  suc h | r -> split {
+   zero -> \ nd -> calc R {
+    coef (pmul p (cons z (monoP A y h))) zero =< coef-addP (scal z p) (cons z (pmul p (monoP A y h))) zero > add (coef (scal z p) zero) z
+     =< addZ (coef (scal z p) zero) > coef (scal z p) zero
+     =< coef-scal z p zero > mul z (coef p zero) =< L.zero-mul (coef p zero) > z } ;
+   suc k -> \ nd -> calc R {
+    coef (pmul p (cons z (monoP A y h))) (suc k)
+     =< coef-addP (scal z p) (cons z (pmul p (monoP A y h))) (suc k) > add (coef (scal z p) (suc k)) (coef (pmul p (monoP A y h)) k)
+     =< ap (\ t -> add t (coef (pmul p (monoP A y h)) k)) (trans (coef-scal z p (suc k)) (L.zero-mul (coef p (suc k))))
+     > add z (coef (pmul p (monoP A y h)) k)
+     =< L.zl (coef (pmul p (monoP A y h)) k) > coef (pmul p (monoP A y h)) k
+     =< r k (\ c e -> nd c (ap (\ j -> suc j) e)) > z } } } ;
+ -- the same in A[X]
+ shift (x : AX.Carrier) (y : R) (h k : Nat) : Id R (PR.coefQ (AX.mulQ x (AX.include (monoP A y h))) (plus h k)) (mul (PR.coefQ x k) y) =
+  AX.Q.induction @l (\ x1 -> Id R (PR.coefQ (AX.mulQ x1 (AX.include (monoP A y h))) (plus h k)) (mul (PR.coefQ x1 k) y)) (\ x1 -> setA _ _)
+   (\ p -> calc R {
+     PR.coefQ (AX.mulQ (AX.include p) (AX.include (monoP A y h))) (plus h k)
+      =< ap (\ t -> PR.coefQ t (plus h k)) (AX.Multiply.beta p (monoP A y h)) > PR.coefQ (AX.include (pmul p (monoP A y h))) (plus h k)
+      =< PR.coefQ-include (pmul p (monoP A y h)) (plus h k) > coef (pmul p (monoP A y h)) (plus h k)
+      =< raw-shift p y h k > mul y (coef p k)
+      =< mulC y (coef p k) > mul (coef p k) y
+      =< ap (\ t -> mul t y) (sym (PR.coefQ-include p k)) > mul (PR.coefQ (AX.include p) k) y }) x ;
+ shift-zero (x : AX.Carrier) (y : R) (h k : Nat) (nd : (c : Nat) -> Not (Id Nat (plus h c) k)) :
+  Id R (PR.coefQ (AX.mulQ x (AX.include (monoP A y h))) k) z =
+  AX.Q.induction @l (\ x1 -> Id R (PR.coefQ (AX.mulQ x1 (AX.include (monoP A y h))) k) z) (\ x1 -> setA _ _)
+   (\ p -> calc R {
+     PR.coefQ (AX.mulQ (AX.include p) (AX.include (monoP A y h))) k
+      =< ap (\ t -> PR.coefQ t k) (AX.Multiply.beta p (monoP A y h)) > PR.coefQ (AX.include (pmul p (monoP A y h))) k
+      =< PR.coefQ-include (pmul p (monoP A y h)) k > coef (pmul p (monoP A y h)) k
+      =< raw-zero p y h k nd > z }) x ;
+} ;
+
+module Over (A : CRing) (setA : Pr.isSet A.R) {
+ open A ; module L = RL[A] ;
+ module K = Kronecker[l].Over[A] ;
+ module XD = ExpDivide[l].Over[A] ;
+ module S = FiniteIdeal[l].Sums[A] ;
+ D : TG.RD = (A,setA) ;
+ -- the coefficient of X^a in x
+ coefE : (n : Nat) -> (TG.ext n D).1.R -> Exp n -> R = split {
+  zero -> \ x a -> x ;
+  suc n | r -> \ x a -> r (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ x a.2) a.1 } ;
+ -- c X^a
+ monoC : (n : Nat) -> R -> Exp n -> (TG.ext n D).1.R = split {
+  zero -> \ c a -> c ;
+  suc n | r -> \ c a -> TG.PolyX[TG.ext n D].X.include (monoP (TG.ext n D).1 (r c a.1) a.2) } ;
+ E-zero : (n : Nat) -> (a : Exp n) -> Id R (coefE n (TG.ext n D).1.z a) z = split {
+  zero -> \ a -> refl z ;
+  suc n | r -> \ a -> trans (ap (\ t -> coefE n t a.1) (One[(TG.ext n D).1,(TG.ext n D).2].coefQ-zero a.2)) (r a.1) } ;
+ E-add : (n : Nat) -> (x y : (TG.ext n D).1.R) (a : Exp n) ->
+  Id R (coefE n ((TG.ext n D).1.add x y) a) (add (coefE n x a) (coefE n y a)) = split {
+  zero -> \ x y a -> refl (add x y) ;
+  suc n | r -> \ x y a -> trans (ap (\ t -> coefE n t a.1) (One[(TG.ext n D).1,(TG.ext n D).2].coefQ-add x y a.2))
+   (r (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ x a.2) (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ y a.2) a.1) } ;
+ E-ext : (n : Nat) -> (x y : (TG.ext n D).1.R) -> ((a : Exp n) -> Id R (coefE n x a) (coefE n y a)) -> Id (TG.ext n D).1.R x y = split {
+  zero -> \ x y h -> h tt ;
+  suc n | r -> \ x y h -> One[(TG.ext n D).1,(TG.ext n D).2].coefQ-ext x y
+   (\ k -> r (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ x k) (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ y k) (\ a -> h (a,k))) } ;
+ -- the coefficient k of y X^g, read at b
+ mono-coef (n : Nat) (y : (TG.ext n D).1.R) (b : Exp n) : (g k : Nat) ->
+  Id R (coefE n (PolyR[(TG.ext n D).1].coef (monoP (TG.ext n D).1 y g) k) b) (mul (coefE n y b) (K.dN g k)) = split {
+  zero -> split { zero -> sym (mulO (coefE n y b)) ; suc k -> trans (E-zero n b) (sym (L.mul-zero (coefE n y b))) } ;
+  suc g | r -> split { zero -> trans (E-zero n b) (sym (L.mul-zero (coefE n y b))) ; suc k -> r k } } ;
+ -- the coefficient of c X^a at b is c [a = b]
+ E-mono : (n : Nat) -> (c : R) (a b : Exp n) -> Id R (coefE n (monoC n c a) b) (mul c (K.dE n a b)) = split {
+  zero -> \ c a b -> sym (mulO c) ;
+  suc n | r -> \ c a b -> calc R {
+   coefE n (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ (TG.PolyX[TG.ext n D].X.include (monoP (TG.ext n D).1 (monoC n c a.1) a.2)) b.2) b.1
+    =< ap (\ t -> coefE n t b.1) (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ-include (monoP (TG.ext n D).1 (monoC n c a.1) a.2) b.2)
+    > coefE n (PolyR[(TG.ext n D).1].coef (monoP (TG.ext n D).1 (monoC n c a.1) a.2) b.2) b.1
+    =< mono-coef n (monoC n c a.1) b.1 a.2 b.2 > mul (coefE n (monoC n c a.1) b.1) (K.dN a.2 b.2)
+    =< ap (\ t -> mul t (K.dN a.2 b.2)) (r c a.1 b.1) > mul (mul c (K.dE n a.1 b.1)) (K.dN a.2 b.2)
+    =< sym (mulA c (K.dE n a.1 b.1) (K.dN a.2 b.2)) > mul c (K.dE (suc n) a b) } } ;
+ -- the coefficient of x c X^g at g + d is c coefE x d
+ E-shift : (n : Nat) -> (x : (TG.ext n D).1.R) (c : R) (g d : Exp n) ->
+  Id R (coefE n ((TG.ext n D).1.mul x (monoC n c g)) (mon-add n g d)) (mul c (coefE n x d)) = split {
+  zero -> \ x c g d -> mulC x c ;
+  suc n | r -> \ x c g d -> trans (ap (\ t -> coefE n t (mon-add n g.1 d.1)) (One[(TG.ext n D).1,(TG.ext n D).2].shift x (monoC n c g.1) g.2 d.2))
+   (r (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ x d.2) c g.1 d.1) } ;
+ -- ... and 0 at a when X^g does not divide X^a
+ ShiftZero (n : Nat) : U l = (x : (TG.ext n D).1.R) (c : R) (g a : Exp n) -> NoQuot n g a ->
+  Id R (coefE n ((TG.ext n D).1.mul x (monoC n c g)) a) z ;
+ shift-zero-cases (n : Nat) (r : ShiftZero n) (x : (TG.ext (suc n) D).1.R) (c : R) (g a : Exp (suc n)) (nq : NoQuot (suc n) g a) :
+  Plus (Divides g.2 a.2) (Not (Divides g.2 a.2)) -> Id R (coefE (suc n) ((TG.ext (suc n) D).1.mul x (monoC (suc n) c g)) a) z = split {
+  inl w -> calc R {
+   coefE (suc n) ((TG.ext (suc n) D).1.mul x (monoC (suc n) c g)) a
+    =< ap (\ k -> coefE n (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ ((TG.ext (suc n) D).1.mul x (monoC (suc n) c g)) k) a.1) (sym w.2)
+    > coefE n (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ ((TG.ext (suc n) D).1.mul x (monoC (suc n) c g)) (plus g.2 w.1)) a.1
+    =< ap (\ t -> coefE n t a.1) (One[(TG.ext n D).1,(TG.ext n D).2].shift x (monoC n c g.1) g.2 w.1)
+    > coefE n ((TG.ext n D).1.mul (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ x w.1) (monoC n c g.1)) a.1
+    =< r (PolyRegular[l].Over[(TG.ext n D).1,(TG.ext n D).2].coefQ x w.1) c g.1 a.1
+        (\ d e -> nq (d,w.1) (pair-eq n (mon-add (suc n) g (d,w.1)) a e w.2)) > z } ;
+  inr nw -> trans (ap (\ t -> coefE n t a.1) (One[(TG.ext n D).1,(TG.ext n D).2].shift-zero x (monoC n c g.1) g.2 a.2 (\ c1 e -> nw (c1,e))))
+   (E-zero n a.1) } ;
+ E-shift-zero : (n : Nat) -> ShiftZero n = split {
+  zero -> \ x c g a nq -> efq (nq tt (top-eq tt a)) ;
+  suc n | r -> \ x c g a nq -> shift-zero-cases n r x c g a nq (divides-dec g.2 a.2) } ;
+
+ -- sums
+ E-sum (n : Nat) : (q : Nat) (f : Ps.Fin q -> (TG.ext n D).1.R) (a : Exp n) ->
+  Id R (coefE n (FiniteIdeal[l].Sums[(TG.ext n D).1].sum q f) a) (S.sum q (\ i -> coefE n (f i) a)) = split {
+  zero -> \ f a -> E-zero n a ;
+  suc q | r -> \ f a -> trans (E-add n (f (inr tt)) (FiniteIdeal[l].Sums[(TG.ext n D).1].sum q (\ i -> f (inl i))) a)
+   (ap (add (coefE n (f (inr tt)) a)) (r (\ i -> f (inl i)) a)) } ;
+ -- sum_i v_i X^(f_i)
+ iota (n q : Nat) (f : Ps.Fin q -> Exp n) (v : Ps.Fin q -> R) : (TG.ext n D).1.R =
+  FiniteIdeal[l].Sums[(TG.ext n D).1].sum q (\ i -> monoC n (v i) (f i)) ;
+ coef-iota (n q : Nat) (f : Ps.Fin q -> Exp n) (v : Ps.Fin q -> R) (b : Exp n) :
+  Id R (coefE n (iota n q f v) b) (S.sum q (\ i -> mul (v i) (K.dE n (f i) b))) =
+  trans (E-sum n q (\ i -> monoC n (v i) (f i)) b) (S.sum-cong q _ _ (\ i -> E-mono n (v i) (f i) b)) ;
+ -- iota is additive and depends only on the values of v
+ iota-add (n q : Nat) (f : Ps.Fin q -> Exp n) (v w : Ps.Fin q -> R) :
+  Id (TG.ext n D).1.R (iota n q f (\ i -> add (v i) (w i))) ((TG.ext n D).1.add (iota n q f v) (iota n q f w)) =
+  E-ext n _ _ (\ b -> calc R {
+   coefE n (iota n q f (\ i -> add (v i) (w i))) b =< coef-iota n q f (\ i -> add (v i) (w i)) b
+    > S.sum q (\ i -> mul (add (v i) (w i)) (K.dE n (f i) b))
+    =< S.sum-cong q _ _ (\ i -> L.dist-left (v i) (w i) (K.dE n (f i) b))
+    > S.sum q (\ i -> add (mul (v i) (K.dE n (f i) b)) (mul (w i) (K.dE n (f i) b)))
+    =< S.sum-add q (\ i -> mul (v i) (K.dE n (f i) b)) (\ i -> mul (w i) (K.dE n (f i) b))
+    > add (S.sum q (\ i -> mul (v i) (K.dE n (f i) b))) (S.sum q (\ i -> mul (w i) (K.dE n (f i) b)))
+    =< sym (Ps.cong2 R add _ _ _ _ (coef-iota n q f v b) (coef-iota n q f w b)) > add (coefE n (iota n q f v) b) (coefE n (iota n q f w) b)
+    =< sym (E-add n (iota n q f v) (iota n q f w) b) > coefE n ((TG.ext n D).1.add (iota n q f v) (iota n q f w)) b }) ;
+ iota-cong (n q : Nat) (f : Ps.Fin q -> Exp n) (v w : Ps.Fin q -> R) (h : (i : Ps.Fin q) -> Id R (v i) (w i)) :
+  Id (TG.ext n D).1.R (iota n q f v) (iota n q f w) =
+  FiniteIdeal[l].Sums[(TG.ext n D).1].sum-cong q (\ i -> monoC n (v i) (f i)) (\ i -> monoC n (w i) (f i)) (\ i -> ap (\ t -> monoC n t (f i)) (h i)) ;
+
+ -- the coefficient of x c X^g (see the head of the file)
+ module Shift (n : Nat) (x : (TG.ext n D).1.R) (c : R) (g a : Exp n) (q : Nat) (f : Ps.Fin q -> Exp n) (u : Ps.Fin q -> R)
+  (H : (d : Exp n) -> Id (Exp n) (mon-add n g d) a -> Id R (coefE n x d) (S.sum q (\ i -> mul (u i) (K.dE n (f i) d)))) {
+  M : (TG.ext n D).1.R = (TG.ext n D).1.mul x (monoC n c g) ;
+  rhs (b : Exp n) : R = mul c (S.sum q (\ i -> mul (u i) (K.dE n (mon-add n (f i) g) b))) ;
+  -- [f_i + g = g + d] = [f_i = d]
+  swap-cancel (i : Ps.Fin q) (d : Exp n) : Id R (K.dE n (mon-add n (f i) g) (mon-add n g d)) (K.dE n (f i) d) =
+   trans (ap (K.dE n (mon-add n (f i) g)) (mon-add-comm n g d)) (XD.dE-cancel-right n g (f i) d) ;
+  at-quot (d : Exp n) (e : Id (Exp n) (mon-add n g d) a) : Id R (coefE n M (mon-add n g d)) (rhs (mon-add n g d)) = calc R {
+   coefE n M (mon-add n g d) =< E-shift n x c g d > mul c (coefE n x d)
+    =< ap (mul c) (H d e) > mul c (S.sum q (\ i -> mul (u i) (K.dE n (f i) d)))
+    =< ap (mul c) (S.sum-cong q (\ i -> mul (u i) (K.dE n (f i) d)) (\ i -> mul (u i) (K.dE n (mon-add n (f i) g) (mon-add n g d)))
+        (\ i -> ap (mul (u i)) (sym (swap-cancel i d)))) > rhs (mon-add n g d) } ;
+  -- f_i + g /= a
+  off (nq : NoQuot n g a) (i : Ps.Fin q) : Id R (mul (u i) (K.dE n (mon-add n (f i) g) a)) z =
+   trans (ap (mul (u i)) (XD.dE-ne n (mon-add n (f i) g) a (\ e -> nq (f i) (trans (mon-add-comm n g (f i)) e)))) (L.mul-zero (u i)) ;
+  no-quot (nq : NoQuot n g a) : Id R (coefE n M a) (rhs a) = calc R {
+   coefE n M a =< E-shift-zero n x c g a nq > z
+    =< sym (trans (ap (mul c) (trans (S.sum-cong q (\ i -> mul (u i) (K.dE n (mon-add n (f i) g) a)) (\ i -> z) (off nq)) (S.sum-zero q))) (L.mul-zero c)) > rhs a } ;
+  cases : Plus (Quot n g a) (NoQuot n g a) -> Id R (coefE n M a) (rhs a) = split {
+   inl w -> subst (\ b -> Id R (coefE n M b) (rhs b)) w.2 (at-quot w.1 w.2) ;
+   inr nq -> no-quot nq } ;
+  result : Id R (coefE n M a) (rhs a) = cases (quot-dec n g a) ;
+ } ;
+} ;
