@@ -1,4 +1,4 @@
-# resultant-delta/: [QT] X.1.1 ii (the normalised omega_res at delta) and XI.2.1 at d = delta
+# resultant-delta/: [QT] X.1.1 ii (the normalised omega_res at delta), XI.2.1 at d = delta, VIII.7.2 i, XI.2.2 i/iii at delta
 
 Reference [QT]: C. Quitté, C. Tête, *Une approche combinatoire pour le
 fondement du résultant multivarié* (arXiv:2308.12232); line numbers are
@@ -7,9 +7,11 @@ VIII.7.3 at 20202, XI.2.1 at 26317, XI.2.2 at 26371, XI.1.1 (second proof,
 case d = delta) at 26252.
 
 Check: `cd unit && timeout 55 ./segc sag/resultant-delta all`
-(279 modules, 0 failed, 10.4 s from a stopped server; the owned modules
+(284 modules, 0 failed, 11.2 s from a stopped server; the owned modules
 take 0.06 s (`VectorSpec`), 0.17 s (`OmegaNormal`), 0.11 s (`AddColumn`),
-0.02 s (`BPrime`); the copied `CriticalForms` 0.10 s).
+0.02 s (`BPrime`); the copied `CriticalForms` 0.10 s;
+second round: `PureCramer` 0.15 s, `ResRegular` 0.11 s, `TowerMap` 0.05 s,
+`StdBezout` 0.06 s, `PhiRes` 0.15 s).
 
 Assumptions: the Theory parameters of `All.seg` (function extensionality
 `fe`, univalence for propositions `propUA`, replacement `images`,
@@ -33,7 +35,8 @@ original refers to resultant-generic's ring as `Generic`, which here is
 resultant-regular's generic system, and a file-module takes the name of its
 link, so the original cannot be linked next to `Specialise`.
 Owned files: `VectorSpec`, `OmegaNormal`, `AddColumn`, `BPrime` (and the
-copy `CriticalForms`).
+copy `CriticalForms`); second round: `PureCramer`, `ResRegular`,
+`TowerMap`, `StdBezout`, `PhiRes`.
 
 ## Route (measured before coding)
 
@@ -78,6 +81,44 @@ delta + 1, i.e. resultant-dominant's XI13 for the pair (delta, delta + 1),
 which is stated there only for d >= delta + 1) were measured as out of
 reach for this round (see Gaps).
 
+## Route, second round (measured before coding)
+
+Target 1, Res regular ([QT] VIII.7.2 i, m.txt 20186-20190).  The book's
+argument needs each pure form mu_c = det(S_c, -) to be a Cramer form:
+mu_c(v) y - mu_c(y) v in Im S_c.  The library's Cramer rules
+(`Vasconcelos.Cramer`, coefficients adj(B^t)^t y) do not name the
+coefficient of the last column, and identifying it needs the cofactor
+symmetry det(B^t[k <- e_i]) = det(B[i <- e_k]).  Instead `PureCramer`
+proves Cramer's rule with named coefficients, det(w) y = sum_k
+det(w[k <- y]) w_k, in the exterior algebra: gen(y) c_v(w_1 .. w_m) =
+sum_k vdot(v, w_k) w_1 .. y .. w_m by induction on m (contraction is a
+graded derivation: `ExteriorVectorContraction.contract-right`,
+`right-commute`), and gen(y) w_1 .. w_n = 0 (degree n + 1) with `mixed`;
+then the top coefficient, at v the k-th basis covector.  The last
+coefficient is mu_c(y) by definition of `CayleyVector.pure` (repl-last).
+`ResRegular` is then the book's proof: b Res = 0 gives S_delta(b C) +
+b mu_c(y) nabla = b mu_c(nabla) y = 0 (mu_c(nabla) = h_c Res); II.4.1 i in
+coordinates (`Resultant.Over.Modified.u-zero`) gives b mu_c(y) = 0, so
+h_c (omega_res(y) b) = 0 for all c, Gr(h) >= 2 gives omega_res(y) b = 0,
+and omega_res is torsion-free: b = 0.
+
+Target 2, phi(nabla)_(X^(D-1)) = p_1 .. p_n.  The Bezout matrix V of
+`Bezout.Over.Format` is built from the coefficient list of P only, so it
+commutes with the coefficientwise extension Phi : k[a][X] -> k[p][X] of
+phi (`TowerMap`: Phi is `TowerEval.eval` at phi with X_k |-> X_k;
+Phi(c X^a) = phi(c) X^a by a two-tower variant of `TowerEval.mono-agree`;
+then sums, Kronecker matrix, det by `Naturality.det-nat`).  For p X^D
+(`StdBezout`) the pivot of X_j^(d_j) is (j, X_j^(c_j)), the coefficient
+list is p_j [g = X_j^(d_j)], `Kronecker.delta-mon` (over A[X]) collapses
+the sum: V_ij = [i = j] p_j X_j^(c_j), V is diagonal
+(`Triangular.lower-det`) and nabla(p X^D) = p_1 .. p_n X^(D-1).  The
+coordinate at the mouton noir is then read off nabla = sum_j kappa_j
+X^(row j) (`Resultant.nabla-iota`, `Bridge.kappa-iota`,
+`CriticalMinors.row-y0`) (`PhiRes`).
+
+Target 3, XI.2.2 (omega_res(nabla) = R_(delta+1)), measured and not
+started (see Gaps).
+
 ## Statements checked
 
 Setting: the generic system of n = T + 1 forms of degrees c_i + 1 over any
@@ -104,48 +145,65 @@ omega_std(v) = p^(dh-1) v_(X^(D-1)) (`CriticalForms.Over.omega`, with
 | (VIII.7.3 proof) | the (s+1)-minors of (S \| v) and the det(S_c, v) generate the same ideal | `AddColumn.Over.Col.minor-in`, `pure-minor` |
 | **XI.2.1 (d = delta)**, last sentence of X.1.1 ii | Res = omega_res(nabla); B'_delta = A[X]_delta / <P, nabla>_delta (presented by (S_delta \| nabla)) is MacRae of rank 0 with R(B'_delta) = (Res) whenever Res is regular, and only then | `B.Res`, `B.macrae`, `B.invariant`, `B.regular` |
 | (XI.2.2 iii at delta, partial) | phi(Res) = p^(dh-1) phi(nabla)_(X^(D-1)) | `B.phi-Res` |
+| Cramer's rule, named coefficients | det(w) y = sum_k det(w[k <- y]) w_k for w_1, .., w_n, y in R^n, any commutative ring | `PureCramer.Over.cramer` (from `expand`, `cramer-ext`) |
+| (VIII.7.2 i proof: "mu est de Cramer") | for B : R^N -> R^(q+1), c, v: det(B_c, v) y = det(B_c, y) v + B C, C explicit | `PureCramer.Over.Pure.cramer-form`, `cramer-at` (for dim = s + 1 given by an equation) |
+| **VIII.7.2 i** for B'_delta (with II.4.1 i) | the generic system over any commutative ring k: Res = omega_res(nabla) is regular | **`ResRegular.Main.regular`** |
+| **XI.2.1 (d = delta)**, VIII.7.3, X.1.1 ii last sentence | B'_delta is MacRae of rank 0 with R(B'_delta) = (Res), no hypothesis | **`ResRegular.Main.macrae`**, `invariant` |
+| (II.2.2 along a ring map) | f : A -> B extends to Phi : A[X] -> B[X], Phi(c X^a) = f(c) X^a, and Phi(nabla(P)) = nabla(f P) | `TowerMap.Map.Phi`, `on-mono`, `on-iota`, `Format.on-V`, **`Format.on-nabla`** |
+| II.2.2 for p X^D | V_ij = [i = j] p_j X_j^(c_j) and nabla(p X^D) = p_1 .. p_n X^(D-1), any ring, any p | `StdBezout.Over.V-value`, **`nabla-value`** |
+| **XI.2.2 iii (delta)**, normalisation of nabla | phi(nabla(P_gen))_(X^(D-1)) = p_1 .. p_n | **`PhiRes.Main.phi-nabla-mouton`** (and `phi-nabla`: Phi(nabla_gen) = nabla(p X^D)) |
+| **XI.2.2 i/iii (delta)** | phi(Res) = p^(dh-1) p_1 .. p_n = p_1^(dh_1) .. p_n^(dh_n) | **`PhiRes.Main.phi-Res`**, **`phi-Res-dh`** |
 
 ## Hypotheses remaining
 
-* `B.macrae` takes `rr : Res regular`.  None elsewhere: X.1.1 ii
+* None.  `B.macrae` takes `rr : Res regular`; it is discharged by
+  `ResRegular.Main.regular` (`ResRegular.Main.macrae` has no hypothesis).
+  X.1.1 ii
   (`OmegaNormal.Main`) has no hypothesis besides k a commutative ring
   (P_gen regular: II.1.4; p X^D regular: StdRegular; Gr(phi(h)) >= 2:
   gmL from the resolution of K_(.,delta)(p X^D)).
 
 ## Gaps
 
-* Regularity of Res = omega_res(nabla) (equivalently, by `B.regular` and
-  `B.macrae`, B'_delta MacRae of rank 0) is not proved.  The book gets it
-  from nabla torsion-free in B_delta (II.4.1 i, available as
-  `Saturation.Over.torsion-free`) and VIII.7.2 i, whose proof needs that
-  each pure form mu_c is a Cramer form (mu_c(x) v - mu_c(v) x in the span of
-  the columns S_c: Cramer's rule B adj(B) = det(B) I with the coefficient of
-  the last column identified as det(S_c, v)); the library has
-  adj(B) B = det(B) I (`Adjugate`) and Vasconcelos' Cramer with
-  coefficients adj(B^t)^t, but not that identification.  Another route
-  (phi(Res) regular in k[p] lifts to k[a] by the lowest homogeneous
-  component in the a_(i,g) other than the p_i) needs the product formula
-  for the components of non-homogeneous elements, which `Graded` does not
-  state.
-* XI.1.1 at d = delta, R(B'_delta) = R(B_(delta+1)) (and with the
-  normalisations, omega_res(nabla) = R_(delta+1) w, phi(w) = 1), is not
-  checked.  The first proof needs the exact sequence 0 -> B'_delta ->
-  B_(delta+1) -> G_(delta+1) -> 0 (injectivity from VII.1.3 ii and II.4.1 ii
-  `Saturation.Over.sat-delta`, both available) and XI.1.3 in degree delta + 1;
-  `GenericXI13.Over.xi13` / resultant-dominant's `XI13` are stated for
-  G_(d+1), d >= delta + 1 only (through `DegreeStep.dd`), so the
-  triangular-minor argument would have to be redone for the pair
-  (delta, delta + 1).  It also needs Res regular (above).
-* phi(nabla_gen)_(X^(D-1)) = p_1 .. p_n (so phi(Res) = p^dh, XI.2.2 iii's
-  monomial at delta): needs the Bezoutian construction to commute with
-  phi; not formalised.
+* XI.2.2 (comparison with R_(delta+1)): omega_res(nabla) = R_(delta+1), first
+  up to a unit, then exactly, is not checked.  Measured route (the book's
+  first proof of XI.1.1 at d = delta, m.txt 26240-26262):
+  1. the exact sequence 0 -> B'_delta --(x X_l)--> B_(delta+1) -> G_(delta+1)
+     -> 0: B'_delta presented by (S_delta | nabla) (`AddColumn`), the shift
+     as in `DegreeStep.Shift` (plus X_l nabla in <P>_(delta+1),
+     `Bezout.Format.cramer`, II.2.4 i), injectivity from VII.1.3 ii
+     (`SaturationGeneric`) and II.4.1 ii at delta (`Saturation.Over.sat-delta`:
+     F in <P>^sat of degree delta is in <P> + A nabla); all ingredients
+     exist, but `DegreeStep` is written for B_d, d = a + delta + 1, so its
+     module form has to be redone for the presentation (S_delta | nabla);
+  2. XI.1.3 for G_(delta+1) (Gr F_0(G_(delta+1)) >= 2): resultant-dominant's
+     `XI13` and `GenericXI13` (374 + 213 lines) index the pair (d, d+1) by
+     `DegreeStep.dd a = a + delta + 1` throughout (the mult map from
+     A[X]_d, the rows of degree d + 1 = `DS.dd (suc a)`), so the
+     triangular-minor argument must be copied with mult from A[X]_delta;
+     the book's argument holds for d >= delta (Divisibility.no-none in
+     degree delta + 1);
+  3. XI.1.2 module form (`ExactSequence.Over.Theorem.result`) then gives
+     R(B_(delta+1)) = (R_(delta+1)) inside R(B'_delta) = (Res) (now
+     unconditional, `ResRegular.Main.macrae`): R_(delta+1) = lambda Res;
+  4. lambda = 1: phi(Res) = p^dh (`PhiRes.Main.phi-Res-dh`) and
+     phi(R_(delta+1)) = p^dh (resultant-normal) give phi(lambda) = 1; lambda
+     in k needs Res homogeneous of total degree sum dh_i in k[a] (X.1.1 ii,
+     second sentence: the vector analogue of resultant-normal's `HomCayley`
+     for the Cayley form of the strand at delta, then Res = omega_res(nabla)
+     with nabla linear in each coefficient row) and R_(delta+1) homogeneous
+     of the same degree (resultant-normal `HomGraded`), then lambda is
+     homogeneous of degree 0 (Res regular), i.e. in k.
+  Estimated as a round of its own (step 2 is the bulk).
 * Homogeneity of omega_res(X^alpha) in P_i of weight dh_i - 1 (X.1.1 ii,
   second sentence) and of Res of weight dh_i: not formalised (as for
   X.1.1 i in resultant-normal; no multigrading of k[a]).  Unicity is
   therefore stated up to a unit w with phi(w) = 1, not among homogeneous
   generators.
-* XI.2.2 i, ii, iv (specialisation to any P, regularity for P regular, the
-  strong gcd over Sigma_2): not attempted.
+* XI.2.2 i for an arbitrary P (Res(P) as the specialisation of the generic
+  Res) and ii (Res regular for P regular), iv (the strong gcd over
+  Sigma_2): not attempted here (XI.2.2 i/iii are checked at the generic
+  system, for p X^D through phi).
 
 ## Notes on the text
 
