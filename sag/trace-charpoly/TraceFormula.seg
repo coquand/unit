@@ -1,0 +1,159 @@
+-- The trace from the coefficients, as pure algebra in a commutative ring R.
+-- Data: c : Nat -> R (c_0, c_1, ..).  Put
+--   prodFrom m k = prod_(j = k+1)^(k+m) (1 - c_j) ,
+--   tailsum m k  = sum_(r = k+1)^(k+m) c_(r-1) c_r prod_(j = r+1)^(k+m) (1 - c_j) ,
+-- so that  tailsum n 0 = sum_(r=1)^n c_(r-1) c_r prod_(j=r+1)^n (1 - c_j).
+--
+-- Theorem.  Let e_0, .., e_n, t in R with e_0 + .. + e_n = 1 and, for s <= n,
+--   e_s c_s = e_s ,   e_s c_j = 0 for j > s ,   e_s c_(s-1) = - e_s t  (c_(-1) = 0).
+-- Then t = - tailsum n 0.
+--
+-- Proof.  Fix s <= n.
+-- (a) If s <= k then e_s prodFrom m k = e_s and e_s tailsum m k = 0: every
+--     c_j occurring (as a factor 1 - c_j, or as c_r in the term of r) has j > s.
+-- (b) If k < s <= k + m then e_s prodFrom m k = 0 (it has the factor 1 - c_s,
+--     and e_s (1 - c_s) = 0), and e_s tailsum m k = e_s c_(s-1): the terms
+--     r < s contain prodFrom with the factor 1 - c_s, the terms r > s contain
+--     c_r with r > s, and the term r = s is
+--     e_s c_(s-1) c_s prodFrom (k+m-s) s = c_(s-1) e_s  by (a).
+-- So e_s tailsum n 0 = e_s c_(s-1) = - e_s t for every s <= n (for s = 0 by (a)),
+-- and t = sum_s e_s t = sum_s e_s (- tailsum n 0) = - tailsum n 0.
+-- No orthogonality of the e_s is needed.
+level l ; open Ring[l] ;
+module Pr = Prelude[l] ; module Ps = Presentations[l] ;
+module LS = LoopStep[l] ;
+
+-- a < b gives b = a + 1 + m
+le-split : (a b : Nat) -> LS.Le (suc a) b -> (m : Nat) * Id Nat (suc (plus a m)) b = split {
+ zero -> split { zero -> \ h -> efq h ; suc b -> \ h -> (b,refl (suc b)) } ;
+ suc a | r -> split { zero -> \ h -> efq h ; suc b -> \ h -> ((r b h).1,ap (\ x -> suc x) (r b h).2) } } ;
+
+module Formula (Rg : CRing) (c : Nat -> Rg.R) {
+ open Rg ;
+ module L = RL[Rg] ;
+ -- c_(s-1), with c_(-1) = 0
+ shift : Nat -> R = PowerSums[l].Coef[Rg].shift c ;
+ one-minus (x : R) : R = add o (neg x) ;
+ prodFrom : Nat -> Nat -> R = split {
+  zero -> \ k -> o ;
+  suc m | r -> \ k -> mul (one-minus (c (suc k))) (r (suc k)) } ;
+ tailsum : Nat -> Nat -> R = split {
+  zero -> \ k -> z ;
+  suc m | r -> \ k -> add (mul (mul (c k) (c (suc k))) (prodFrom m (suc k))) (r (suc k)) } ;
+ -- sum_(i < m) f_i, the top index first
+ sumN : Nat -> (Nat -> R) -> R = split { zero -> \ f -> z ; suc m | s -> \ f -> add (f m) (s f) } ;
+
+ sum-scale (x : R) : (m : Nat) (f : Nat -> R) -> Id R (mul x (sumN m f)) (sumN m (\ i -> mul (f i) x)) = split {
+  zero -> \ f -> L.mul-zero x ;
+  suc m | s -> \ f -> trans (dist x (f m) (sumN m f)) (Ps.cong2 R add _ _ _ _ (mulC x (f m)) (s f)) } ;
+ sum-cong : (m : Nat) (f g : Nat -> R) -> ((i : Nat) -> LS.Le (suc i) m -> Id R (f i) (g i)) -> Id R (sumN m f) (sumN m g) = split {
+  zero -> \ f g h -> refl z ;
+  suc m | s -> \ f g h -> Ps.cong2 R add _ _ _ _ (h m (LS.le-refl m)) (s f g (\ i hi -> h i (LS.le-step (suc i) m hi))) } ;
+ -- x (a b) p = a ((x b) p)
+ regroup (x a b p : R) : Id R (mul x (mul (mul a b) p)) (mul a (mul (mul x b) p)) =
+  trans (ap (mul x) (sym (mulA a b p))) (trans (L.mul-swap x a (mul b p)) (ap (mul a) (mulA x b p))) ;
+
+ module Trace (n : Nat) (e : Nat -> R) (t : R)
+  (total : Id R (sumN (suc n) e) o)
+  (diag : (s : Nat) -> LS.Le s n -> Id R (mul (e s) (c s)) (e s))
+  (above : (s : Nat) -> LS.Le s n -> (d : Nat) -> Id R (mul (e s) (c (suc (plus d s)))) z)
+  (below : (s : Nat) -> LS.Le s n -> Id R (mul (e s) (shift s)) (neg (mul (e s) t))) {
+
+  module At (s : Nat) (hs : LS.Le s n) {
+   -- e_s (1 - x) = e_s  when e_s x = 0,  and  = 0  when e_s x = e_s
+   keep (x : R) (h : Id R (mul (e s) x) z) : Id R (mul (e s) (one-minus x)) (e s) =
+    trans (dist (e s) o (neg x))
+     (trans (Ps.cong2 R add _ _ _ _ (mulO (e s)) (trans (L.mul-neg (e s) x) (trans (ap neg h) L.neg-zero))) (addZ (e s))) ;
+   cut (x : R) (h : Id R (mul (e s) x) (e s)) : Id R (mul (e s) (one-minus x)) z =
+    trans (dist (e s) o (neg x)) (trans (Ps.cong2 R add _ _ _ _ (mulO (e s)) (trans (L.mul-neg (e s) x) (ap neg h))) (addN (e s))) ;
+
+   -- (a) the window starts at k = d + s >= s
+   after-prod : (m d : Nat) -> Id R (mul (e s) (prodFrom m (plus d s))) (e s) = split {
+    zero -> \ d -> mulO (e s) ;
+    suc m | r -> \ d -> calc R { mul (e s) (mul (one-minus (c (suc (plus d s)))) (prodFrom m (suc (plus d s))))
+     =< mulA (e s) (one-minus (c (suc (plus d s)))) (prodFrom m (suc (plus d s))) >
+     mul (mul (e s) (one-minus (c (suc (plus d s))))) (prodFrom m (suc (plus d s)))
+     =< ap (\ x -> mul x (prodFrom m (suc (plus d s)))) (keep (c (suc (plus d s))) (above s hs d)) >
+     mul (e s) (prodFrom m (suc (plus d s)))
+     =< r (suc d) > e s } } ;
+   after-tail : (m d : Nat) -> Id R (mul (e s) (tailsum m (plus d s))) z = split {
+    zero -> \ d -> L.mul-zero (e s) ;
+    suc m | r -> \ d -> calc R {
+     mul (e s) (add (mul (mul (c (plus d s)) (c (suc (plus d s)))) (prodFrom m (suc (plus d s)))) (tailsum m (suc (plus d s))))
+     =< dist (e s) (mul (mul (c (plus d s)) (c (suc (plus d s)))) (prodFrom m (suc (plus d s)))) (tailsum m (suc (plus d s))) >
+     add (mul (e s) (mul (mul (c (plus d s)) (c (suc (plus d s)))) (prodFrom m (suc (plus d s)))))
+         (mul (e s) (tailsum m (suc (plus d s))))
+     =< Ps.cong2 R add _ _ _ _
+         (trans (regroup (e s) (c (plus d s)) (c (suc (plus d s))) (prodFrom m (suc (plus d s))))
+          (trans (ap (\ x -> mul (c (plus d s)) (mul x (prodFrom m (suc (plus d s))))) (above s hs d))
+           (trans (ap (mul (c (plus d s))) (L.zero-mul (prodFrom m (suc (plus d s))))) (L.mul-zero (c (plus d s))))))
+         (r (suc d)) >
+     add z z
+     =< addZ z > z } } ;
+
+   -- (b) the window (k, k + 1 + d + m] contains s = k + 1 + d
+   window-prod : (d m k : Nat) -> Id Nat (suc (plus d k)) s -> Id R (mul (e s) (prodFrom (suc (plus d m)) k)) z = split {
+    zero -> \ m k p -> calc R { mul (e s) (mul (one-minus (c (suc k))) (prodFrom m (suc k)))
+     =< mulA (e s) (one-minus (c (suc k))) (prodFrom m (suc k)) >
+     mul (mul (e s) (one-minus (c (suc k)))) (prodFrom m (suc k))
+     =< ap (\ x -> mul (mul (e s) (one-minus (c x))) (prodFrom m (suc k))) p >
+     mul (mul (e s) (one-minus (c s))) (prodFrom m (suc k))
+     =< ap (\ x -> mul x (prodFrom m (suc k))) (cut (c s) (diag s hs)) >
+     mul z (prodFrom m (suc k))
+     =< L.zero-mul (prodFrom m (suc k)) > z } ;
+    suc d | r -> \ m k p ->
+     trans (L.mul-swap (e s) (one-minus (c (suc k))) (prodFrom (suc (plus d m)) (suc k)))
+      (trans (ap (mul (one-minus (c (suc k)))) (r m (suc k) (trans (ap (\ x -> suc x) (plus-suc d k)) p)))
+       (L.mul-zero (one-minus (c (suc k))))) } ;
+   window-tail : (d m k : Nat) -> Id Nat (suc (plus d k)) s ->
+    Id R (mul (e s) (tailsum (suc (plus d m)) k)) (mul (e s) (shift s)) = split {
+    zero -> \ m k p -> calc R {
+     mul (e s) (add (mul (mul (c k) (c (suc k))) (prodFrom m (suc k))) (tailsum m (suc k)))
+     =< dist (e s) (mul (mul (c k) (c (suc k))) (prodFrom m (suc k))) (tailsum m (suc k)) >
+     add (mul (e s) (mul (mul (c k) (c (suc k))) (prodFrom m (suc k)))) (mul (e s) (tailsum m (suc k)))
+     =< Ps.cong2 R add _ _ _ _ (regroup (e s) (c k) (c (suc k)) (prodFrom m (suc k)))
+         (trans (ap (\ x -> mul (e s) (tailsum m x)) p) (after-tail m zero)) >
+     add (mul (c k) (mul (mul (e s) (c (suc k))) (prodFrom m (suc k)))) z
+     =< addZ (mul (c k) (mul (mul (e s) (c (suc k))) (prodFrom m (suc k)))) >
+     mul (c k) (mul (mul (e s) (c (suc k))) (prodFrom m (suc k)))
+     =< ap (\ x -> mul (c k) (mul (mul (e s) (c x)) (prodFrom m x))) p >
+     mul (c k) (mul (mul (e s) (c s)) (prodFrom m s))
+     =< ap (\ x -> mul (c k) (mul x (prodFrom m s))) (diag s hs) >
+     mul (c k) (mul (e s) (prodFrom m s))
+     =< ap (mul (c k)) (after-prod m zero) >
+     mul (c k) (e s)
+     =< mulC (c k) (e s) >
+     mul (e s) (shift (suc k))
+     =< ap (\ x -> mul (e s) (shift x)) p > mul (e s) (shift s) } ;
+    suc d | r -> \ m k p ->
+     trans (dist (e s) (mul (mul (c k) (c (suc k))) (prodFrom (suc (plus d m)) (suc k))) (tailsum (suc (plus d m)) (suc k)))
+      (trans (Ps.cong2 R add _ _ _ _
+               (trans (L.mul-swap (e s) (mul (c k) (c (suc k))) (prodFrom (suc (plus d m)) (suc k)))
+                (trans (ap (mul (mul (c k) (c (suc k)))) (window-prod d m (suc k) (trans (ap (\ x -> suc x) (plus-suc d k)) p)))
+                 (L.mul-zero (mul (c k) (c (suc k))))))
+               (r m (suc k) (trans (ap (\ x -> suc x) (plus-suc d k)) p)))
+       (L.zl (mul (e s) (shift s)))) } ;
+  } ;
+
+  -- e_s tailsum n 0 = e_s c_(s-1)
+  value : (s : Nat) (hs : LS.Le s n) -> Id R (mul (e s) (tailsum n zero)) (mul (e s) (shift s)) = split {
+   zero -> \ hs -> trans (At[zero,hs].after-tail n zero) (sym (L.mul-zero (e zero))) ;
+   suc s -> \ hs ->
+    trans (ap (\ x -> mul (e (suc s)) (tailsum x zero)) (sym (le-split s n hs).2))
+     (At[suc s,hs].window-tail s (le-split s n hs).1 zero (ap (\ x -> suc x) (plus-zero s))) } ;
+  -- x = y as soon as e_s x = e_s y for all s <= n
+  separate (x y : R) (h : (s : Nat) -> LS.Le s n -> Id R (mul (e s) x) (mul (e s) y)) : Id R x y =
+   calc R { x
+    =< sym (trans (ap (mul x) total) (mulO x)) > mul x (sumN (suc n) e)
+    =< sum-scale x (suc n) e > sumN (suc n) (\ i -> mul (e i) x)
+    =< sum-cong (suc n) (\ i -> mul (e i) x) (\ i -> mul (e i) y) h > sumN (suc n) (\ i -> mul (e i) y)
+    =< sym (sum-scale y (suc n) e) > mul y (sumN (suc n) e)
+    =< trans (ap (mul y) total) (mulO y) > y } ;
+  theorem : Id R t (neg (tailsum n zero)) =
+   separate t (neg (tailsum n zero)) (\ s hs -> sym (calc R { mul (e s) (neg (tailsum n zero))
+    =< L.mul-neg (e s) (tailsum n zero) > neg (mul (e s) (tailsum n zero))
+    =< ap neg (value s hs) > neg (mul (e s) (shift s))
+    =< ap neg (below s hs) > neg (neg (mul (e s) t))
+    =< L.neg-neg (mul (e s) t) > mul (e s) t })) ;
+ } ;
+} ;
