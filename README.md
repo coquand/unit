@@ -12,6 +12,10 @@ records and recursion.
 
 ### The universe as a complete semi-Segal category
 
+This is an adaptation of **[Ulrik Buchholtz’s proof in AnTT](https://github.com/ulrikbuchholtz/classical-sst)**
+to Unit. It follows his construction of semi-simplicial types with type-valued
+fillers and his argument for filling inner horns.
+
 [Mathematical account (PDF)](doc/sst-universe.pdf) · [LaTeX source](doc/sst-universe.tex) · [Main theorem](sag/classical-sst/Main.seg) · [Proof guide](sag/classical-sst/README.txt)
 
 The vertices are small types, the edges are functions, and a triangle
@@ -21,10 +25,10 @@ with edges `f`, `h`, `g` is a path `g ∘ f = h`. The
 Univalence gives completeness. The construction also exhibits a hom type
 that is not a set.
 
-The proof assumes univalence, replacement, choice for sets and set covers.
-It constructs semi-simplicial types with type-valued fillers using inverse
-limits of sections, without sequential colimits or other higher inductive
-types. Run `./segc sag/classical-sst all` to check the 135 modules.
+To construct the supply of names, the Unit proof replaces sequential
+colimits with inverse limits of sections. It uses no higher inductive types.
+It assumes univalence, replacement, choice for sets and set covers.
+Run `./segc sag/classical-sst all` to check the 135 modules.
 
 ### Normalisation and telescope embeddings
 
