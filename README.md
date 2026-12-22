@@ -131,6 +131,33 @@ The projector proof uses [admissible fixed-point induction](https://github.com/c
 The [étale note](doc/etale-gabber.pdf), [root-topology proof](doc/gabber-h2.pdf), and [checked development](sag/etale-gabber) give an internal proof of Gabber's theorem for étale stack gerbes over affine spectra in synthetic algebraic geometry: the sheafifications are constructed, and [Hilbert 90 reduces the étale case to the root topology](sag/etale-gabber/EtaleStacks.seg).
 The [gluing argument](doc/gabber-recollement.pdf) uses elementary weak cancellation and an explicit clutching correction, avoiding general effectiveness, Bass cancellation, and reduction to noetherian rings; the complete Unit check covers 425 modules.
 
+### The fourth homotopy group of the 3-sphere: π₄(S³) = ℤ/2
+
+This is a proof in univalent type theory that π₄(S³) is the group ℤ/2.
+S³ is not a higher inductive type: only its universal property is assumed
+(a map out of S³ is a point together with a 3-dimensional loop).
+The strategy, by universal properties, and the delooping and cup-product
+constructions are due to David Wärn.
+
+[Mathematical account (PDF)](doc/pi4-s3.pdf) · [Main theorem](sag/pi3-s2-postnikov/Pi4Sphere.seg) · [Proof guide](sag/pi3-s2-postnikov/README.txt)
+
+The [cup square](sag/pi3-s2-postnikov/CupSquare.seg) is a map
+K(ℤ,2) → K(ℤ,4). Reduce its coefficients modulo 2 and let R be the fibre of
+the resulting map K(ℤ,2) → K(ℤ/2,4), so that π₃(R) = ℤ/2. The type R has a
+delooping BR, and there is a map S³ → BR with the universal property of the
+4-truncation of S³. Hence π₄(S³) = π₄(BR) = π₃(R) = ℤ/2.
+
+The number 2 comes from comparing two computations. Doubling on K(ℤ,2)
+multiplies the cup square by 4, but it multiplies by 2 any map
+K(ℤ,2) → K(B,4) obtained by looping. So if a multiple `h` of the cup square
+is obtained by looping, then `4h = 2h`, and `2h = 0`.
+
+The same method, one dimension lower, gives
+[π₃(S²) = ℤ](sag/pi3-s2-postnikov/Presentation.seg). The proof uses no
+pushouts, smash products or spectral sequences. It assumes univalence and
+replacement. Run `./segc sag/pi3-s2-postnikov all` to check the 105 modules
+(about 5 s).
+
 ### Serre's nonvanishing theorem for the 2-sphere
 
 The [note](doc/serre-s2.pdf) and [checked development](sag/serre-cups) prove that for every N there is a k > N and a k-dimensional loop of S² that is not trivial. S² is not a higher inductive type: only its universal property is assumed (a map out of S² is a point together with a 2-dimensional loop). The fibre of the Hopf map is shown to satisfy the corresponding universal property of S³, which has a non-trivial 2p-dimensional loop for every prime p, and this loop is carried down to S². The argument follows [V. Huhnin's proof in Cubical Agda](https://github.com/olympichek/cubical-serre). The development assumes univalence and replacement; the theorem is [`serre-S2`](sag/serre-cups/HopfS2.seg), and `./segc sag/serre-cups all` checks 146 modules in about 5 s.
