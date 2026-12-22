@@ -97,7 +97,8 @@ opensSpec :: IORef [(String, [String])]
 opensSpec = unsafePerformIO (newIORef [])
 
 nameMatches :: String -> String -> Bool
-nameMatches short full = full == short || ('.' : short) `isSuffixOf` full
+nameMatches short full = f == short || ('.' : short) `isSuffixOf` f
+  where f = shortId full
 
 opensLine :: String -> [String] -> Map.Map Id Int -> String
 opensLine l declared m =
