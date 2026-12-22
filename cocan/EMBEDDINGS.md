@@ -7,7 +7,8 @@ reification, decidable equality and injectivity of Π.
 
 This page explains the underlying category and the standalone product
 construction. Run `seg CheckEmbeddings.seg` to check these lemmas
-together with the original prefix model. Both models use the same
+together with the [prefix model](All.seg), in which the maps between
+telescopes are only the iterated projections. Both models use the same
 parameters for univalence, images and surjectivity, with the standard
 Unit checker and no strict propositions.
 
@@ -15,7 +16,7 @@ This development follows the category of telescopes in §2.1 of
 Thierry Coquand's [*Reduction free normalization for a proof-irrelevant
 type of propositions*](https://doi.org/10.46298/LMCS-19%283%3A5%292023)
 (LMCS, 2023), referred to here as `cocan1`.
-We can keep the arrow into the base and still restrict an entire
+We can keep the arrow into the base and restrict an entire
 computability structure by precomposition. Each action requires a
 commuting triangle. Only the proof that it commutes is irrelevant.
 
@@ -99,4 +100,4 @@ glued model itself.
 
 See the [proof guide](embedding/README.md) for the universe and Boolean
 constructions, the precise reification theorem and its scope.
-The [original proof](All.seg) remains available for comparison.
+The [prefix model](All.seg) gives a second proof, for comparison.

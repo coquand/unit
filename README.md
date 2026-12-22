@@ -31,24 +31,42 @@ inverse limits of sections. We assume univalence, replacement, choice
 for sets and set covers.
 Run `./segc sag/classical-sst all` to check the 135 modules.
 
-### Normalisation and telescope embeddings
+### Normalisation by Artin gluing
 
-[Mathematical account (PDF)](doc/cocan1-embeddings.pdf)
+This is a proof of normalisation for a dependent type theory with dependent
+products, two Tarski universes `U₀ : U₁` and a two-element type with dependent
+elimination, presented as Ehrhard's calculus of explicit substitutions.
+The proof is semantic: it defines no reduction relation on terms.
+It follows T. Coquand, [*Reduction free normalization for a proof-irrelevant
+type of propositions*](https://doi.org/10.46298/LMCS-19%283%3A5%292023),
+without the proof-irrelevant universe.
 
-The [normalisation proof](cocan/embedding/README.md) for Ehrhard’s
-calculus with two Tarski universes now works over all order-preserving
-[telescope embeddings](cocan/EMBEDDINGS.md). The [glued model](cocan/embedding/All.seg)
-gives a section by initiality, [decidable equality](cocan/Decide.seg)
-and [injectivity of dependent products](cocan/embedding/PiInjective.seg).
-It uses ordinary identity types and the standard Unit checker.
+[Mathematical account (PDF)](doc/cocan1-embeddings.pdf) · [Entry point](cocan/embedding/All.seg) · [Proof guide](cocan/embedding/README.md)
 
-Two embeddings from a two-Boolean telescope to a one-Boolean telescope
-select different variables. A [checked example](cocan/embedding/Representable.seg)
-shows how the glued context distinguishes them even when the underlying
-substitutions into the empty context agree.
+The term model, whose elements are terms modulo conversion, is the initial
+model of the theory. Artin gluing builds a second model over it, along the
+functor that sends a context `Γ` to the presheaf of substitutions into `Γ`.
+This presheaf is defined on the category of telescopes (lists of types) and
+[order-preserving embeddings](cocan/EMBEDDINGS.md), which select some of
+the variables of a telescope.
+A type of the [glued model](cocan/embedding/GluedSorts.seg) is a type `A` of
+the term model with a family of witnesses over the elements of `A`, and two
+maps: quotation, from witnesses to expressions, and reflection, which gives
+witnesses for variables in particular.
 
-From `cocan/`, run `python3 embedding/check.py` for the embedding proof
-or `seg All.seg` for the [original prefix version](cocan/All.seg).
+By initiality, the projection from the glued model to the term model has a
+[section](cocan/Section.seg). Applied to a term, the section gives a witness,
+and quotation then gives an expression. The consequences checked are:
+
+- [normalisation](cocan/Reify.seg): each type and each term modulo conversion
+  is assigned an expression that denotes it;
+- [decidability of conversion](cocan/Decide.seg), for types and for terms,
+  by comparison of these expressions;
+- [injectivity of Π](cocan/embedding/PiInjective.seg): if `Π A B` and `Π A' B'`
+  are convertible, then so are `A` and `A'`, and `B` and `B'`.
+
+The proof assumes univalence and replacement. To check it, run
+`python3 embedding/check.py` from `cocan/` (6899 declarations, about 15 s).
 
 ### Initiality for Russell type theory
 
@@ -111,7 +129,7 @@ The projector proof uses [admissible fixed-point induction](https://github.com/c
 ### A synthetic proof of Gabber's theorem for the étale topology
 
 The [étale note](doc/etale-gabber.pdf), [root-topology proof](doc/gabber-h2.pdf), and [checked development](sag/etale-gabber) give an internal proof of Gabber's theorem for étale stack gerbes over affine spectra in synthetic algebraic geometry: the sheafifications are constructed, and [Hilbert 90 reduces the étale case to the root topology](sag/etale-gabber/EtaleStacks.seg).
-The [new gluing argument](doc/gabber-recollement.pdf) uses elementary weak cancellation and an explicit clutching correction, avoiding general effectiveness, Bass cancellation, and reduction to noetherian rings; the complete Unit check covers 425 modules.
+The [gluing argument](doc/gabber-recollement.pdf) uses elementary weak cancellation and an explicit clutching correction, avoiding general effectiveness, Bass cancellation, and reduction to noetherian rings; the complete Unit check covers 425 modules.
 
 ### Serre's nonvanishing theorem for the 2-sphere
 
@@ -290,8 +308,9 @@ The proofs are written first as informal arguments (`NOTE-1-2.txt`,
 ## Documents (`doc/`)
 
 - [*Normalisation over telescope embeddings*](doc/cocan1-embeddings.pdf)
-  explains the [glued model](cocan/embedding/README.md) and how its section
-  gives idempotence of normalisation and decidable equality.
+  proves normalisation by Artin gluing: it describes the
+  [glued model](cocan/embedding/README.md) over the term model, and how its
+  section gives idempotence of normalisation and decidable conversion.
 - [`lfm.pdf`](doc/lfm.pdf): *Notation, Computation and the Representation
   of Proof: the emergence of a language for formal mathematics, 1971–1987*.
   How the language in which dependent type theories are now formulated
@@ -573,7 +592,7 @@ side, following David Wärn's strategy and looping embedding:
 `Pi3TripleUniversal.Final.pi3-S2` and
 `Pi4TripleUniversal.Final4.pi4-S3` compute the hom-sets out of (ℤ,ℤ,κ) and
 (ℤ,ℤ/2,κ̄) directly from Mor, using (H4), Statement T and (H3). They do not
-use the earlier specialised mapping theorems, which are kept as references.
+use the specialised mapping theorems, which are included for reference.
 
 The candidate Postnikov stage is BR, the delooping of the fibre R of the cup
 square reduced mod 2; a marked class s : [S³, BR]_* is shown to have the
@@ -633,11 +652,11 @@ algebraic geometry and no hypothesis on the base ring.
   a monic standard presentation of E[1/G(y)], using the existing
   idempotent-kernel theorem. The derivative relation and both finite
   kernels are constructed. 6795 declarations, 0 failed; see
-  [`README.txt`](sag/etale-monic-local/README.txt) and the updated
+  [`README.txt`](sag/etale-monic-local/README.txt) and the
   [`mathematical note`](doc/etale-monic-cover-analysis.pdf).
 
-The local theorems still take the field-case data as explicit inputs;
-connecting `etale-field-product` to them remains to be done.
+The local theorems take the field-case data as explicit inputs;
+`etale-field-product` is not connected to them.
 
 ## Quasi-compact quasi-separated schemes (`sag/qcqs`)
 
@@ -874,7 +893,7 @@ The checker is written in Haskell (GHC; the packages `base`, `containers` and
 the results; `./segc core stop` stops it. Every declaration has a budget of
 10 seconds. `tests.expected` records the current output: the failures of
 `unfilled.seg` are intended (unfilled hidden arguments must fail on use);
-`byDeps` in `locks.seg` fails because instances are no longer identified
+`byDeps` in `locks.seg` fails because instances are not identified
 through the dependencies of a definition.
 
 The [adversarial checker audit](tests/audit/README.txt) records the

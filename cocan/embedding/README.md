@@ -4,10 +4,14 @@
 
 [All.seg](All.seg) constructs the glued model over **all order-preserving
 telescope embeddings** and applies initiality to it. The theory is the
-bounded Ehrhard calculus of the [original proof](../All.seg), with
+bounded Ehrhard calculus of explicit substitutions, with
 dependent products, two Tarski universes and dependent elimination for
-the two-element type. Both versions take the same univalence and
-replacement parameters. Neither requires strict propositions.
+the two-element type. The proof takes univalence and replacement as
+parameters. It does not require strict propositions.
+
+The directory [cocan](../) also contains a [prefix model](../All.seg), a
+normalisation proof in which the maps between telescopes are only
+the iterated projections.
 
 ## Checking the proof
 
@@ -24,7 +28,7 @@ directory of symbolic links, taking each module from this directory
 when present and otherwise from [cocan](../). It then runs `seg All.seg`
 on that collection. It does not generate proof terms or alter the sources.
 
-The two earlier entry points remain available. Run `seg All.seg` directly
+There are two other entry points. Run `seg All.seg` directly
 in `cocan` for the prefix model, or `seg CheckEmbeddings.seg` for that
 model together with the [standalone embedding lemmas](../EMBEDDINGS.md).
 
@@ -46,7 +50,7 @@ The first four files are shared with the prefix proof. Their imports
 here refer to the embedding model. This makes the change of base
 independent of the final argument from initiality.
 
-**Scope.** As in the original proof, [EmbPoints](EmbPoints.seg)
+**Scope.** As in the prefix model, [EmbPoints](EmbPoints.seg)
 defines a representative by an expression and its denotation.
 An independent inductive grammar of long normal and neutral forms and a
 proof that reification commutes with syntactic renaming of all annotated
@@ -58,7 +62,7 @@ The proof of naturality of **reflection** is part of the model.
 An embedding `h : Y → X` tells us which variable in Y represents each
 variable in X. For example, take X with one Boolean and Y with two.
 The two projections give the same substitution into the empty context.
-Can the glued model still distinguish them?
+Can the glued model distinguish them?
 
 [Representable](Representable.seg) puts the family Hom(–, X) over the
 empty context. Restrict its generic point along h. The second component
@@ -71,7 +75,7 @@ as the proof of normalisation.
    [EmbTel](EmbTel.seg) proves that each endomorphism is the identity
    using strict increase and the prescribed tail of the index map.
    This permits the identity law for the action at a fixed telescope.
-   General parallel embeddings can still differ. The old iterated
+   General parallel embeddings can differ. The iterated
    projections are useful for writing the variable at the renamed index
    as [q under a weakening](../EmbGeneric.seg).
 2. [GluedSorts](GluedSorts.seg) makes the triangle explicit in
