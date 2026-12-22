@@ -144,3 +144,29 @@ was not repaired here. The prior guard and hidden-positivity fixes were
 exercised; no bypass was found in these generated variants. Future work
 should expand generated dependent telescopes, read-back/substitution
 tests, and fresh-versus-incremental comparisons beyond these examples.
+
+Revision, 2026-12 (Lean checker)
+--------------------------------
+An expected rejection now has to be the intended one.  Every negative case
+names its reason: the declarations that fail and a fragment of their message,
+or a SCOPE ERROR with a fragment of its message.  A PARSE ERROR, an INTERNAL
+ERROR, an OVERRUN or a timeout never counts as a rejection.  This exposed two
+stale families:
+
+  - the seven duplicate-field cases still used  sig { .. } , which the parser
+    no longer accepts, so they were "rejected" without reaching the record
+    checker.  They are rewritten as declared records (adjacent, separated,
+    inside a module, and a field repeated by a derived member), with a
+    positive control; all fail in resolution ("already declared").
+  - "wrong-rec-result" was rejected in its z branch, before the recursive
+    result was looked at.  It is kept as "branch-type", and the new
+    "wrong-rec-result-type" (r : N used where Empty is needed) and
+    "rec-result-positive" test the recursive result itself.
+
+348 cases.  The cases run in parallel (--jobs, default 8) with a per-case
+--timeout (default 10 s); a full run takes about a minute:
+
+  python3 tests/audit/run.py --checker .lake/build/bin/seg --out /tmp/audit
+
+driver.py exercises --each and --serve, which only the Haskell checker has.
+The hand-written adversarial suite is in tests/adversarial/ (see run.py there).
