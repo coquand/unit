@@ -1,0 +1,192 @@
+-- ColumnsTriangles.seg. The triangles of the Columns universe.
+level l ;
+open Base ; open Prelude[l+] ; open Complement[l+] ;
+module K = Configurations[l+] ;
+module P2 = Prelude[l++] ;
+module H2 = Paths[l++] ;
+module CE = ColumnsEdges[l] ;
+module CSt = ColumnsStart[l+] ;
+
+-- a path in Nat from a number to itself moves nothing
+nat-loop (F : Nat -> U l+) (n : Nat) (e : Id Nat n n) (y : F n) : Id (F n) (P2.subst Nat (\ m -> F m) n n e y) y =
+  P2.subst (Id Nat n n) (\ e1 -> Id (F n) (P2.subst Nat (\ m -> F m) n n e1 y) y) (refl n) e
+    (Hotel[l].nat-set n n (refl n) e) (refl y) ;
+subst-ap-fn (A : U l++) (h : A -> Nat) (F : Nat -> U l+) (a a' : A) (e : Id A a a') (y : F (h a)) :
+    Id (F (h a')) (P2.subst A (\ x -> F (h x)) a a' e y) (P2.subst Nat (\ m -> F m) (h a) (h a') (H2.apH h e) y) =
+  idJ A a (\ a1 e1 -> Id (F (h a1)) (P2.subst A (\ x -> F (h x)) a a1 e1 y) (P2.subst Nat (\ m -> F m) (h a) (h a1) (H2.apH h e1) y))
+    (refl y) a' e ;
+
+
+-- rows, masks and restrictions of a configuration
+Rows (c : K.Conf) (m : Nat) : U l+ = BankPaths[l+].Over[K.grading c].rows (K.bank c) m ;
+Msk (c : K.Conf) (d m : Nat) : U l+ = BankPaths[l+].mask (K.grading c) d m ;
+Res (c : K.Conf) (d m : Nat) (t : Msk c d m) (x : Rows c m) : Rows c d =
+  BankPaths[l+].Over[K.grading c].restriction (K.bank c) d m t x ;
+RRow (c : K.Conf) (E : K.Row0 c -> U l+) : U l+ = (x : Rows c (suc zero)) * ((t : Msk c zero (suc zero)) -> E (Res c zero (suc zero) t x)) ;
+backR (c c' : K.Conf) (p : Id K.Conf c c') (m : Nat) (y : Rows c' m) : Rows c m =
+  P2.subst K.Conf (\ z -> Rows z m) c' c (H2.symH p) y ;
+fwdM (c c' : K.Conf) (p : Id K.Conf c c') (d m : Nat) (t : Msk c d m) : Msk c' d m =
+  P2.subst K.Conf (\ z -> Msk z d m) c c' p t ;
+backR-trans (m : Nat) (c c' : K.Conf) (p : Id K.Conf c c') (c'' : K.Conf) (q : Id K.Conf c' c'') (y : Rows c'' m) :
+    Id (Rows c m) (backR c c'' (H2.transH p q) m y) (backR c c' p m (backR c' c'' q m y)) =
+  idJ K.Conf c' (\ c1 q1 -> (y1 : Rows c1 m) -> Id (Rows c m) (backR c c1 (H2.transH p q1) m y1) (backR c c' p m (backR c' c1 q1 m y1)))
+    (\ y1 -> refl (backR c c' p m y1)) c'' q y ;
+backR-ap (m : Nat) (B : U l++) (f : B -> K.Conf) (b b' : B) (r : Id B b b') (y : Rows (f b') m) :
+    Id (Rows (f b) m) (backR (f b) (f b') (H2.apH f r) m y) (P2.subst B (\ z -> Rows (f z) m) b' b (H2.symH r) y) =
+  idJ B b (\ b1 r1 -> (y1 : Rows (f b1) m) ->
+      Id (Rows (f b) m) (backR (f b) (f b1) (H2.apH f r1) m y1) (P2.subst B (\ z -> Rows (f z) m) b1 b (H2.symH r1) y1))
+    (\ y1 -> refl y1) b' r y ;
+-- reading back commutes with the restrictions along the moved masks
+nat (c c' : K.Conf) (p : Id K.Conf c c') (t : Msk c zero (suc zero)) (x : Rows c' (suc zero)) :
+    Id (K.Row0 c) (CE.back c c' p (Res c' zero (suc zero) (fwdM c c' p zero (suc zero) t) x))
+      (Res c zero (suc zero) t (backR c c' p (suc zero) x)) =
+  idJ K.Conf c (\ c1 p1 -> (x1 : Rows c1 (suc zero)) ->
+      Id (K.Row0 c) (CE.back c c1 p1 (Res c1 zero (suc zero) (fwdM c c1 p1 zero (suc zero) t) x1))
+        (Res c zero (suc zero) t (backR c c1 p1 (suc zero) x1)))
+    (\ x1 -> refl (Res c zero (suc zero) t x1)) c' p x ;
+-- the renewed row zero along p, read back
+Phi (c c' : K.Conf) (p : Id K.Conf c c') (E : K.Row0 c -> U l+) (r : RRow c' (K.family c c' p E)) : RRow c E =
+  (backR c c' p (suc zero) r.1,
+   \ t -> P2.subst (K.Row0 c) (\ z -> E z) _ _ (nat c c' p t r.1)
+     (coe _ _ (CE.family-at c c' p E (Res c' zero (suc zero) (fwdM c c' p zero (suc zero) t) r.1))
+       (r.2 (fwdM c c' p zero (suc zero) t)))) ;
+
+module StepRead (Mask : Nat -> Nat -> U l+) (Vert : Nat -> U l+)
+    (comp : (k d m : Nat) -> Mask d m -> Mask k d -> Mask k m)
+    (act : (d m : Nat) -> Mask d m -> Vert d -> Vert m)
+    (assoc : (n k d m : Nat) (s : Mask d m) (l : Mask k d) (t : Mask n k) ->
+      Id (Mask n m) (comp n k m (comp k d m s l) t) (comp n d m s (comp n k d l t)))
+    (act-assoc : (k d m : Nat) (s : Mask d m) (l : Mask k d) (t : Vert k) ->
+      Id (Vert m) (act k m (comp k d m s l) t) (act d m s (act k d l t)))
+    (mask-set : (d m : Nat) -> isSet (Mask d m))
+    (by-vertices : (d m : Nat) (s r : Mask d m) ->
+      ((t : Vert d) -> Id (Vert m) (act d m s t) (act d m r t)) -> Id (Mask d m) s r)
+    (count : Nat -> Nat) (enum : (m : Nat) -> Equiv (Fin (count m)) (Mask zero (suc m)))
+    (count2 : Nat -> Nat) (enum2 : (m : Nat) -> Equiv (Fin (count2 m)) (Mask (suc zero) (suc (suc m))))
+    (void : (m : Nat) -> Mask (suc zero) (suc (suc (ColumnsStep[l+].double m))) -> Empty)
+    (sets : (m : Nat) -> isSet (Vert (suc (suc (ColumnsStep[l+].double m)))))
+    (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P)
+    (op : Renewal[l+].Operation lem)
+    (L : Nat -> U l+) (F : (d m : Nat) -> Mask d m -> L m -> L d) (E : L zero -> U l+) {
+
+  module St = ColumnsStep[l+].Step[Mask, Vert, comp, act, assoc, act-assoc, mask-set, by-vertices, count, enum, count2, enum2, void, sets, lem, op, L, F, E] ;
+  module AtRead (k : Nat) (w : K.Pres k St.c) (ad : St.Cmp.B.State[k, w].Rw.Adequacy) (E2 : St.At[k, w, ad].L1 zero -> U l+) {
+    module A = St.At[k, w, ad] ;
+    module Dp = A.Display[E2] ;
+    -- moving along a path of tables does not move row zero
+    out-back (t t' : A.Z.Bk.Ent.Table) (e : Id A.Z.Bk.Ent.Table t t') (y : K.Row0 (A.out t)) :
+        Id (K.Row0 (A.out t)) (CE.back (A.out t') (A.out t) (H2.symH (H2.apH A.out e)) y) y =
+      idJ A.Z.Bk.Ent.Table t (\ t1 e1 -> Id (K.Row0 (A.out t)) (CE.back (A.out t1) (A.out t) (H2.symH (H2.apH A.out e1)) y) y)
+        (refl y) t' e ;
+    move-back (mv mv' : A.Z.St.Co.W.Move) (e : Id A.Z.St.Co.W.Move mv mv') (y : K.Row0 (A.of-move mv')) :
+        Id (K.Row0 (A.of-move mv)) (CE.back (A.of-move mv) (A.of-move mv') (H2.apH A.of-move e) y) y =
+      idJ A.Z.St.Co.W.Move mv (\ m1 e1 -> (y1 : K.Row0 (A.of-move m1)) ->
+          Id (K.Row0 (A.of-move mv)) (CE.back (A.of-move mv) (A.of-move m1) (H2.apH A.of-move e1) y1) y1)
+        (\ y1 -> refl y1) mv' e y ;
+    Fs (n : Nat) : U l+ = K.Row0 (Dp.sel (\ m -> n)) ;
+    kd-back (y : K.Row0 Dp.D2.conf) : Id (K.Row0 Dp.K2.conf) (CE.back Dp.K2.conf Dp.D2.conf Dp.kdC y) y =
+      H2.transH (CE.back-ap (Nat -> Nat) Dp.sel ColumnsStep[l+].keep ColumnsStep[l+].double ColumnsStep[l+].kd y)
+        (H2.transH (subst-ap-fn (Nat -> Nat) (\ f -> f zero) Fs ColumnsStep[l+].double ColumnsStep[l+].keep
+            (H2.symH ColumnsStep[l+].kd) y)
+          (nat-loop Fs zero (H2.apH (\ f -> f zero) (H2.symH ColumnsStep[l+].kd)) y)) ;
+    iso-back (y : K.Row0 Dp.target) :
+        Id (K.Row0 Dp.D2.conf) (CE.back Dp.D2.conf Dp.target Dp.Sp.isoC y) ((Dp.Sp.iso.1 zero).2.sec y) =
+      H2.transH (CE.back-ap Dp.Sp.O.Banked Dp.Sp.pair Dp.Sp.Ki.sbank Dp.Sp.before
+          (Dp.Sp.O.path Dp.Sp.Ki.sbank Dp.Sp.before Dp.Sp.iso) y)
+        (CE.BankBack[Dp.Sp.Ki.sgrading, zero].theorem Dp.Sp.Ki.sbank Dp.Sp.before Dp.Sp.iso y) ;
+    Psi (y : K.Row0 Dp.target) : K.Row0 Dp.K2.conf = (Dp.Sp.iso.1 zero).2.sec y ;
+    target-back (y : K.Row0 Dp.target) : Id (K.Row0 Dp.K2.conf) (CE.back Dp.K2.conf Dp.target Dp.to-target y) (Psi y) =
+      H2.transH (CE.back-trans Dp.K2.conf Dp.D2.conf Dp.kdC Dp.target Dp.Sp.isoC y)
+        (H2.transH (kd-back (CE.back Dp.D2.conf Dp.target Dp.Sp.isoC y)) (iso-back y)) ;
+    Cn : K.Conf = A.out A.centre.1 ;
+    cen (r : K.Row0 Cn) : Id (K.Row0 Dp.target) (CE.back Dp.target Cn A.to-centre r) r =
+      move-back A.S1.selected A.centre (H2.symH A.S1.agrees) r ;
+    T2C : Id K.Conf Dp.K2.conf Cn = H2.transH Dp.to-target A.to-centre ;
+    centre-back (r : K.Row0 Cn) : Id (K.Row0 Dp.K2.conf) (CE.back Dp.K2.conf Cn T2C r) (Psi r) =
+      H2.transH (CE.back-trans Dp.K2.conf Dp.target Dp.to-target Cn A.to-centre r)
+        (H2.transH (H2.apH (CE.back Dp.K2.conf Dp.target Dp.to-target) (cen r)) (target-back r)) ;
+    module FullRead (k' : Nat) (v : K.Pres k' St.Kc.conf) (adv : St.Sel.Old.State[k', v].Rw.Adequacy)
+        (d : Refine[l++].Link[k, k', St.Sel.Old.System, A.S1.projected, v]) {
+      module Fu = Dp.Full[k', v, adv, d] ;
+      tab (r : K.Row0 Fu.conf) : Id (K.Row0 Cn) (CE.back Cn Fu.conf (H2.symH Fu.Rt.tables) r) r =
+        out-back (Fu.Rt.BL.Z.St.Co.table adv) (Fu.Rt.BL.A.St.Co.table A.S1.adequate) Fu.Rt.BL.tables r ;
+      theorem (r : K.Row0 Fu.conf) : Id (K.Row0 Dp.K2.conf) (CE.back Dp.K2.conf Fu.conf Fu.path r) (Psi r) =
+        H2.transH (CE.back-trans Dp.K2.conf Cn T2C Fu.conf (H2.symH Fu.Rt.tables) r)
+          (H2.transH (H2.apH (CE.back Dp.K2.conf Cn T2C) (tab r)) (centre-back r)) ;
+    } ;
+    -- the read back along the general step
+    Rc (c' : K.Conf) (p : Id K.Conf St.Kc.conf c') (k' : Nat) (v : K.Pres k' c') (adv : K.Adequacy c' k' v) : K.Conf =
+      K.Renew[c', lem, K.family St.Kc.conf c' p E].At[k', v, adv, op].conf ;
+    general (c' : K.Conf) (p : Id K.Conf St.Kc.conf c') : (k' : Nat) (v : K.Pres k' c') (adv : K.Adequacy c' k' v)
+        (d : K.LinkC k k' St.Kc.conf c' p (St.Kc.pres k w) v) (r : RRow c' (K.family St.Kc.conf c' p E)) ->
+        Id (K.Row0 Dp.K2.conf) (CE.back Dp.K2.conf (Rc c' p k' v adv) (Dp.general c' p k' v adv d).1 r)
+          (Psi (Phi St.Kc.conf c' p E r)) =
+      idJ K.Conf St.Kc.conf (\ c1 p1 -> (k' : Nat) (v : K.Pres k' c1) (adv : K.Adequacy c1 k' v)
+          (d : K.LinkC k k' St.Kc.conf c1 p1 (St.Kc.pres k w) v) (r : RRow c1 (K.family St.Kc.conf c1 p1 E)) ->
+          Id (K.Row0 Dp.K2.conf) (CE.back Dp.K2.conf (Rc c1 p1 k' v adv) (Dp.general c1 p1 k' v adv d).1 r)
+            (Psi (Phi St.Kc.conf c1 p1 E r)))
+        (\ k' v adv d r -> FullRead[k', v, adv, d].theorem r) c' p ;
+  } ;
+} ;
+
+module Tri (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module Cs = CE.Cols[lem, supplied] ;
+  module Un = Cs.Un ;
+  module Fg = Un.Fg ;
+  U3 : Un.F (suc (suc (suc zero))) = Un.universe (suc (suc (suc zero))) ;
+  module S3 = Fg.Step[zero, U3, Fg.compare zero Cs.U1] ;
+  module A = S3.A ;
+  module Dp = S3.Dp ;
+  kc-shape : Id K.Conf S3.St.Kc.conf Cs.c = refl Cs.c ;
+  module Dg = Displayed[l+] ;
+  module I = Iteration[l+] ;
+  o1 : Nat = ForgetDisplays[l+].odd zero ;
+  module G = StepRead[Dg.G.Face o1, Dg.G.Vertex o1, Dg.G.At[o1].compose, Dg.G.At[o1].action,
+      \ j k d m -> Dg.assoc (I.index o1 j) (I.index o1 k) (I.index o1 d) (I.index o1 m),
+      \ k d m -> Dg.act-assoc (I.index o1 k) (I.index o1 d) (I.index o1 m),
+      \ d m -> Dg.mask-set (I.index o1 d) (I.index o1 m),
+      \ d m -> Dg.by-vertices (I.index o1 d) (I.index o1 m),
+      Fg.DD.N.count o1, Fg.DD.N.enum o1, Fg.DD.N.count (suc o1), Fg.DD.N.enum (suc o1),
+      Dg.no-mask zero, \ m -> Dg.vert-set (I.index o1 (suc (suc (ForgetDisplays[l+].double m)))), lem, supplied,
+      S3.st.row, S3.st.restrict, U3.1.2].AtRead[I.depth o1, S3.st.presentation, S3.st.adequate, U3.2] ;
+  same-dp : Id K.Conf G.Dp.K2.conf S3.Dp.K2.conf = refl G.Dp.K2.conf ;
+  TriUfam : K.Row0 G.Dp.K2.conf -> U l+ = (Un.universe (suc (suc (suc (suc zero))))).2 ;
+  E2 : K.Row0 (Fg.confC (suc zero) (Un.point (suc zero))) -> U l+ = (Un.point (suc (suc zero))).2 ;
+  -- the vertices of row m, read back along the stage-1 path
+  module Read1 {
+    Vm : U l+ = OrdinalFaces[l+].Vert (suc zero) ;
+    module GB = CE.GradeBack[CSt.selected, \ d m1 -> Displayed[l+].mask-set (CSt.j d) (CSt.j m1),
+      \ m1 -> Displayed[l+].vert-set (CSt.j m1), (suc zero)] ;
+    vt (v : Vm) : Vm = P2.subst CSt.Data (\ w -> CE.DataBack[(suc zero)].Vt w) Cs.I.here Cs.I.there Cs.I.grades v ;
+    vt-id (v : Vm) : Id Vm (vt v) v =
+      H2.transH (CE.DataBack[(suc zero)].theorem Cs.I.here.1 Cs.I.here.2 Cs.I.there.1 CSt.grades Cs.I.there.2 v)
+        (GB.theorem CSt.ordinal CSt.iso v) ;
+    inner (y : Rows Cs.c' (suc zero)) : Id (Rows Cs.I.target (suc zero)) (backR Cs.I.target Cs.c' (H2.apH Cs.I.B.conf Cs.I.grades) (suc zero) y) (\ v -> y (vt v)) =
+      H2.transH (backR-ap (suc zero) CSt.Data Cs.I.B.conf Cs.I.here Cs.I.there Cs.I.grades y)
+        (CE.DataBack[(suc zero)].fun-back (U l) Cs.I.here Cs.I.there Cs.I.grades y) ;
+    outer (y : Rows Cs.I.target (suc zero)) : Id (Rows Cs.c (suc zero)) (backR Cs.c Cs.I.target Cs.I.isoC (suc zero) y) ((Cs.Sp.iso.1 (suc zero)).2.sec y) =
+      H2.transH (backR-ap (suc zero) Cs.Sp.O.Banked Cs.Sp.pair Cs.Sp.Ki.sbank Cs.Sp.before (Cs.Sp.O.path Cs.Sp.Ki.sbank Cs.Sp.before Cs.Sp.iso) y)
+        (CE.BankBack[Cs.Sp.Ki.sgrading, (suc zero)].theorem Cs.Sp.Ki.sbank Cs.Sp.before Cs.Sp.iso y) ;
+    read (y : Rows Cs.c' (suc zero)) : Id (Rows Cs.c (suc zero)) (backR Cs.c Cs.c' Cs.p (suc zero) y) ((Cs.Sp.iso.1 (suc zero)).2.sec (\ v -> y (vt v))) =
+      H2.transH (backR-trans (suc zero) Cs.c Cs.I.target Cs.I.isoC Cs.c' (H2.apH Cs.I.B.conf Cs.I.grades) y)
+        (H2.transH (H2.apH (backR Cs.c Cs.I.target Cs.I.isoC (suc zero)) (inner y)) (outer (\ v -> y (vt v)))) ;
+  } ;
+  probe-sec (Z : Rows Cs.I.target (suc zero)) : Id (OrdinalFaces[l+].Vert (suc zero) -> U l) ((Cs.Sp.iso.1 (suc zero)).2.sec Z).1 Z = refl Z ;
+  probe-fwd (x : Rows Cs.c (suc zero)) : Id (Rows Cs.I.target (suc zero)) ((Cs.Sp.iso.1 (suc zero)).1 x) x.1 = refl x.1 ;
+  probe-fwd0 (x : Rows Cs.c zero) : Id (Rows Cs.I.target zero) ((Cs.Sp.iso.1 zero).1 x) x.1 = refl x.1 ;
+  probe-res (t : Msk Cs.c zero (suc zero)) (x : Rows Cs.c (suc zero)) :
+     Id (OrdinalFaces[l+].Vert zero -> U l) (Res Cs.c zero (suc zero) t x).1 (\ u -> x.1 (BankPaths[l+].act (K.grading Cs.c) zero (suc zero) t u)) = refl (Res Cs.c zero (suc zero) t x).1 ;
+  probe-seceq (Z : Rows Cs.I.target (suc zero)) : Id (Id (Rows Cs.I.target (suc zero)) Z Z) ((Cs.Sp.iso.1 (suc zero)).2.sec-eq Z) (refl Z) = refl (refl Z) ;
+  probe-seceq0 (Z : Rows Cs.I.target zero) : Id (Id (Rows Cs.I.target zero) Z Z) ((Cs.Sp.iso.1 zero).2.sec-eq Z) (refl Z) = refl (refl Z) ;
+  probe-r2 (t : Msk Cs.c zero (suc zero)) (x : Rows Cs.c (suc zero)) : Id (Id (Rows Cs.I.target zero) (Res Cs.c zero (suc zero) t x).1 (Res Cs.c zero (suc zero) t x).1) (Cs.Sp.iso.2 zero (suc zero) t x) (refl (Res Cs.c zero (suc zero) t x).1) = refl (refl (Res Cs.c zero (suc zero) t x).1) ;
+  q : Id K.Conf G.Dp.K2.conf (Fg.confC (suc zero) (Un.point (suc zero))) = (Fg.compare (suc zero) U3).2.1 ;
+  read2 (r : RRow Cs.c' (K.family Cs.c Cs.c' Cs.p Cs.Ufam)) :
+      Id (K.Row0 G.Dp.K2.conf) (CE.back G.Dp.K2.conf (Fg.confC (suc zero) (Un.point (suc zero))) q r)
+        (G.Psi (Phi Cs.c Cs.c' Cs.p Cs.Ufam r)) =
+    G.general Cs.c' Cs.p (I.depth zero) (Fg.presC zero (U l)) ((Fg.CR.run zero).state (U l)).adequate
+      (Fg.compare zero Cs.U1).2.2 r ;
+  tri-read (r : RRow Cs.c' (K.family Cs.c Cs.c' Cs.p Cs.Ufam)) :
+      Id (U l+) (E2 r) (TriUfam (G.Psi (Phi Cs.c Cs.c' Cs.p Cs.Ufam r))) =
+    H2.transH (CE.family-at G.Dp.K2.conf (Fg.confC (suc zero) (Un.point (suc zero))) q TriUfam r)
+      (P2.ap (K.Row0 G.Dp.K2.conf) (U l+) TriUfam _ _ (read2 r)) ;
+} ;

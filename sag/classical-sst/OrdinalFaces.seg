@@ -1,0 +1,96 @@
+-- OrdinalFaces.seg. The grades for the semi-simplicial program.
+--
+-- Row m starts with m+2 vertices. A face is an order-preserving
+-- injection of the vertex ordinals (Ord, for ordinals of any size).
+-- Composition and the vertex action are ordinary function composition
+-- and evaluation. The two conditions
+-- on a map are propositions. This both proves determination by vertices
+-- and permits enumeration by filtering the finite set of all maps.
+level l ;
+open Base ; open Prelude[l] ; open Complement[l] ;
+module Fun = Axioms[l].FunExtLemmas[fe @l] ;
+module I = Iteration[l] ;
+module MapsFin = FiniteMaps[l] ;
+
+-- Monotone injections Fin a -> Fin b. Positions are those of Marks:
+-- inr is position 0 and inl i is one more than i.
+position (a : Nat) : Fin a -> Nat = Marks[l].index a ;
+Le (a : Nat) (i j : Fin a) : U l = Logic[l].bool-code (leb (position a i) (position a j)) ;
+le-prop (a : Nat) (i j : Fin a) : isProp (Le a i j) =
+  Hotel[l].code-prop (leb (position a i) (position a j)) ;
+
+Monotone (a b : Nat) (f : Fin a -> Fin b) : U l =
+  (i j : Fin a) -> Le a i j -> Le b (f i) (f j) ;
+monotone-prop (a b : Nat) (f : Fin a -> Fin b) : isProp (Monotone a b f) =
+  Fun.isProp-Pi (Fin a) (\ i -> (j : Fin a) -> Le a i j -> Le b (f i) (f j)) (\ i ->
+    Fun.isProp-Pi (Fin a) (\ j -> Le a i j -> Le b (f i) (f j)) (\ j ->
+      Fun.isProp-Pi (Le a i j) (\ p -> Le b (f i) (f j)) (\ p -> le-prop b (f i) (f j)))) ;
+Good (a b : Nat) (f : Fin a -> Fin b) : U l = Inj (Fin a) (Fin b) f * Monotone a b f ;
+good-prop (a b : Nat) (f : Fin a -> Fin b) : isProp (Good a b f) =
+  isProp-Sigma (Inj (Fin a) (Fin b) f) (\ p -> Monotone a b f)
+    (inj-prop (Fin a) (Fin b) (fin-set a) f) (\ p -> monotone-prop a b f) ;
+
+Ord (a b : Nat) : U l = (f : Fin a -> Fin b) * Good a b f ;
+ord-set (a b : Nat) : isSet (Ord a b) =
+  isSet-Sigma (Fin a -> Fin b) (Good a b)
+    (Fun.isSet-Pi (Fin a) (\ i -> Fin b) (\ i -> fin-set b))
+    (\ f -> prop-to-set (Good a b f) (good-prop a b f)) ;
+-- An ordinal map is determined by its values.
+by-values (a b : Nat) (s r : Ord a b)
+    (h : (i : Fin a) -> Id (Fin b) (s.1 i) (r.1 i)) : Id (Ord a b) s r =
+  Sigma-eq (Fin a -> Fin b) (Good a b) s.1 r.1 s.2 r.2
+    (Fun.funext (Fin a) (\ i -> Fin b) s.1 r.1 h) (good-prop a b r.1) ;
+
+-- identities and composites
+ord-id (a : Nat) : Ord a a = ((\ i -> i), (\ i j p -> p), \ i j p -> p) ;
+ord-comp (a b c : Nat) (s : Ord b c) (p : Ord a b) : Ord a c =
+  ((\ i -> s.1 (p.1 i)),
+   (\ i j h -> p.2.1 i j (s.2.1 (p.1 i) (p.1 j) h)),
+   \ i j h -> s.2.2 (p.1 i) (p.1 j) (p.2.2 i j h)) ;
+
+size (m : Nat) : Nat = suc (suc m) ;
+Vert (m : Nat) : U l = Fin (size m) ;
+vert-set (m : Nat) : isSet (Vert m) = fin-set (size m) ;
+Mask (d m : Nat) : U l = Ord (size d) (size m) ;
+act (d m : Nat) (s : Mask d m) : Vert d -> Vert m = s.1 ;
+mono (d m : Nat) (s : Mask d m) : Inj (Vert d) (Vert m) (act d m s) = s.2.1 ;
+order (d m : Nat) (s : Mask d m) : Monotone (size d) (size m) (act d m s) = s.2.2 ;
+mask-set (d m : Nat) : isSet (Mask d m) = ord-set (size d) (size m) ;
+by-vertices (d m : Nat) (s r : Mask d m)
+    (h : (t : Vert d) -> Id (Vert m) (act d m s t) (act d m r t)) : Id (Mask d m) s r =
+  by-values (size d) (size m) s r h ;
+
+identity (m : Nat) : Mask m m = ord-id (size m) ;
+comp (k d m : Nat) (s : Mask d m) (p : Mask k d) : Mask k m = ord-comp (size k) (size d) (size m) s p ;
+assoc (j k d m : Nat) (s : Mask d m) (p : Mask k d) (t : Mask j k) :
+    Id (Mask j m) (comp j k m (comp k d m s p) t) (comp j d m s (comp j k d p t)) =
+  refl (comp j k m (comp k d m s p) t) ;
+act-assoc (k d m : Nat) (s : Mask d m) (p : Mask k d) (t : Vert k) :
+    Id (Vert m) (act k m (comp k d m s p) t) (act d m s (act k d p t)) =
+  refl (act d m s (act k d p t)) ;
+left-unit (d m : Nat) (s : Mask d m) : Id (Mask d m) (comp d m m (identity m) s) s = refl s ;
+right-unit (d m : Nat) (s : Mask d m) : Id (Mask d m) (comp d d m s (identity d)) s = refl s ;
+
+module G = I.Grades[Mask,Vert,comp,act,assoc,act-assoc] ;
+module Enumeration (lem : (P : U l) -> isProp P -> Logic[l].Dec P) {
+  finite (d m : Nat) : MapsFin.Finite (Mask d m) =
+    MapsFin.theorem (size d) (size m) (Good (size d) (size m)) (good-prop (size d) (size m)) lem ;
+  required (n m : Nat) : MapsFin.Finite (G.Face n zero (suc m)) =
+    finite (I.index n zero) (I.index n (suc m)) ;
+  count (n m : Nat) : Nat = (required n m).1 ;
+  enum (n m : Nat) : Equiv (Fin (count n m)) (G.Face n zero (suc m)) = (required n m).2 ;
+} ;
+
+-- Proposition 2.1, with arbitrary adequate two-layer supply.
+module Columns (lem : (P : U l) -> isProp P -> Logic[l].Dec P) (supplied : Renewal[l].Operation lem) {
+  module N = Enumeration[lem] ;
+  module D = G.Run[mask-set,by-vertices,vert-set,mono,size,\ m -> idEquiv (Vert m),
+    N.count,N.enum,lem,supplied] ;
+  theorem : I.Program = D.program ;
+  matching-zero (X : U l) : Id (U l) (D.M zero X) (Vert zero -> X) =
+    refl (Vert zero -> X) ;
+  matching-one (X : U l) (E : (Vert zero -> X) -> U l) :
+      Id (U l) (D.M (suc zero) (X,E))
+        ((x : Vert (suc zero) -> X) * ((t : Mask zero (suc zero)) -> E (\ v -> x (act zero (suc zero) t v)))) =
+    refl (D.M (suc zero) (X,E)) ;
+} ;

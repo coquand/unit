@@ -1,0 +1,270 @@
+-- Marks.seg: marked labelled sets and deletion (Section 6 of negative.tex,
+-- proof of Lemma 6.1).
+--
+-- Fix a list y : Fin n -> X.  Mark A is an injection j : Fin n -> |A|
+-- with pins lambda_A (j i) = y i; Marked = sum_A Mark A.  Deletion keeps
+-- the complement of the marks, with the inherited labels (del).
+--
+--  * deletion: del : Marked -> Lab X is an equivalence.  Reorder Marked
+--    as the sets with an injection, (A, j), followed by the labellings
+--    with pins.  Over (A, j), restriction along the complement is an
+--    equivalence (Pins.Split.Labels.On.theorem, with the splitting
+--    Complement.Split decided by excluded middle).  The carriers: (A, j)
+--    |-> Rest is an equivalence onto sets, with inverse D |-> (D + I, inr):
+--    the complement of the second summand of D + I is D (Second), and
+--    (Rest + I, inr) = (A, j) by univalence for [r, j].  Then change of
+--    base (Pins.change).
+--  * insertion: ins D = D + (I, y), marked by inr; del (ins D) = D, so
+--    ins (del x) = x.
+--  * Component.  For B = N d with surjective labels: deleting the marks
+--    of a marked A in the component of B lands in the component (move A
+--    to B and use Complement.Columns.claim); inserting into D in the
+--    component lands in it: merely lift the labels y through d with
+--    distinct copy indices, which gives a marked B; its deletion D0 is in
+--    the component and ins D0 = B; and D is merely D0.  So del restricts
+--    to an equivalence of the components (delC-equiv).
+--  * Adjoining B away from the marks commutes with deletion (adjoin):
+--    del (A + B, inl o j) = del (A, j) + B.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Hotel[l] ; open Labelled[l] ;
+open Complement[l] ;
+module P1 = Paths[l+] ;
+module Pr1 = Prelude[l+] ;
+module Tr1 = Truncation[l+] ;
+module TC1 = TruncationCombinators[l+] ;
+module Tr = Truncation[l] ;
+module TC = TruncationCombinators[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module UAL = Axioms[l].UnivalenceLemmas[univ @l] ;
+module E1 = Equivalences[l+] ;
+
+-- an equivalence of small types is one at the next level
+lift-equiv (A B : U l) (f : A -> B) (e : isEquiv A B f) : Pr1.isEquiv A B f =
+  new Pr1.IsEquiv[A, B, f, sec := e.sec, sec-eq := e.sec-eq, ret := e.ret, ret-eq := e.ret-eq] ;
+
+-- a fibrewise logical equivalence of propositions over an equivalence
+-- gives an equivalence of the subtypes
+restrict-equiv (E F : U l+) (e : Pr1.Equiv E F) (P : E -> U l+) (Q : F -> U l+)
+    (pP : (x : E) -> Pr1.isProp (P x)) (pQ : (y : F) -> Pr1.isProp (Q y))
+    (f : (x : E) -> P x -> Q (e.1 x)) (g : (x : E) -> Q (e.1 x) -> P x) :
+    Pr1.isEquiv ((x : E) * P x) ((y : F) * Q y) (\ z -> (e.1 z.1, f z.1 z.2)) =
+  (E1.compose ((x : E) * P x) ((x : E) * Q (e.1 x)) ((y : F) * Q y)
+     ((\ z -> (z.1, f z.1 z.2)),
+      Toolkit[l+].sigma-map E P (\ x -> Q (e.1 x)) f (\ x ->
+        Pr1.qinv (P x) (Q (e.1 x)) (f x) (g x) (\ q -> pQ (e.1 x) (f x (g x q)) q) (\ p -> pP x (g x (f x p)) p)))
+     ((\ z -> (e.1 z.1, z.2)), Pins[l+].change E F e Q)).2 ;
+
+-- finite choice
+module FinChoice (n : Nat) (P : Fin (suc n) -> U l) (f : (i : Fin n) -> P (inl i)) (p : P (inr tt)) {
+  top : (t : Top) -> P (inr t) = split { tt -> p } ;
+  glue : (i : Fin (suc n)) -> P i = split { inl i -> f i ; inr t -> top t } ;
+} ;
+fin-choice : (n : Nat) (P : Fin n -> U l) -> ((i : Fin n) -> Tr.Trunc[P i].carrier) ->
+    Tr.Trunc[(i : Fin n) -> P i].carrier = split {
+  zero -> \ P h -> Tr.Trunc[(i : Fin zero) -> P i].inc (\ i -> efq i) ;
+  suc n | r -> \ P h ->
+    TC.map2 ((i : Fin n) -> P (inl i)) (P (inr tt)) ((i : Fin (suc n)) -> P i)
+      (\ f p -> FinChoice[n, P, f, p].glue) (r (\ i -> P (inl i)) (\ i -> h (inl i))) (h (inr tt)) } ;
+
+-- distinct copy indices
+index : (n : Nat) -> Fin n -> Nat = split {
+  zero -> \ i -> efq i ;
+  suc n | r -> split { inl i -> suc (r i) ; inr t -> zero } } ;
+index-inj : (n : Nat) -> Inj (Fin n) Nat (index n) = split {
+  zero -> \ i -> efq i ;
+  suc n | r -> split {
+    inl i -> split {
+      inl i' -> \ p -> apH (\ k -> inl k) (r i i' (decode (index n i) (index n i') (encode (suc (index n i)) (suc (index n i')) p))) ;
+      inr t' -> \ p -> efq (encode (suc (index n i)) zero p) } ;
+    inr t -> split {
+      inl i' -> \ p -> efq (encode zero (suc (index n i')) p) ;
+      inr t' -> \ p -> apH (\ s -> inr s) (isTop t t') } } } ;
+
+module Marks (X : U l) (n : Nat) (y : Fin n -> X) (lem : (P : U l) -> isProp P -> Dec P) {
+  open Labels[X] ;
+  open In[X] ;
+  I : U l = Fin n ;
+  sI : isSet I = fin-set n ;
+  Pinned (g : I -> X) : U l = (i : I) -> Id X (g i) (y i) ;
+  Mark (A : Lab) : U l = (j : I -> carrier A) * Inj I (carrier A) j * Pinned (\ i -> label A (j i)) ;
+  Marked : U l+ = (A : Lab) * Mark A ;
+  marks (x : Marked) : I -> carrier x.1 = x.2.1 ;
+  del (x : Marked) : Lab = restLab I x.1 (marks x) ;
+  decide (T : U l) (sT : isSet T) (j : I -> T) (inj : Inj I T j) (a : T) : Dec (Hit I T j a) =
+    lem (Hit I T j a) (hit-prop I T sT j inj a) ;
+
+  --------------------------------------------------------------------
+  -- deletion is an equivalence
+
+  SI : U l+ = (T : HSet) * (j : I -> T.1) * Inj I T.1 j ;
+  Fibre (c : SI) : U l = (f : c.1.1 -> X) * Pinned (\ i -> f (c.2.1 i)) ;
+  restSet (c : SI) : HSet = (Rest I c.1.1 c.2.1, rest-set I c.1.1 c.1.2 c.2.1) ;
+  reorder : Pr1.Equiv Marked ((c : SI) * Fibre c) =
+    (\ x -> ((x.1.1, (x.2.1, x.2.2.1)), (x.1.2, x.2.2.2)),
+     Pr1.qinv Marked ((c : SI) * Fibre c) (\ x -> ((x.1.1, (x.2.1, x.2.2.1)), (x.1.2, x.2.2.2)))
+       (\ z -> ((z.1.1, z.2.1), (z.1.2.1, (z.1.2.2, z.2.2)))) (\ z -> refl z) (\ x -> refl x)) ;
+
+  -- over (A, j): the case map of the complement is an equivalence, and
+  -- restriction along the complement is an equivalence (Pins)
+  module Over (c : SI) {
+    T : U l = c.1.1 ;
+    j (i : I) : T = c.2.1 i ;
+    D : U l = Rest I T j ;
+    r (u : D) : T = u.1 ;
+    module Sp = Split[I, T, j, c.2.2, decide T c.1.2 j c.2.2] ;
+    pins-join (u : Plus D I) : T = Pins[l].Split[D, I, X].join T r j u ;
+    agree : (u : Plus D I) -> Id T (pins-join u) (Sp.join u) = split {
+      inl u -> refl u.1 ; inr i -> refl (j i) } ;
+    fibrewise : isEquiv (Fibre c) (D -> X) (\ w u -> w.1 u.1) =
+      Pins[l].Split[D, I, X].Labels[y].On[T, r, j].theorem
+        (Equivalences[l].homotopy (Plus D I) T (Sp.join, Sp.equiv) pins-join agree) ;
+  } ;
+  total1 : Pr1.Equiv ((c : SI) * Fibre c) ((c : SI) * ((restSet c).1 -> X)) =
+    (\ z -> (z.1, \ u -> z.2.1 u.1),
+     Toolkit[l+].sigma-map SI (\ c -> Fibre c) (\ c -> (restSet c).1 -> X) (\ c w u -> w.1 u.1)
+       (\ c -> lift-equiv (Fibre c) ((restSet c).1 -> X) (\ w u -> w.1 u.1) Over[c].fibrewise)) ;
+
+  -- the carriers: (A, j) |-> Rest is an equivalence, with inverse D |-> (D + I, inr)
+  hset-eq (A B : HSet) (e : Equiv A.1 B.1) : Id HSet A B =
+    Pr1.Sigma-eq (U l) (\ T -> isSet T) A.1 B.1 A.2 B.2 (UAL.ua A.1 B.1 e) (isSet-prop B.1) ;
+  inr-inj (D : U l) : Inj I (Plus D I) (\ i -> inr i) = \ i i' p -> Discrete[l].Sum[D, I].inr-inj i i' p ;
+  ins-c (D : HSet) : SI = (plus-set D (I, sI), (\ i -> inr i, inr-inj D.1)) ;
+  -- the complement of the second summand of D + I is D
+  module Second (D : U l) {
+    R : U l = Rest I (Plus D I) (\ i -> inr i) ;
+    to-at : (v : Plus D I) -> Not (Hit I (Plus D I) (\ i -> inr i) v) -> D = split {
+      inl d -> \ nh -> d ; inr i -> \ nh -> efq (nh (i, refl (inr i))) } ;
+    to (u : R) : D = to-at u.1 u.2 ;
+    from (d : D) : R = (inl d, \ h -> Discrete[l].Sum[D, I].inl-inr d h.1 (symH h.2)) ;
+    from-at : (v : Plus D I) (nh : Not (Hit I (Plus D I) (\ i -> inr i) v)) -> Id (Plus D I) (inl (to-at v nh)) v = split {
+      inl d -> \ nh -> refl (inl d) ; inr i -> \ nh -> efq (nh (i, refl (inr i))) } ;
+    from-to (u : R) : Id R (from (to u)) u =
+      rest-eq I (Plus D I) (\ i -> inr i) (from (to u)) u (from-at u.1 u.2) ;
+    equiv : Equiv R D = (to, qinv R D to from (\ d -> refl d) from-to) ;
+  } ;
+  law-a (D : HSet) : Id HSet (restSet (ins-c D)) D = hset-eq (restSet (ins-c D)) D Second[D.1].equiv ;
+  -- a set with an injection is moved along an equivalence
+  props (T : U l) (s s1 : isSet T) (j : I -> T) (inj inj1 : Inj I T j) : Id SI ((T, s), (j, inj)) ((T, s1), (j, inj1)) =
+    Pr1.trans SI ((T, s), (j, inj)) ((T, s1), (j, inj)) ((T, s1), (j, inj1))
+      (Pr1.ap (isSet T) SI (\ t -> ((T, t), (j, inj))) s s1 (isSet-prop T s s1))
+      (Pr1.ap (Inj I T j) SI (\ t -> ((T, s1), (j, t))) inj inj1 (inj-prop I T sI j inj inj1)) ;
+  move (T' : U l) (s' : isSet T') (j' : I -> T') (inj' : Inj I T' j') (T : U l) (e : Equiv T' T)
+      (s : isSet T) (inj : Inj I T (\ i -> e.1 (j' i))) :
+      Id SI ((T', s'), (j', inj')) ((T, s), (\ i -> e.1 (j' i), inj)) =
+    UAL.eqind T'
+      (\ T1 e1 -> (s1 : isSet T1) (inj1 : Inj I T1 (\ i -> e1.1 (j' i))) ->
+         Id SI ((T', s'), (j', inj')) ((T1, s1), (\ i -> e1.1 (j' i), inj1)))
+      (\ s1 inj1 -> props T' s' s1 j' inj' inj1) T e s inj ;
+  law-b (c : SI) : Id SI (ins-c (restSet c)) c =
+    move (Plus (restSet c).1 I) (plus-set (restSet c) (I, sI)).2 (\ i -> inr i) (inr-inj (restSet c).1)
+      c.1.1 (Over[c].Sp.join, Over[c].Sp.equiv) c.1.2 c.2.2 ;
+  carriers : Pr1.isEquiv SI HSet restSet = Pr1.qinv SI HSet restSet ins-c law-a law-b ;
+  total2 : Pr1.Equiv ((c : SI) * ((restSet c).1 -> X)) Lab =
+    (\ z -> (restSet z.1, z.2), Pins[l+].change SI HSet (restSet, carriers) (\ D -> D.1 -> X)) ;
+
+  deletion : Pr1.isEquiv Marked Lab del =
+    E1.homotopy Marked Lab
+      (E1.compose Marked ((c : SI) * ((restSet c).1 -> X)) Lab
+         (E1.compose Marked ((c : SI) * Fibre c) ((c : SI) * ((restSet c).1 -> X)) reorder total1) total2)
+      del (\ x -> refl (del x)) ;
+
+  --------------------------------------------------------------------
+  -- insertion
+
+  Ilab : Lab = ((I, sI), y) ;
+  ins (D : Lab) : Marked = (plus D Ilab, (\ i -> inr i, (inr-inj (carrier D), \ i -> refl (y i)))) ;
+  second-respects (D : Lab) : (v : Plus (carrier D) I) (nh : Not (Hit I (Plus (carrier D) I) (\ i -> inr i) v)) ->
+      Id X (label D (Second[carrier D].to-at v nh)) (cases D Ilab v) = split {
+    inl d -> \ nh -> refl (label D d) ; inr i -> \ nh -> efq (nh (i, refl (inr i))) } ;
+  del-ins (D : Lab) : Id Lab (del (ins D)) D =
+    iso (del (ins D)) D Second[carrier D].to Second[carrier D].from (\ d -> refl d) Second[carrier D].from-to
+      (\ u -> second-respects D u.1 u.2) ;
+  ins-del (x : Marked) : Id Marked (ins (del x)) x =
+    E1.injective Marked Lab del deletion (ins (del x)) x (del-ins (del x)) ;
+  ins-carrier (x : Marked) : Id Lab (plus (del x) Ilab) x.1 = Pr1.ap Marked Lab (\ z -> z.1) (ins (del x)) x (ins-del x) ;
+
+  --------------------------------------------------------------------
+  -- the component of B = N d, for d with surjective labels
+
+  module Component (d : Lab) (sur : (x : X) -> Tr.Trunc[(a : carrier d) * Id X (label d a) x].carrier) {
+    module In = Layers[l].InsideAt[X, d] ;
+    B : Lab = In.B ;
+    decd (a b : carrier d) : Dec (Id (carrier d) a b) = lem (Id (carrier d) a b) (d.1.2 a b) ;
+    module Lay = In.I ;
+    C : U l+ = Lay.C ;
+
+    -- deleting the marks of a marked set in the component
+    at-B (A : Lab) (p : Id Lab A B) : (mk : Mark A) -> Id Lab (del (A, mk)) B =
+      idJ Lab B (\ A1 q -> (mk : Mark A1) -> Id Lab (del (A1, mk)) B)
+        (\ mk -> Columns[d, decd].claim n mk.1 mk.2.1) A (P1.symH p) ;
+    del-memb (x : Marked) (t : Merely x.1 B) : Merely (del x) B =
+      TC1.map (Id Lab x.1 B) (Id Lab (del x) B) (\ p -> at-B x.1 p x.2) t ;
+
+    -- a marked B, from lifts of the labels with distinct copy indices
+    Lifting : U l = (i : I) -> (a : carrier d) * Id X (label d a) (y i) ;
+    lifts : Tr.Trunc[Lifting].carrier =
+      fin-choice n (\ i -> (a : carrier d) * Id X (label d a) (y i)) (\ i -> sur (y i)) ;
+    marked-B (f : Lifting) : Marked =
+      (B, (\ i -> (index n i, (f i).1),
+           (\ i i' p -> index-inj n i i' (ap (Nat * carrier d) Nat (\ z -> z.1) (index n i, (f i).1) (index n i', (f i').1) p),
+            \ i -> (f i).2))) ;
+    -- inserting into a set in the component
+    ins-memb (D : Lab) (t : Merely D B) : Merely (plus D Ilab) B =
+      TC.rec Lifting @l+ (Merely (plus D Ilab) B) Tr1.Trunc[Id Lab (plus D Ilab) B].proposition
+        (\ f -> TC1.map2 (Id Lab D B) (Id Lab (del (marked-B f)) B) (Id Lab (plus D Ilab) B)
+           (\ p q -> P1.transH (P1.apH (\ E -> plus E Ilab) (P1.transH p (P1.symH q))) (ins-carrier (marked-B f)))
+           t (del-memb (marked-B f) (Tr1.Trunc[Id Lab B B].inc (refl B)))) lifts ;
+
+    -- deletion restricted to the component
+    MarkedC : U l+ = (x : C) * Mark x.1 ;
+    delC (z : MarkedC) : C = (del (z.1.1, z.2), del-memb (z.1.1, z.2) z.1.2) ;
+    unmerge (x : Marked) (q : Merely (del x) B) : Merely x.1 B =
+      TC1.map (Id Lab (plus (del x) Ilab) B) (Id Lab x.1 B) (\ r -> P1.transH (P1.symH (ins-carrier x)) r)
+        (ins-memb (del x) q) ;
+    regroup : Pr1.Equiv MarkedC ((x : Marked) * Merely x.1 B) =
+      (\ z -> ((z.1.1, z.2), z.1.2),
+       Pr1.qinv MarkedC ((x : Marked) * Merely x.1 B) (\ z -> ((z.1.1, z.2), z.1.2)) (\ w -> ((w.1.1, w.2), w.1.2))
+         (\ w -> refl w) (\ z -> refl z)) ;
+    delC-equiv : Pr1.isEquiv MarkedC C delC =
+      (E1.compose MarkedC ((x : Marked) * Merely x.1 B) C regroup
+         ((\ z -> (del z.1, del-memb z.1 z.2)),
+          restrict-equiv Marked Lab (del, deletion) (\ x -> Merely x.1 B) (\ D -> Merely D B)
+            (\ x -> Tr1.Trunc[Id Lab x.1 B].proposition) (\ D -> Tr1.Trunc[Id Lab D B].proposition)
+            del-memb unmerge)).2 ;
+
+    -- adjoining B away from the marks commutes with deletion
+    module Adjoin (A : Lab) (j : I -> carrier A) {
+      T : U l = carrier A ;
+      V : U l = carrier B ;
+      jl (i : I) : Plus T V = inl (j i) ;
+      to-at : (v : Plus T V) -> Not (Hit I (Plus T V) jl v) -> Plus (Rest I T j) V = split {
+        inl a -> \ nh -> inl (a, \ h -> nh (h.1, apH (\ t -> inl t) h.2)) ;
+        inr b -> \ nh -> inr b } ;
+      to (u : Rest I (Plus T V) jl) : Plus (Rest I T j) V = to-at u.1 u.2 ;
+      from : Plus (Rest I T j) V -> Rest I (Plus T V) jl = split {
+        inl u -> (inl u.1, \ h -> u.2 (h.1, Discrete[l].Sum[T, V].inl-inj (j h.1) u.1 h.2)) ;
+        inr b -> (inr b, \ h -> Discrete[l].Sum[T, V].inl-inr (j h.1) b h.2) } ;
+      to-from : (w : Plus (Rest I T j) V) -> Id (Plus (Rest I T j) V) (to (from w)) w = split {
+        inl u -> ap (Rest I T j) (Plus (Rest I T j) V) (\ v -> inl v) (u.1, \ h -> (from (inl u)).2 (h.1, apH (\ t -> inl t) h.2)) u
+          (rest-eq I T j (u.1, \ h -> (from (inl u)).2 (h.1, apH (\ t -> inl t) h.2)) u (refl u.1)) ;
+        inr b -> refl (inr b) } ;
+      back-at : (v : Plus T V) (nh : Not (Hit I (Plus T V) jl v)) -> Id (Plus T V) (from (to-at v nh)).1 v = split {
+        inl a -> \ nh -> refl (inl a) ; inr b -> \ nh -> refl (inr b) } ;
+      from-to (u : Rest I (Plus T V) jl) : Id (Rest I (Plus T V) jl) (from (to u)) u =
+        rest-eq I (Plus T V) jl (from (to u)) u (back-at u.1 u.2) ;
+      respects-at : (v : Plus T V) (nh : Not (Hit I (Plus T V) jl v)) ->
+          Id X (cases (restLab I A j) B (to-at v nh)) (cases A B v) = split {
+        inl a -> \ nh -> refl (label A a) ; inr b -> \ nh -> refl (label B b) } ;
+      eq : Id Lab (restLab I (plus A B) jl) (plus (restLab I A j) B) =
+        iso (restLab I (plus A B) jl) (plus (restLab I A j) B) to from to-from from-to
+          (\ u -> respects-at u.1 u.2) ;
+    } ;
+
+    -- the marked stages and their transition: adjoin B away from the marks
+    mark-l (A : Lab) (mk : Mark A) : Mark (plus A B) =
+      (\ i -> inl (mk.1 i), (\ i i' p -> mk.2.1 i i' (Discrete[l].Sum[carrier A, carrier B].inl-inj (mk.1 i) (mk.1 i') p), mk.2.2)) ;
+    tP (z : MarkedC) : MarkedC = (Lay.m z.1, mark-l z.1.1 z.2) ;
+    square-del (z : MarkedC) : Id C (Lay.m (delC z)) (delC (tP z)) =
+      in-comp B (Lay.m (delC z)) (delC (tP z)) (P1.symH Adjoin[z.1.1, z.2.1].eq) ;
+  } ;
+} ;

@@ -1,0 +1,187 @@
+-- DisplayElements.seg. Group the universe and elements updates in
+-- pairs. After q pairs, deleting one pair is projection twice. The
+-- coordinates above this projection are indexed by ordinary faces.
+level l ;
+open Base ; open Prelude[l+] ; open Paths[l+] ; open Complement[l+] ;
+module M = DisplayMasks[l] ;
+module Uv = Universe[l] ;
+module Dg = Displayed[l+] ;
+module O = OrdinalFaces[l+] ;
+module I = Iteration[l+] ;
+module P2 = Prelude[l++] ;
+module H2 = Paths[l++] ;
+module Fg = ForgetDisplays[l+] ;
+module E = Equivalences[l+] ;
+module SP = SigmaPi[l+] ;
+-- Rewrite the input to a dependent section, then transport its value.
+walk (A B : U l+) (f : A -> B) (P : B -> U l+) (g : (x : A) -> P (f x))
+    (x y : A) (p : Id A x y) (b : B) (q : Id B (f y) b) :
+    Id (P b) (subst B P _ _ (transH (apH f p) q) (g x)) (subst B P _ _ q (g y)) =
+  idJ A x (\ u r -> (s : Id B (f u) b) ->
+      Id (P b) (subst B P _ _ (transH (apH f r) s) (g x)) (subst B P _ _ s (g u)))
+    (\ s -> ap (Id B (f x) b) (P b) (\ t -> subst B P _ _ t (g x)) _ _ (trans-refl-l B _ _ s)) y p q ;
+-- Change the index of a slot before normalising it. The comparison
+-- takes values of a dependent section to one another.
+module Retag (J : U l+) (R : J -> U l+) (a b : J) (p : Id J a b)
+    (P Q : U l+) (e : Equiv (R a) P) (f : Equiv (R b) Q) {
+  map : Equiv P Q =
+    E.compose P (R a) Q (Contr[l+].inverse (R a) P e) (E.compose (R a) (R b) Q (SP.subst-equiv J R a b p) f) ;
+  beta (u : (i : J) -> R i) : Id Q (map.1 (e.1 (u a))) (f.1 (u b)) =
+    apH f.1 (transH (apH (subst J R a b p) (sec-ret (R a) P e.1 e.2 (u a)))
+      (idJ J a (\ c q -> Id (R c) (subst J R a c q (u a)) (u c)) (refl (u a)) b p)) ;
+} ;
+
+-- The phase is a proposition since it is an equality of booleans.
+module Phase {
+  open Logic[l] ;
+  dec : (a b : Bool) -> Dec (Id Bool a b) = split {
+    true -> split { true -> inl (refl true) ; false -> inr true-false } ;
+    false -> split { true -> inr (\ p -> true-false (Paths[l].symH p)) ; false -> inl (refl false) } } ;
+  prop (n : Nat) : Prelude[l].isProp (Uv.BaseRow n) = Discrete[l].discrete-set Bool dec (Dg.par n) false ;
+} ;
+
+module Run (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module Ms = M.Run[lem, supplied] ;
+  module R = UniverseRows[l].Slots[lem, supplied] ;
+  module Un = Ms.Un ;
+  w (q : Nat) : Uv.BaseRow (M.base q zero) = M.witness q zero ;
+  point : (q : Nat) -> Un.F (Fg.odd q) = split {
+    zero -> (U l, Un.El0) ;
+    suc q | X -> ((X, R.Odd[Dg.double q, w q, X].E), R.Odd[Dg.double q, w q, X].D) } ;
+  pack (q : Nat) (e : Uv.BaseRow (M.base q zero)) : Un.Q (Dg.double q) = (point q, false, e) ;
+  paired : (q : Nat) -> Id (Un.Q (Dg.double q)) (Un.qs (Dg.double q)) (pack q (w q)) = split {
+    zero -> H2.apH (pack zero) (Phase.prop (M.base zero zero) (refl false) (w zero)) ;
+    suc q | r -> H2.transH
+      (H2.apH (Un.step (Fg.odd q)) (H2.apH (Un.step (Dg.double q)) r))
+      (H2.apH (pack (suc q)) (Phase.prop (M.base (suc q) zero) (Uv.base-up (Fg.odd q) zero (w q)) (w (suc q)))) } ;
+  actual (q : Nat) : Id (Un.F (Fg.odd q)) (Un.universe (Fg.odd q)) (point q) =
+    P2.ap (Un.Q (Dg.double q)) (Un.F (Fg.odd q)) (\ v -> v.1) _ _ (paired q) ;
+  module Stage (q : Nat) {
+    module A = R.Odd[Dg.double q, w q, point q] ;
+    module At = Un.At[Dg.double q, w q, point q] ;
+    module G = A.R1 ;
+  } ;
+  Row (q : Nat) (x : M.Addr[q]) : U l+ = Stage[q].A.S.row (Dg.double x.i) ;
+  Elements (q : Nat) (x : M.Addr[q]) (b : Row q x) : U l+ =
+    Stage[q].G.W (Dg.double x.i) (suc (Dg.double x.i)) (Ms.v q x.i) b ;
+  face (q : Nat) (x y : M.Addr[q]) (t : O.Mask x.m y.m) (b : Row q y) : Row q x =
+    Stage[q].A.S.restrict (Dg.double x.i) (Dg.double y.i) ((M.B q x y).1 t) b ;
+  restrict (q : Nat) (x y : M.Addr[q]) (t : O.Mask x.m y.m) (b : Row q y) (z : Elements q y b) :
+      Elements q x (face q x y t b) =
+    Stage[q].G.res (Dg.double y.i) (suc (Dg.double y.i)) (Dg.double x.i) (suc (Dg.double x.i))
+      (Ms.v q y.i) (Ms.v q x.i) ((M.Dsp q x y).1 t) ((M.B q x y).1 t) (Ms.Pair[q, x, y].Sq.square t) b z ;
+  Relation (q : Nat) (b : Row q (M.here q)) : U l+ = Stage[q].A.E b ;
+  First (q : Nat) (b : Row q (M.here q)) : U l+ = Stage[q].At.Cc b ;
+  read (q : Nat) (b : Row q (M.here q)) (z : Elements q (M.here q) b) : First q b =
+    subst (Row q (M.here q)) (First q) _ _ z.2 (Stage[q].At.read0 z.1) ;
+  old (q : Nat) (y : M.Addr[suc q]) (b : Row (suc q) y) : Row q (M.older q y) = b.1.1 ;
+  cell (q : Nat) (y : M.Addr[suc q]) (b : Row (suc q) y) (t : O.Mask q y.m) :
+      Relation q (face q (M.here q) (M.older q y) t (old q y b)) =
+    b.1.2 ((M.B q (M.here q) (M.older q y)).1 t) ;
+  Slot (q : Nat) (y : M.Addr[suc q]) (b : Row (suc q) y)
+      (z : Elements q (M.older q y) (old q y b)) (t : O.Mask q y.m) : U l+ =
+    (cell q y b t).1 (restrict q (M.here q) (M.older q y) t (old q y b) z) ;
+  module Coordinates (q : Nat) (y : M.Addr[suc q]) (b : Row (suc q) y) {
+    module P = Ms.Pair[q, M.here q, M.older q y] ;
+    module Cr = Stage[q].A.Coords[Dg.double y.i, suc (Dg.double y.i), Ms.v q (suc y.i),
+      P.Pr.bij, Dg.no-mask q y.i, O.Mask q y.m, M.Dsp q (M.here q) (M.older q y),
+      (M.B q (M.here q) (M.older q y)).1, P.Sq.square, b] ;
+  } ;
+  coordinates (q : Nat) (y : M.Addr[suc q]) (b : Row (suc q) y) :
+      Equiv (Elements (suc q) y b) ((z : Elements q (M.older q y) (old q y b)) * ((t : O.Mask q y.m) -> Slot q y b z t)) =
+    Coordinates[q, y, b].Cr.indexed ;
+  previous (q : Nat) (y : M.Addr[suc q]) (b : Row (suc q) y) (z : Elements (suc q) y b) :
+      Elements q (M.older q y) (old q y b) = Coordinates[q, y, b].Cr.old-row z ;
+  -- Read a slot of the restricted point. The composite of display
+  -- masks and the mask of the composite tag are equal by M.compose.
+  module Face (q : Nat) (x y : M.Addr[suc q]) (s : O.Mask x.m y.m) (b : Row (suc q) y) {
+    module A = Stage[q].A ;
+    a : M.Addr[q] = M.older q y ;
+    d : M.Addr[q] = M.older q x ;
+    co : M.Addr[q] = M.here q ;
+    module FM = A.FaceMap[Dg.double y.i, suc (Dg.double y.i), Dg.double x.i, suc (Dg.double x.i),
+      Ms.v q a.i, Ms.v q d.i, (M.Dsp q d a).1 s, (M.B q d a).1 s, Ms.Pair[q, d, a].Sq.square s, b] ;
+    c : Row (suc q) x = FM.c ;
+    below (u : FM.Xold) : FM.Yold = FM.below u ;
+    -- Drop the two layers inside FaceMap. Compare with restriction
+    -- on the run once, at image-rule, before applying either drop.
+    first (u : FM.TopOut) : FM.Image =
+      A.R2.drop (Dg.double x.i) (suc (Dg.double x.i)) (Ms.v q d.i) FM.c u ;
+    prior (u : FM.TopOut) : FM.Yold = FM.forget (first u) ;
+    image-rule (z : FM.TopIn) : Id FM.TopOut (restrict (suc q) x y s b z) (FM.image z) = refl (FM.image z) ;
+    follow (z : FM.TopIn) (u : FM.TopOut) (p : Id FM.TopOut u (FM.image z)) :
+        Id FM.Yold (prior u) (FM.below (FM.down (FM.mid z))) =
+      transH (apH prior p) (FM.previous-path z) ;
+    lower (z : Elements (suc q) y b) : Id FM.Yold
+        (previous q x c (restrict (suc q) x y s b z)) (below (previous q y b z)) =
+      follow z (restrict (suc q) x y s b z) (image-rule z) ;
+    module One (t : O.Mask q x.m) {
+      st : O.Mask q y.m = O.comp q x.m y.m s t ;
+      tag : A.Index (suc (Dg.double y.i)) = (M.Dsp q co a).1 st ;
+      k : A.Index (suc (Dg.double x.i)) = (M.Dsp q co d).1 t ;
+      i : A.Face zero (Dg.double a.i) = (M.B q co a).1 st ;
+      j : A.Face zero (Dg.double d.i) = (M.B q co d).1 t ;
+      J : U l+ = A.Index (suc (Dg.double y.i)) ;
+      tag' : J = A.J.compose zero (Dg.double d.i) (Dg.double a.i) ((M.Dsp q d a).1 s) k ;
+      align : Id J tag tag' = symH (M.compose q co d a s t) ;
+      target (u : J) : A.Face zero (suc (Dg.double a.i)) =
+        A.G.compose zero (suc zero) (suc (Dg.double a.i)) u A.vertical ;
+      hi : Id (A.Face zero (suc (Dg.double a.i))) (target tag')
+          (A.G.compose zero (Dg.double a.i) (suc (Dg.double a.i)) (Ms.v q a.i) i) =
+        transH (symH (apH target align)) (Ms.Pair[q, co, a].Sq.square st) ;
+      module C = FM.Coordinate[k, i, j, hi, Ms.Pair[q, co, d].Sq.square t] ;
+      module V = A.ValueAt[suc (Dg.double y.i), Dg.double a.i, Ms.v q a.i, tag, i,
+        Ms.Pair[q, co, a].Sq.square st, b.1] ;
+      module At (p : FM.Middle) {
+        module Change = Retag[J, \ m -> A.D (A.N.restrict zero (Dg.double a.i) m p.1), tag, tag', align,
+          V.Value (FM.down p), C.A.Value (FM.down p), V.normalise p, C.A.normalise p] ;
+      } ;
+      P (u : FM.Xold) : U l+ = Slot q y b u st ;
+      Q (u : FM.Yold) : U l+ = Slot q x c u t ;
+      Map (u : FM.Xold) : U l+ = Equiv (P u) (Q (below u)) ;
+      lift (p : FM.Middle) : Map (FM.down p) =
+        E.compose (P (FM.down p)) (C.A.Value (FM.down p)) (Q (below (FM.down p))) At[p].Change.map (C.restrict-value p) ;
+      -- Descend from a base lift, whose choice is contractible.
+      pre : Equiv ((u : FM.Xold) -> Map u) ((p : FM.Middle) -> Map (FM.down p)) =
+        SP.pre-equiv FM.Middle FM.Xold Coordinates[q, y, b].Cr.Bs.theorem Map ;
+      slot : (u : FM.Xold) -> Map u = pre.2.sec lift ;
+      beta (p : FM.Middle) : Id (Map (FM.down p)) (slot (FM.down p)) (lift p) =
+        happly FM.Middle (\ m -> Map (FM.down m)) _ _ (pre.2.sec-eq lift) p ;
+      arg (z : FM.TopIn) : P (FM.down (FM.mid z)) = (V.normalise (FM.mid z)).1 (z.1.2 tag) ;
+      via (z : FM.TopIn) :
+          Id (Q (FM.below (FM.down (FM.mid z))))
+            (subst FM.Yold Q _ _ (FM.previous-path z) (C.out z))
+            ((lift (FM.mid z)).1 (arg z)) =
+        transH (C.restrict-square z)
+          (apH (C.restrict-value (FM.mid z)).1 (symH (At[FM.mid z].Change.beta z.1.2))) ;
+      computed (z : FM.TopIn) :
+          Id (Q (FM.below (FM.down (FM.mid z))))
+            (subst FM.Yold Q _ _ (FM.previous-path z) (C.out z))
+            ((slot (FM.down (FM.mid z))).1 (arg z)) =
+        transH (via z)
+          (symH (ap (Map (FM.down (FM.mid z))) (Q (FM.below (FM.down (FM.mid z))))
+              (\ f -> f.1 (arg z)) _ _ (beta (FM.mid z)))) ;
+      ins (z : FM.TopIn) : Id (P (FM.down (FM.mid z))) (Coordinates[q, y, b].Cr.get z st) (arg z) = refl (arg z) ;
+      value (p : FM.TopOut) : Q (prior p) =
+        (C.B.normalise (first p)).1 (p.1.2 k) ;
+      read-out (p : FM.TopOut) :
+          Id (Q (prior p)) (Coordinates[q, x, c].Cr.get p t) (value p) = refl (value p) ;
+      out-rule (z : FM.TopIn) : Id (Q (FM.forget (FM.front z))) (value (FM.image z)) (C.out z) = refl (C.out z) ;
+      image-square (z : FM.TopIn) : Id (Q (FM.below (FM.down (FM.mid z))))
+          (subst FM.Yold Q _ _ (FM.previous-path z) (value (FM.image z)))
+          ((slot (FM.down (FM.mid z))).1 (Coordinates[q, y, b].Cr.get z st)) =
+        transH (apH (subst FM.Yold Q _ _ (FM.previous-path z)) (out-rule z))
+          (transH (computed z) (symH (apH (slot (FM.down (FM.mid z))).1 (ins z)))) ;
+      compare (z : FM.TopIn) (u : FM.TopOut) (p : Id FM.TopOut u (FM.image z)) :
+          Id (Q (FM.below (FM.down (FM.mid z))))
+            (subst FM.Yold Q _ _ (follow z u p) (Coordinates[q, x, c].Cr.get u t))
+            ((slot (FM.down (FM.mid z))).1 (Coordinates[q, y, b].Cr.get z st)) =
+        transH (apH (subst FM.Yold Q _ _ (follow z u p)) (read-out u))
+          (transH (walk FM.TopOut FM.Yold prior Q value u (FM.image z) p _ (FM.previous-path z)) (image-square z)) ;
+      square (z : Elements (suc q) y b) : Id (Q (below (previous q y b z)))
+          (subst FM.Yold Q _ _ (lower z) (Coordinates[q, x, c].Cr.get (restrict (suc q) x y s b z) t))
+          ((slot (previous q y b z)).1 (Coordinates[q, y, b].Cr.get z st)) =
+        compare z (restrict (suc q) x y s b z) (image-rule z) ;
+    } ;
+  } ;
+} ;

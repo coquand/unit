@@ -1,0 +1,112 @@
+-- FirstReads.seg. The read built into the universe agrees with
+-- evaluation at vertex zero. First generalise the read to all rows.
+-- It drops two stages by transport through the two projections.
+-- At stage zero use induction on the fibre path and the fact that
+-- changing the chosen size preserves vertex zero.
+level l ;
+open Base ; open Prelude[l+] ; open Paths[l+] ; open Complement[l+] ;
+module M = DisplayMasks[l] ;
+module V = VertexSlots[l] ;
+module D = Displayed[l+] ;
+module O = OrdinalFaces[l+] ;
+module I = Iteration[l+] ;
+module Uv = Universe[l] ;
+module SP = SigmaPi[l+] ;
+
+module Run (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module Vi = V.Run[lem, supplied] ;
+  module El = Vi.El ;
+  module Un = El.Un ;
+  obj : (q : Nat) (x : M.Addr[q]) -> El.Row q x -> U l = split {
+    zero -> \ x b -> Vi.Lists[x,b].at (inr tt) ;
+    suc q | r -> \ x b -> r (M.older q x) (El.old q x b) } ;
+  view : (q : Nat) (x : M.Addr[q]) (b : El.Row q x) -> El.Elements q x b -> obj q x b = split {
+    zero -> \ x b z -> Vi.Lists[x,b].initial.1 z (inr tt) ;
+    suc q | r -> \ x b z -> r (M.older q x) (El.old q x b) (El.previous q x b z) } ;
+  module At (q : Nat) (x : M.Addr[q]) {
+    n : Nat = D.double q ;
+    j : Nat = D.double x.i ;
+    X : Un.F (suc n) = El.point q ;
+    t : D.G.Face (suc n) j (suc j) = El.Ms.v q x.i ;
+    C (b : El.Row q x) : U l+ = (Un.D1 n X).2 (\ v -> (Un.skel n X j b).1 (inr tt)) ;
+    l0 : D.Mask zero (suc (I.index n (suc j))) =
+      (O.ord-comp (suc zero) (D.size (suc (I.index n j))) (D.size (suc (I.index n (suc j))))
+         (Un.lift1 n j (suc j) t).1 (Uv.first (D.half (suc (suc (I.index n j))))),
+       subst Bool (\ b -> D.Le true b) true (D.par (suc (I.index n (suc j))))
+         (symH (Uv.display (I.index n (suc j)) (M.witness q x.i))) tt) ;
+    Raw : U l+ = Un.L (suc n) X (suc j) ;
+    back (z : Raw) : El.Row q x = Un.R (suc n) X j (suc j) t z ;
+    read0 (z : Raw) : C (back z) =
+      Un.along-skel n X j (suc j) (\ y -> (Un.D1 n X).2 (\ v -> y.1 (inr tt))) t z
+        ((Un.skel n X (suc j) z).2 l0) ;
+    r (b : El.Row q x) (z : El.Elements q x b) : C b =
+      subst (El.Row q x) C (back z.1) b z.2 (read0 z.1) ;
+    Agrees (b : El.Row q x) : U l+ =
+      (e : Equiv (C b) (obj q x b)) * ((z : El.Elements q x b) -> Id (obj q x b) (e.1 (r b z)) (view q x b z)) ;
+  } ;
+  module Initial (x : V.A) {
+    module R = At[zero,x] ;
+    verts : U l+ = D.Vert (V.a x) ;
+    change (b : El.Row zero x) : Equiv (R.C b) (obj zero x b) =
+      SP.subst-equiv verts (\ t -> b.1 t) _ _ (symH (V.zero-vertex x)) ;
+    point (z : R.Raw) (t : verts) : (R.back z).1 t =
+      z.2 (V.one x (Vi.At[x].vert.1 t)) ;
+    index : D.Vert (V.d x) = V.at-zero x R.l0 ;
+    same : Id (D.Mask zero (V.d x)) R.l0 (V.one x index) = symH (V.unit x R.l0) ;
+    fixed : Id (Id (D.Vert (V.d x)) index index) (apH (V.at-zero x) same) (refl index) =
+      D.vert-set (V.d x) index index _ _ ;
+    start (z : R.Raw) : Id (R.C (R.back z)) (R.read0 z) (point z (inr tt)) =
+      transH (symH (ap (Id (D.Vert (V.d x)) index index) (z.1 index)
+         (\ p -> subst (D.Vert (V.d x)) (\ i -> z.1 i) index index p (z.2 R.l0)) _ _ fixed))
+        (DisplayRows[l+].subst-apd (D.Mask zero (V.d x)) (D.Vert (V.d x)) (V.at-zero x) (\ i -> z.1 i)
+          z.2 R.l0 (V.one x index) same) ;
+    base (z : R.Raw) : Id (obj zero x (R.back z)) ((change (R.back z)).1 (R.read0 z))
+        (view zero x (R.back z) (z, refl (R.back z))) =
+      transH (apH (change (R.back z)).1 (start z))
+        (idJ verts (inr tt) (\ t p -> Id ((R.back z).1 t)
+            (subst verts (\ u -> (R.back z).1 u) (inr tt) t p (point z (inr tt))) (point z t))
+          (refl (point z (inr tt))) ((V.vertex x).1 (inr tt)) (symH (V.zero-vertex x))) ;
+    theorem (b : El.Row zero x) (z : El.Elements zero x b) : Id (obj zero x b)
+        ((change b).1 (R.r b z)) (view zero x b z) =
+      idJ (El.Row zero x) (R.back z.1) (\ b1 p -> Id (obj zero x b1)
+        ((change b1).1 (R.r b1 (z.1,p))) (view zero x b1 (z.1,p))) (base z.1) b z.2 ;
+  } ;
+  module Drop (q : Nat) (x : M.Addr[suc q]) {
+    module A = At[suc q,x] ;
+    module B = At[q,M.older q x] ;
+    module Dp = El.Stage[q].A ;
+    Mid : U l+ = Dp.N.row (suc A.j) ;
+    pr (u : Mid) : El.Row q (M.older q x) = u.1 ;
+    theorem (b : El.Row (suc q) x) (z : El.Elements (suc q) x b) :
+        Id (A.C b) (A.r b z) (B.r (El.old q x b) (El.previous q x b z)) =
+      transH (subst-ap (El.Row (suc q) x) Mid (\ w -> w.1) (\ u -> B.C (pr u)) _ _ z.2 (A.read0 z.1))
+        (subst-ap Mid (El.Row q (M.older q x)) pr B.C _ _
+          (ap (El.Row (suc q) x) Mid (\ w -> w.1) _ _ z.2) (A.read0 z.1)) ;
+  } ;
+  compare : (q : Nat) (x : M.Addr[q]) (b : El.Row q x) -> At[q,x].Agrees b = split {
+    zero -> \ x b -> (Initial[x].change b, Initial[x].theorem b) ;
+    suc q | ih -> \ x b ->
+      ((ih (M.older q x) (El.old q x b)).1, \ z ->
+        transH (apH (ih (M.older q x) (El.old q x b)).1.1 (Drop[q,x].theorem b z))
+          ((ih (M.older q x) (El.old q x b)).2 (El.previous q x b z))) } ;
+  comparison (q : Nat) (b : El.Row q (M.here q)) :
+      (e : Equiv (El.First q b) (obj q (M.here q) b)) * ((z : El.Elements q (M.here q) b) ->
+        Id (obj q (M.here q) b) (e.1 (El.read q b z)) (view q (M.here q) b z)) = compare q (M.here q) b ;
+  -- A face containing the first vertex preserves evaluation, up to
+  -- an equivalence of the two vertex types.
+  Keeps (q : Nat) (x y : M.Addr[q]) (s : O.Mask x.m y.m) (b : El.Row q y) : U l+ =
+    (e : Equiv (obj q y b) (obj q x (El.face q x y s b))) *
+    ((z : El.Elements q y b) -> Id (obj q x (El.face q x y s b))
+      (view q x (El.face q x y s b) (El.restrict q x y s b z)) (e.1 (view q y b z))) ;
+  preserves : (q : Nat) (x y : M.Addr[q]) (s : O.Mask x.m y.m) -> Id (O.Vert y.m) (s.1 (inr tt)) (inr tt) ->
+      (b : El.Row q y) -> Keeps q x y s b = split {
+    zero -> \ x y s p b ->
+      subst (O.Vert y.m) (\ t -> (e : Equiv (Vi.Lists[y,b].at t) (obj zero x (El.face zero x y s b))) *
+        ((z : El.Elements zero y b) -> Id (obj zero x (El.face zero x y s b))
+           (view zero x (El.face zero x y s b) (El.restrict zero x y s b z)) (e.1 (Vi.Lists[y,b].initial.1 z t))))
+        _ _ p (Vi.Face[x,y,s,b,inr tt].slot, Vi.Face[x,y,s,b,inr tt].square) ;
+    suc q | ih -> \ x y s p b ->
+      ((ih (M.older q x) (M.older q y) s p (El.old q y b)).1, \ z ->
+        transH (apH (view q (M.older q x) (El.old q x (El.face (suc q) x y s b))) (El.Face[q,x,y,s,b].lower z))
+          ((ih (M.older q x) (M.older q y) s p (El.old q y b)).2 (El.previous q y b z))) } ;
+} ;

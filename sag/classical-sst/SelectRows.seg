@@ -1,0 +1,102 @@
+-- SelectRows.seg. Keep row zero and the rows 1+i(m). At the next
+-- stage keep rows i(m). The table and the certificate restrict by
+-- evaluation. Each fresh leaf is the same system on the selected rows.
+-- Thus the projected renewal is a renewal of the projected presentation,
+-- with the restricted move, which includes the section of certificates.
+level l ;
+open Base ; open Prelude[l] ; open Complement[l] ;
+module C = Cones[l+] ;
+module R = Refine[l+] ;
+module S = Supply[l+] ;
+
+-- row 0 and the rows 1 + i m
+select-keep (i : Nat -> Nat) : Nat -> Nat = split { zero -> zero ; suc m -> suc (i m) } ;
+
+module Compare (Mask : Nat -> Nat -> U l) (Vert : Nat -> U l)
+    (comp : (k d m : Nat) -> Mask d m -> Mask k d -> Mask k m)
+    (act : (d m : Nat) -> Mask d m -> Vert d -> Vert m)
+    (assoc : (n k d m : Nat) (s : Mask d m) (l : Mask k d) (t : Mask n k) ->
+      Id (Mask n m) (comp n k m (comp k d m s l) t) (comp n d m s (comp n k d l t)))
+    (act-assoc : (k d m : Nat) (s : Mask d m) (l : Mask k d) (t : Vert k) ->
+      Id (Vert m) (act k m (comp k d m s l) t) (act d m s (act k d l t)))
+    (L : Nat -> U l) (F : (d m : Nat) -> Mask d m -> L m -> L d)
+    (E : L zero -> U l)
+    (mask-set : (d m : Nat) -> isSet (Mask d m))
+    (by-vertices : (d m : Nat) (s r : Mask d m) ->
+      ((t : Vert d) -> Id (Vert m) (act d m s t) (act d m r t)) -> Id (Mask d m) s r)
+    (count : Nat -> Nat) (enum : (m : Nat) -> Equiv (Fin (count m)) (Mask zero (suc m)))
+    (lem : (P : U l) -> isProp P -> Logic[l].Dec P)
+    (op : Renewal[l].Operation lem) {
+  module G = Bank[l].Grades[Mask,Vert,comp,act,assoc,act-assoc] ;
+  module B = G.Bank[L,F] ;
+  module Pr = ProjectLayers[l+] ;
+  module Part (i : Nat -> Nat) {
+    keep : Nat -> Nat = select-keep i ;
+    module H = Bank[l].Grades[\ d m -> Mask (keep d) (keep m),\ m -> Vert (keep m),
+      \ k d m -> comp (keep k) (keep d) (keep m),\ d m -> act (keep d) (keep m),
+      \ j k d m -> assoc (keep j) (keep k) (keep d) (keep m),
+      \ k d m -> act-assoc (keep k) (keep d) (keep m)] ;
+    module Old = H.Bank[\ m -> L (keep m),\ d m -> F (keep d) (keep m)] ;
+    select (b : B.System) : Old.System =
+      ((\ m -> B.names b (keep m)),(\ m -> B.names-set b (keep m)),(\ m -> B.label b (keep m)),
+       (\ d m -> B.restrict b (keep d) (keep m)),(\ d m -> B.rho b (keep d) (keep m)),
+       (\ k d m -> B.compose b (keep k) (keep d) (keep m)),B.verts b,B.verts-set b,
+       (\ m -> B.list b (keep m)),(\ m -> B.list-inj b (keep m)),\ d m -> B.via b (keep d) (keep m)) ;
+    full (r : H.Row) : G.Row = (keep (H.top r),keep (H.mid r),H.first r,H.last r) ;
+    module At (n : Nat) (w : C.T n B.System) (ad : B.State[n,w].Rw.Adequacy) {
+      projected : C.T n Old.System = Pr.project n B.System Old.System select w ;
+      module A = Renewal[l].Renewal[Mask,Vert,comp,act,assoc,act-assoc,L,F,n,w,E,
+        mask-set,by-vertices,count,enum,lem] ;
+      module Z = Renewal[l].Renewal[\ d m -> Mask (keep d) (keep m),\ m -> Vert (keep m),
+        \ k d m -> comp (keep k) (keep d) (keep m),\ d m -> act (keep d) (keep m),
+        \ j k d m -> assoc (keep j) (keep k) (keep d) (keep m),
+        \ k d m -> act-assoc (keep k) (keep d) (keep m),
+        \ m -> L (keep m),\ d m -> F (keep d) (keep m),n,projected,E,
+        \ d m -> mask-set (keep d) (keep m),\ d m -> by-vertices (keep d) (keep m),
+        \ m -> count (i m),\ m -> enum (i m),lem] ;
+      adequate : Z.St.Rw.Adequacy =
+        \ m x -> Pr.adequate n B.System Old.System select (Z.St.Rw.D.Pl m x) w (ad (keep m) x) ;
+      -- The restriction calculation is uniform in the table.
+      module AtTable (picked : A.St.Rw.D.Table) {
+        table : Z.St.Rw.D.Table = \ z -> picked (full z.1,z.2) ;
+        module All = A.Tb.ByTable[picked] ;
+        module Some = Z.Tb.ByTable[table] ;
+        module U1 = All.From[op] ;
+        module V1 = Some.From[op] ;
+        restrict (b : B.System) (q : All.Conditions b) : Some.Conditions (select b) =
+          \ r a -> q (full r) a ;
+        module Big = All.New ;
+        module Small = Some.New ;
+        after (b : Big.System) : Small.System =
+          ((\ m -> Big.names b (i m)),(\ m -> Big.names-set b (i m)),(\ m -> Big.label b (i m)),
+           (\ d m -> Big.restrict b (i d) (i m)),(\ d m -> Big.rho b (i d) (i m)),
+           (\ k d m -> Big.compose b (i k) (i d) (i m)),Big.verts b,Big.verts-set b,
+           (\ m -> Big.list b (i m)),(\ m -> Big.list-inj b (i m)),\ d m -> Big.via b (i d) (i m)) ;
+        module One (b : B.System) (q : All.Conditions b) {
+          module U2 = U1.Fresh[b,q] ;
+          module V2 = V1.Fresh[select b,restrict b q] ;
+          module M = Pr.MapFresh[U2.Lab,Big.System,Small.System,\ z -> Top,U2.leaf,after,V2.leaf] ;
+          leaf : M.Claim zero = \ z t -> refl (V2.leaf z t) ;
+          theorem : Id (C.T S.two Small.System) (Pr.project S.two Big.System Small.System after (U1.fresh b q))
+              (V1.fresh (select b) (restrict b q)) =
+            M.theorem leaf S.two U2.pres U2.unmarked ;
+        } ;
+        module M = Pr.Select[S.two,B.System,Big.System,Old.System,Small.System,select,after,
+          All.Conditions,Some.Conditions,U1.fresh,V1.fresh] ;
+        leaf : M.Claim zero = \ b q -> (restrict b q,One[b,q].theorem) ;
+        comparison : M.Claim n = M.theorem leaf n ;
+      } ;
+      open AtTable[A.St.Co.table ad] ;
+      module Next = A.Move[ad].Extend[op] ;
+      certificates : C.Sec n Old.System Some.Conditions projected =
+        (comparison w (A.St.Co.certificates ad)).1 ;
+      theorem : Id (C.T (C.add n S.two) Small.System)
+          (Pr.project (C.add n S.two) Big.System Small.System after Next.Step.next)
+          (C.renew n S.two Old.System Small.System Some.Conditions V1.fresh projected certificates) =
+        (comparison w (A.St.Co.certificates ad)).2 ;
+      selected : Z.St.Co.W.Move = (table,certificates) ;
+      agrees : Id Z.St.Co.W.Move (Z.St.Co.centre adequate) selected =
+        (Z.St.Co.theorem adequate).2 selected ;
+    } ;
+  } ;
+} ;

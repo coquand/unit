@@ -1,0 +1,119 @@
+-- DisplayTags.seg. Retain the faces through vertex 0 or vertex 1.
+-- The omitted faces are in bijection with the retained faces one
+-- dimension up by adjoining the distinguished vertex. For vertex 1
+-- split a second time according to whether the face contains 0.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Complement[l] ;
+module O = OrdinalFaces[l] ;
+module T = OrdinalTuples[l] ;
+module H = HornMasks[l] ;
+module Dc = Decalage[l] ;
+module E = Equivalences[l] ;
+module SP = SigmaPi[l] ;
+module Ct = Contr[l] ;
+
+K0 (d m : Nat) : U l = O.Ord (suc d) (O.size m) ;
+K1 (d m : Nat) : U l = Plus (O.Ord d (suc m)) (O.Ord (suc d) (suc m)) ;
+Keep : Bool -> Nat -> Nat -> U l = split { false -> K0 ; true -> K1 } ;
+front (d m : Nat) : K0 d m -> O.Mask d (suc m) = T.cons (suc d) (O.size m) ;
+tail (d m : Nat) (k : O.Ord (suc d) (suc m)) : O.Mask d (suc m) =
+  H.tailM d m (T.cons (suc d) (suc m) k) ;
+keep1 (d m : Nat) : K1 d m -> O.Mask d (suc m) = split {
+  inl k -> H.keepM d m k ; inr k -> tail d m k } ;
+keep : (i : Bool) (d m : Nat) -> Keep i d m -> O.Mask d (suc m) = split {
+  false -> front ; true -> keep1 } ;
+miss1 (d m : Nat) : K1 (suc d) m -> O.Mask d (suc m) = split {
+  inl k -> H.omitM d m k ; inr k -> H.tailM d m (T.shift (O.size d) (suc m) k) } ;
+miss : (i : Bool) (d m : Nat) -> Keep i (suc d) m -> O.Mask d (suc m) = split {
+  false -> H.tailM ; true -> miss1 } ;
+gap : Bool -> (d : Nat) -> O.Mask d (suc d) = split { false -> Dc.delta0 ; true -> H.d1z } ;
+pos (d m : Nat) : K1 (suc d) m -> Bool = split { inl k -> true ; inr k -> false } ;
+which : (i : Bool) (d m : Nat) -> Keep i (suc d) m -> Bool = split {
+  false -> \ d m k -> false ; true -> pos } ;
+hit1 (d m : Nat) : (k : K1 (suc d) m) -> Id (O.Mask d (suc m))
+    (O.comp d (suc d) (suc m) (keep1 (suc d) m k) (gap (pos d m k) d)) (miss1 d m k) = split {
+  inl k -> H.hit zero d m k ;
+  inr k -> O.by-values (O.size d) (O.size (suc m)) _ _ (\ j -> refl (inl (inl (k.1 j)))) } ;
+hit : (i : Bool) (d m : Nat) (k : Keep i (suc d) m) -> Id (O.Mask d (suc m))
+    (O.comp d (suc d) (suc m) (keep i (suc d) m k) (gap (which i d m k) d)) (miss i d m k) = split {
+  false -> \ d m k -> O.by-values (O.size d) (O.size (suc m)) _ _ (\ j -> refl (inl (k.1 j))) ;
+  true -> hit1 } ;
+Inside (i : Bool) (d m : Nat) (k : Keep i (suc d) m) (l1 : Keep (which i d m k) d d) : U l =
+  (j : Keep i d m) * Id (O.Mask d (suc m))
+    (O.comp d (suc d) (suc m) (keep i (suc d) m k) (keep (which i d m k) d d l1)) (keep i d m j) ;
+through (a b c : Nat) (s : O.Ord b c) (t : O.Ord a b) : (v : Fin (suc a)) ->
+    Id (Fin (suc c)) ((T.cons b c s).1 ((T.cons a b t).1 v)) ((T.cons a c (O.ord-comp a b c s t)).1 v) = split {
+  inl v -> refl (inl (s.1 (t.1 v))) ; inr u -> refl (inr u) } ;
+both (d m : Nat) (k : O.Ord (suc d) (suc m)) : (l1 : K1 d d) -> Inside true d m (inl k) l1 = split {
+  inl j -> (inl (O.ord-comp d (suc d) (suc m) k j), O.by-values (O.size d) (O.size (suc m)) _ _ (H.in-key0-at d m k j)) ;
+  inr j -> (inr (O.ord-comp (suc d) (suc d) (suc m) k j), O.by-values (O.size d) (O.size (suc m)) _ _
+    (\ v -> ap (Fin (O.size m)) (Fin (O.size (suc m))) (\ t -> inl t) _ _ (through (suc d) (suc d) (suc m) k j v))) } ;
+inside1 (d m : Nat) : (k : K1 (suc d) m) (l1 : Keep (pos d m k) d d) -> Inside true d m k l1 = split {
+  inl k -> both d m k ;
+  inr k -> \ j -> (inr (O.ord-comp (suc d) (O.size d) (suc m) k j), O.by-values (O.size d) (O.size (suc m)) _ _
+    (\ v -> ap (Fin (O.size m)) (Fin (O.size (suc m))) (\ t -> inl t) _ _ (through (suc d) (O.size d) (suc m) k j v))) } ;
+inside : (i : Bool) (d m : Nat) (k : Keep i (suc d) m) (l1 : Keep (which i d m k) d d) -> Inside i d m k l1 = split {
+  false -> \ d m k j -> (O.ord-comp (suc d) (O.size d) (O.size m) k j, O.by-values (O.size d) (O.size (suc m)) _ _
+    (through (suc d) (O.size d) (O.size m) k j)) ;
+  true -> inside1 } ;
+-- Partition a dependent product into the kept and omitted factors.
+module Cut (i : Bool) (d m : Nat) (P : O.Mask d (suc m) -> U l) {
+  A : U l = (s : O.Mask d (suc m)) -> P s ;
+  B : U l = (k : Keep i d m) -> P (keep i d m k) ;
+  C : U l = (k : Keep i (suc d) m) -> P (miss i d m k) ;
+  cut (f : A) : B * C = (\ k -> f (keep i d m k), \ k -> f (miss i d m k)) ;
+} ;
+module Second (d m : Nat) (P : O.Mask d (suc m) -> U l) {
+  module S = H.Split[d,m,P] ;
+  module Z = Cut[true,d,m,P] ;
+  module B = SP.Plus-Pi[O.Ord d (suc m), O.Ord (suc d) (suc m), \ k -> P (keep1 d m k)] ;
+  module C = SP.Plus-Pi[O.Ord (suc d) (suc m), O.Ord (O.size d) (suc m), \ k -> P (miss1 d m k)] ;
+  module T1 = SP.Plus-Pi[O.Ord (suc d) (suc m), O.Ord (O.size d) (suc m), \ k -> P (H.tailM d m (T.join (suc d) (suc m) k))] ;
+  tails : Equiv S.HTail T1.Pair =
+    E.compose S.HTail ((k : K1 (suc d) m) -> P (H.tailM d m (T.join (suc d) (suc m) k))) T1.Pair
+      (SP.pre-equiv (K1 (suc d) m) (O.Mask d m) (T.ord-split (suc d) (suc m)) (\ f -> P (H.tailM d m f))) T1.equiv ;
+  shuffle (w : S.HParts) : B.Pair * C.Pair = ((w.1.1, (tails.1 w.1.2).1), (w.2, (tails.1 w.1.2).2)) ;
+  undo (u : B.Pair * C.Pair) : S.HParts = ((u.1.1, tails.2.sec (u.1.2, u.2.2)), u.2.1) ;
+  reassemble : Equiv S.HParts (B.Pair * C.Pair) =
+    (shuffle, qinv S.HParts (B.Pair * C.Pair) shuffle undo
+       (\ u -> ap T1.Pair (B.Pair * C.Pair) (\ p -> ((u.1.1,p.1), (u.2.1,p.2))) _ _ (tails.2.sec-eq (u.1.2, u.2.2)))
+       (\ w -> ap S.HTail S.HParts (\ t -> ((w.1.1,t), w.2)) _ _ (sec-ret S.HTail T1.Pair tails.1 tails.2 w.1.2))) ;
+  theorem : isEquiv Z.A (Z.B * Z.C) Z.cut =
+    Ct.three Z.A (Z.B * Z.C) (B.Pair * C.Pair) Z.cut (SP.pair-equiv Z.B Z.C B.Pair C.Pair B.equiv C.equiv)
+      (E.compose S.HAll S.HParts (B.Pair * C.Pair) S.equiv reassemble)
+      (\ f -> refl (shuffle (S.equiv.1 f))) ;
+} ;
+divide : (i : Bool) (d m : Nat) (P : O.Mask d (suc m) -> U l) ->
+    isEquiv Cut[i,d,m,P].A (Cut[i,d,m,P].B * Cut[i,d,m,P].C) Cut[i,d,m,P].cut = split {
+  false -> \ d m P -> H.Split[d,m,P].outer.2 ;
+  true -> \ d m P -> Second[d,m,P].theorem } ;
+
+-- At the dimension of facets the omitted factor is a singleton.
+module Last (i : Bool) (d : Nat) (P : O.Mask d (suc d) -> U l) {
+  module Z = Cut[i,d,d,P] ;
+  Output : U l = Z.B * P (gap i d) ;
+  project (f : Z.A) : Output = (\ k -> f (keep i d d k), f (gap i d)) ;
+} ;
+module End1 (d : Nat) (P : O.Mask d (suc d) -> U l) {
+  module L = Last[true,d,P] ;
+  module C = Second[d,d,P].C ;
+  module Z = L.Z ;
+  impossible (t : O.Ord (O.size d) (suc d)) : Empty = H.no-ord (suc d) (O.size d) (H.big-diag (suc d)) t ;
+  X : U l = (t : O.Ord (O.size d) (suc d)) -> P (miss1 d d (inr t)) ;
+  void : FunExtUA[l].isContr X = HornRows[l].pi-contr (O.Ord (O.size d) (suc d))
+    (\ t -> P (miss1 d d (inr t))) (\ t -> efq (impossible t)) ;
+  Y : U l = (t : O.Ord (suc d) (suc d)) -> P (H.omitM d d t) ;
+  unique : Equiv Z.C (P (gap true d)) =
+    E.compose Z.C C.Pair (P (gap true d)) C.equiv
+      (E.compose C.Pair Y (P (gap true d)) (HornRows[l].proj-equiv Y (\ t -> X) (\ t -> void))
+        (H.single-diag (suc d) (\ t -> P (H.omitM d d t)))) ;
+} ;
+facets : (i : Bool) (d : Nat) (P : O.Mask d (suc d) -> U l) ->
+    isEquiv Last[i,d,P].Z.A Last[i,d,P].Output Last[i,d,P].project = split {
+  false -> \ d P -> (E.compose Cut[false,d,d,P].A (Cut[false,d,d,P].B * Cut[false,d,d,P].C) Last[false,d,P].Output
+    H.Split[d,d,P].outer (SP.pair-equiv Cut[false,d,d,P].B Cut[false,d,d,P].C Cut[false,d,d,P].B (P (gap false d))
+      (idEquiv Cut[false,d,d,P].B) (H.single-diag (O.size d) (\ t -> P (H.tailM d d t))))).2 ;
+  true -> \ d P -> (E.compose Cut[true,d,d,P].A (Cut[true,d,d,P].B * Cut[true,d,d,P].C) Last[true,d,P].Output
+    (Cut[true,d,d,P].cut, divide true d d P)
+    (SP.pair-equiv Cut[true,d,d,P].B Cut[true,d,d,P].C Cut[true,d,d,P].B (P (gap true d))
+      (idEquiv Cut[true,d,d,P].B) End1[d,P].unique)).2 } ;

@@ -1,0 +1,201 @@
+-- ProjectLayers.seg. Selection of rows on presentations.
+-- Map every leaf, retaining the stages and applying the map to every
+-- edge. The two projections of a decorated layer, retaining or dropping
+-- its decoration, compute up to paths by induction on the two edge paths.
+level l ;
+open Base ; open Paths[l+] ; open Cones[l] ; open Refine[l] ;
+module L = LayerPull[l] ;
+module F = Fusion[l] ;
+module J = LayerLink[l] ;
+module Fun = Axioms[l+].FunExtLemmas[fe @l+] ;
+
+project : (n : Nat) (X B : U l+) -> (X -> B) -> T n X -> T n B = split {
+  zero -> \ X B g -> g ;
+  suc n | r -> \ X B g -> F.push (T n X) (T n B) (r X B g) } ;
+
+module Projection (X : U l+) (P : X -> U l) (w : layer X) (s : sections X P w) {
+  module D = L.Family[X,P] ;
+  module Keep (Z Y : U l+) (f : (x : X) -> P x -> Z) (h : Z -> Y) {
+    read (p : D.Pair) : Y = h (f p.1 p.2) ;
+    square (x : X) (a : P x) (y : X) (p : Id X x y) (b : P y)
+        (e : Id (P y) (substH (\ t -> P t) p a) b) : U l+ =
+      Id (Id Y (read (x,a)) (read (y,b)))
+        (apH read (over X D.Pair P D.pack x y p a b e)) (apH h (over X Z P f x y p a b e)) ;
+    agree (x : X) (a : P x) (y : X) (p : Id X x y) (b : P y)
+        (e : Id (P y) (substH (\ t -> P t) p a) b) : square x a y p b e =
+      idJ X x (\ z t -> (c : P z) (r : Id (P z) (substH (\ i -> P i) t a) c) -> square x a z t c r)
+        (\ c r -> idJ (P x) a (\ d q -> square x a x (refl x) d q) (refl (refl (read (x,a)))) c r)
+        y p b e ;
+    theorem : Id (layer Y) (F.push D.Pair Y read (D.decorate w s))
+        (F.push Z Y h (extend1 X Z P f w s)) =
+      L.Diagram[X,w].Legs[Y,\ i t -> read (leg D.Pair (D.decorate w s) i t)].same
+        (glue Y (F.push D.Pair Y read (D.decorate w s))) (glue Y (F.push Z Y h (extend1 X Z P f w s)))
+        (\ i t -> agree (leg X w i t) (point X P w s i t)
+          (leg X w (suc i) (bond X w i t)) (glue X w i t)
+          (point X P w s (suc i) (bond X w i t)) (coherence X P w s i t)) ;
+  } ;
+  module Drop (Y : U l+) (g : X -> Y) {
+    read (p : D.Pair) : Y = g p.1 ;
+    square (x : X) (a : P x) (y : X) (p : Id X x y) (b : P y)
+        (e : Id (P y) (substH (\ t -> P t) p a) b) : U l+ =
+      Id (Id Y (g x) (g y)) (apH read (over X D.Pair P D.pack x y p a b e)) (apH g p) ;
+    agree (x : X) (a : P x) (y : X) (p : Id X x y) (b : P y)
+        (e : Id (P y) (substH (\ t -> P t) p a) b) : square x a y p b e =
+      idJ X x (\ z t -> (c : P z) (r : Id (P z) (substH (\ i -> P i) t a) c) -> square x a z t c r)
+        (\ c r -> idJ (P x) a (\ d q -> square x a x (refl x) d q) (refl (refl (g x))) c r)
+        y p b e ;
+    theorem : Id (layer Y) (F.push D.Pair Y read (D.decorate w s)) (F.push X Y g w) =
+      L.Diagram[X,w].Legs[Y,\ i t -> g (leg X w i t)].same
+        (glue Y (F.push D.Pair Y read (D.decorate w s))) (glue Y (F.push X Y g w))
+        (\ i t -> agree (leg X w i t) (point X P w s i t)
+          (leg X w (suc i) (bond X w i t)) (glue X w i t)
+          (point X P w s (suc i) (bond X w i t)) (coherence X P w s i t)) ;
+  } ;
+} ;
+
+-- When all the new leaves project to the same b the whole new block
+-- refines the single leaf b. The fresh layers can be empty.
+collapse : (k : Nat) (Y B : U l+) (h : Y -> B) (b : B) ->
+    ((y : Y) -> Id B (h y) b) -> (w : T k Y) -> Link[k,zero,B,project k Y B h w,b] = split {
+  zero -> \ Y B h b e y -> idJ B (h y) (\ c p -> Link[zero,zero,B,h y,c]) (diagonal zero B (h y)) b (e y) ;
+  suc k | r -> \ Y B h b e w -> J.Extra[k,zero,B,T k Y,project k Y B h,b,w,r Y B h b e].theorem } ;
+
+change (m n : Nat) (B : U l+) (u u' : T m B) (v v' : T n B)
+    (p : Id (T m B) u u') (q : Id (T n B) v v') (d : Link[m,n,B,u,v]) : Link[m,n,B,u',v'] =
+  Paths[l+++].substH (\ y -> Link[m,n,B,u',y]) q (Paths[l+++].substH (\ x -> Link[m,n,B,x,v]) p d) ;
+
+-- Forget a block of fresh layers over every certified leaf.
+module Omit (k : Nat) (X Y B : U l+) (g : X -> B) (h : Y -> B) (P : X -> U l)
+    (f : (x : X) -> P x -> T k Y) {
+  Claim (n : Nat) : U l+++ = (w : T n X) (s : Sec n X P w) ->
+    Link[add n k,n,B,project (add n k) Y B h (renew n k X Y P f w s),project n X B g w] ;
+  module Node (n : Nat) (ih : Claim n) (w : T (suc n) X) (s : Sec (suc n) X P w) {
+    module D = Projection[T n X,Sec n X P,w,s] ;
+    module A = D.Keep[T (add n k) Y,T (add n k) B,renew n k X Y P f,project (add n k) Y B h] ;
+    module C = D.Drop[T n B,project n X B g] ;
+    each (p : D.D.Pair) : Link[add n k,n,B,A.read p,C.read p] = ih p.1 p.2 ;
+    theorem : Link[suc (add n k),suc n,B,
+        project (add (suc n) k) Y B h (renew (suc n) k X Y P f w s),project (suc n) X B g w] =
+      change (suc (add n k)) (suc n) B _ _ _ _ A.theorem C.theorem
+        (J.Common[add n k,n,B,D.D.Pair,A.read,C.read,D.D.decorate w s,each].theorem) ;
+  } ;
+  theorem (leaf : Claim zero) : (n : Nat) -> Claim n = split {
+    zero -> leaf ;
+    suc n | r -> \ w s -> Node[n,r,w,s].theorem } ;
+} ;
+
+-- A base step keeps the fresh layers. Selecting a system g and then
+-- renewing by j agrees with selecting h after renewal by f, provided
+-- this is true locally on certified systems. The selected certificate
+-- is constructed simultaneously, including the paths in the section.
+module Select (k : Nat) (X Y A B : U l+) (g : X -> A) (h : Y -> B)
+    (P : X -> U l) (Q : A -> U l)
+    (f : (x : X) -> P x -> T k Y) (j : (a : A) -> Q a -> T k B) {
+  Claim (n : Nat) : U l+ = (w : T n X) (s : Sec n X P w) ->
+    (t : Sec n A Q (project n X A g w)) *
+    Id (T (add n k) B) (project (add n k) Y B h (renew n k X Y P f w s))
+      (renew n k A B Q j (project n X A g w) t) ;
+  module Node (n : Nat) (ih : Claim n) (w : T (suc n) X) (s : Sec (suc n) X P w) {
+    module D = Projection[T n X,Sec n X P,w,s] ;
+    module From = D.Keep[T (add n k) Y,T (add n k) B,renew n k X Y P f,project (add n k) Y B h] ;
+    give (x : T n X) (p : Sec n X P x) : Sec n A Q (project n X A g x) = (ih x p).1 ;
+    module Forward = D.D.Forward[T n A,project n X A g,Sec n A Q,give] ;
+    module To = Forward.Apply[T (add n k) B,renew n k A B Q j] ;
+    each (p : D.D.Pair) : Id (T (add n k) B) (From.read p) (To.read p) = (ih p.1 p.2).2 ;
+    middle : Id (layer (T (add n k) B)) (F.push D.D.Pair (T (add n k) B) From.read (D.D.decorate w s))
+        (F.push D.D.Pair (T (add n k) B) To.read (D.D.decorate w s)) =
+      apH (\ z -> F.push D.D.Pair (T (add n k) B) z (D.D.decorate w s))
+        (Fun.funext D.D.Pair (\ p -> T (add n k) B) From.read To.read each) ;
+    theorem : Id (T (add (suc n) k) B)
+        (project (add (suc n) k) Y B h (renew (suc n) k X Y P f w s))
+        (renew (suc n) k A B Q j (project (suc n) X A g w) (Forward.send w s)) =
+      transH (symH From.theorem) (transH middle (To.theorem w s)) ;
+  } ;
+  theorem (leaf : Claim zero) : (n : Nat) -> Claim n = split {
+    zero -> leaf ;
+    suc n | r -> \ w s -> (Node[n,r,w,s].Forward.send w s,Node[n,r,w,s].theorem) } ;
+} ;
+
+-- The local hypothesis for Omit holds for a fresh supply on which
+-- every new system projects to the old one. Use the actual shape
+-- of Renewal.Fresh.tree, with a final depth-zero renewal.
+module Constant (X Y B : U l+) (P : X -> U l) (f : (x : X) -> P x -> Y)
+    (h : Y -> B) (b : B) (constant : (x : X) (p : P x) -> Id B (h (f x p)) b) {
+  Claim (n : Nat) : U l+++ = (w : T n X) (s : Sec n X P w) ->
+    Link[add n zero,zero,B,project (add n zero) Y B h (renew n zero X Y P f w s),b] ;
+  module Node (n : Nat) (ih : Claim n) (w : T (suc n) X) (s : Sec (suc n) X P w) {
+    module D = Projection[T n X,Sec n X P,w,s] ;
+    module A = D.Keep[T (add n zero) Y,T (add n zero) B,renew n zero X Y P f,project (add n zero) Y B h] ;
+    each (p : D.D.Pair) : Link[add n zero,zero,B,A.read p,b] = ih p.1 p.2 ;
+    theorem : Link[suc (add n zero),zero,B,
+        project (add (suc n) zero) Y B h (renew (suc n) zero X Y P f w s),b] =
+      change (suc (add n zero)) zero B _ _ b b A.theorem (refl b)
+        (J.Extra[add n zero,zero,B,D.D.Pair,A.read,b,D.D.decorate w s,each].theorem) ;
+  } ;
+  theorem : (n : Nat) -> Claim n = split {
+    zero -> \ x p -> idJ B (h (f x p)) (\ c e -> Link[zero,zero,B,h (f x p),c])
+      (diagonal zero B (h (f x p))) b (constant x p) ;
+    suc n | r -> \ w s -> Node[n,r,w,s].theorem } ;
+} ;
+
+-- A fold after a projection can be computed on the original diagram.
+module Fuse (X B W : U l+) (g : X -> B) (h : B -> W) (alg : layer W -> W) {
+  module One (D E : U l+) (a : D -> E) (b : E -> W) (c : D -> W) (p : (x : D) -> Id W (b (a x)) (c x))
+      (w : layer D) {
+    both (x : D) : W = b (a x) ;
+    edge (x y : D) (e : Id D x y) : Id (Id W (both x) (both y)) (apH b (apH a e)) (apH both e) =
+      idJ D x (\ z q -> Id (Id W (both x) (both z)) (apH b (apH a q)) (apH both q))
+        (refl (refl (both x))) y e ;
+    theorem : Id (layer W) (F.push E W b (F.push D E a w)) (F.push D W c w) =
+      transH (L.Diagram[D,w].Legs[W,\ i t -> both (leg D w i t)].same
+        (glue W (F.push E W b (F.push D E a w))) (glue W (F.push D W both w))
+        (\ i t -> edge (leg D w i t) (leg D w (suc i) (bond D w i t)) (glue D w i t)))
+        (apH (\ f -> F.push D W f w) (Fun.funext D (\ x -> W) both c p)) ;
+  } ;
+  theorem : (n : Nat) (w : T n X) ->
+      Id W (F.fold W alg n B h (project n X B g w)) (F.fold W alg n X (\ x -> h (g x)) w) = split {
+    zero -> \ x -> refl (h (g x)) ;
+    suc n | r -> \ w -> apH alg
+      (One[T n X,T n B,project n X B g,F.fold W alg n B h,F.fold W alg n X (\ x -> h (g x)),r,w].theorem) } ;
+} ;
+
+-- Restricting to selected rows preserves their original adequacy.
+adequate (n : Nat) (X B : U l+) (g : X -> B) (N : B -> U l) (w : T n X)
+    (ad : Placement[l].Adequate n X (\ x -> N (g x)) w) :
+    Placement[l].Adequate n B N (project n X B g w) =
+  \ Z x y -> substH (\ t -> Placement[l].Test[Id Z x y].good t)
+    (symH (Fuse[X,B,Placement[l].Test[Id Z x y].Under,g,
+      \ b -> Placement[l].Test[Id Z x y].const (N b),Placement[l].Test[Id Z x y].cone].theorem n w))
+    (ad Z x y) ;
+
+-- Mapping the leaves of a fresh block after the depth-zero renewal.
+module MapFresh (X Y B : U l+) (P : X -> U l) (f : (x : X) -> P x -> Y)
+    (h : Y -> B) (g : (x : X) -> P x -> B) {
+  Claim (n : Nat) : U l+ = (w : T n X) (s : Sec n X P w) ->
+    Id (T (add n zero) B) (project (add n zero) Y B h (renew n zero X Y P f w s)) (renew n zero X B P g w s) ;
+  module Node (n : Nat) (ih : Claim n) (w : T (suc n) X) (s : Sec (suc n) X P w) {
+    module Cone = L.Diagram[T n X,w] ;
+    apply (x : T n X) (p : Sec n X P x) : T (add n zero) B =
+      project (add n zero) Y B h (renew n zero X Y P f x p) ;
+    pushed : layer (T (add n zero) B) =
+      F.push (T (add n zero) Y) (T (add n zero) B) (project (add n zero) Y B h) (renew (suc n) zero X Y P f w s) ;
+    middle : layer (T (add n zero) B) = extend1 (T n X) (T (add n zero) B) (Sec n X P) apply w s ;
+    edge (i : Nat) (t : Cone.D i) :
+        Id (Id (T (add n zero) B) (leg (T (add n zero) B) middle i t)
+          (leg (T (add n zero) B) middle (suc i) (Cone.m i t)))
+          (glue (T (add n zero) B) middle i t) (glue (T (add n zero) B) pushed i t) =
+      F.Proof[T (add n zero) B,\ z -> leg (T (add n zero) B) middle i t].Node[
+        T n X,T (add n zero) Y,Sec n X P,renew n zero X Y P f,
+        \ j -> leg (T (add n zero) B) middle i t,project (add n zero) Y B h,w,s].rp-at i t ;
+    start : Id (layer (T (add n zero) B)) middle pushed =
+      Cone.Legs[T (add n zero) B,leg (T (add n zero) B) middle].same
+        (glue (T (add n zero) B) middle) (glue (T (add n zero) B) pushed) edge ;
+    theorem : Id (T (add (suc n) zero) B) pushed (renew (suc n) zero X B P g w s) =
+      transH (symH start) (apH (\ z -> extend1 (T n X) (T (add n zero) B) (Sec n X P) z w s)
+        (Fun.funext (T n X) (\ x -> Sec n X P x -> T (add n zero) B) apply (renew n zero X B P g)
+          (\ x -> Fun.funext (Sec n X P x) (\ p -> T (add n zero) B) (apply x) (renew n zero X B P g x) (ih x)))) ;
+  } ;
+  theorem (leaf : Claim zero) : (n : Nat) -> Claim n = split {
+    zero -> leaf ;
+    suc n | r -> \ w s -> Node[n,r,w,s].theorem } ;
+} ;

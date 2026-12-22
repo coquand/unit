@@ -1,0 +1,155 @@
+-- DisplayEdges.seg. Vertex 0 retains all its outgoing edges. For
+-- vertex 1 the retained edges are 01 and the outgoing edges on the
+-- tail. The tail projects equivalently to its first element; the
+-- remaining element and edge 01 contract together.
+level l ;
+open Base ; open Prelude[l+] ; open Paths[l+] ; open Complement[l+] ; open FunExtUA[l+] ;
+module M = DisplayMasks[l] ;
+module Uv = Universe[l] ;
+module O = OrdinalFaces[l+] ;
+module T = OrdinalTuples[l+] ;
+module D = DisplayTags[l+] ;
+module DC = Decalage[l+] ;
+module P = DisplayPairs[l+] ;
+module H = HornRows[l+] ;
+module SP = SigmaPi[l+] ;
+module E = Equivalences[l+] ;
+module C = Contr[l+] ;
+module V = VertexSlots[l] ;
+
+-- A dependent vertex tuple splits into its head and tail, optionally
+-- labelling each tail vertex by its singleton ordinal map.
+module Split (n : Nat) (B : Fin (suc n) -> U l+) {
+  All : U l+ = (j : Fin (suc n)) -> B j ;
+  First : U l+ = B (inr tt) ;
+  TailV : U l+ = (j : Fin n) -> B (inl j) ;
+  module S = SP.Plus-Pi[Fin n, Top, B] ;
+  parts : Equiv All (First * TailV) =
+    E.compose All S.Pair (First * TailV) S.equiv
+      (E.compose S.Pair (TailV * First) (First * TailV)
+        (SP.pair-equiv TailV ((t : Top) -> B (inr t)) TailV First (idEquiv TailV) SP.Top-Pi[\ t -> B (inr t)].equiv)
+        (SP.swap TailV First)) ;
+  I : U l+ = O.Ord (suc zero) n ;
+  pos (j : I) : Fin n = j.1 (inr tt) ;
+  name (i : Fin n) : I = ((\ v -> i), (\ u v p -> Uv.fin-one u v), \ u v e -> V.self (O.position n i)) ;
+  pos-equiv : Equiv I (Fin n) =
+    (pos, qinv I (Fin n) pos name (\ i -> refl i)
+      (\ j -> O.by-values (suc zero) n _ _ (\ v -> apH j.1 (Uv.fin-one (inr tt) v)))) ;
+  Y (j : I) : U l+ = B (inl (pos j)) ;
+  Targets : U l+ = (j : I) -> Y j ;
+  partition : Equiv All (First * Targets) =
+    E.compose All (First * TailV) (First * Targets) parts (SP.pair-equiv First TailV First Targets (idEquiv First)
+       (SP.pre-equiv I (Fin n) pos-equiv (\ j -> B (inl j)))) ;
+  module Star (R : (j : I) -> First -> Y j -> U l+)
+      (c : (j : I) (a : First) -> isContr ((b : Y j) * R j a b)) {
+    Q (a : First) (b : Targets) : U l+ = (j : I) -> R j a (b j) ;
+    Out (f : All) : U l+ = Q (f (inr tt)) (\ j -> f (inl (pos j))) ;
+    module F = H.Fills[All, First, Targets, partition, Out] ;
+    uniq : F.Unique = F.unique-from Q (\ f -> idEquiv (Out f))
+      (\ a -> P.Products[I, Y, \ j -> R j a].contract (\ j -> c j a)) ;
+    equiv : Equiv ((f : All) * Out f) First = ((\ u -> u.1 (inr tt)), F.forget uniq) ;
+    module Chain (X : First -> U l+) (k : isContr ((a : First) * X a)) {
+      Total : U l+ = (f : All) * (X (f (inr tt)) * Out f) ;
+      Rows : U l+ = (u : (f : All) * Out f) * X (u.1 (inr tt)) ;
+      swap : Equiv Total Rows =
+        ((\ u -> ((u.1,u.2.2),u.2.1)), qinv Total Rows (\ u -> ((u.1,u.2.2),u.2.1))
+          (\ u -> (u.1.1,u.2,u.1.2)) (\ u -> refl u) (\ u -> refl u)) ;
+      theorem : isContr Total = C.contr-equiv Total ((a : First) * X a)
+        (E.compose Total Rows ((a : First) * X a) swap (SP.sigma-base ((f : All) * Out f) First equiv X)) k ;
+    } ;
+  } ;
+} ;
+
+module Graph (i : Bool) (m : Nat) (B : O.Vert (suc m) -> U l+) {
+  I : U l+ = D.Keep i zero m ;
+  tag (k : I) : O.Mask zero (suc m) = D.keep i zero m k ;
+  X (k : I) : U l+ = B ((tag k).1 (inr tt)) ;
+  Y (k : I) : U l+ = B ((tag k).1 (inl (inr tt))) ;
+  Edges : U l++ = (k : I) -> X k -> Y k -> U l+ ;
+  Unique (R : Edges) : U l+ = (k : I) (a : X k) -> isContr ((b : Y k) * R k a b) ;
+  All : U l+ = (v : O.Vert (suc m)) -> B v ;
+  Rel (R : Edges) (f : All) (k : I) : U l+ = R k (f ((tag k).1 (inr tt))) (f ((tag k).1 (inl (inr tt)))) ;
+  W (R : Edges) (f : All) : U l+ = (k : I) -> Rel R f k ;
+  Goal (R : Edges) : U l+ = isEquiv ((f : All) * W R f) (B (inr tt)) (\ z -> z.1 (inr tt)) ;
+} ;
+module Second (m : Nat) (B : O.Vert (suc m) -> U l+) (R : Graph[true,m,B].Edges)
+    (c : Graph[true,m,B].Unique R) {
+  module G = Graph[true,m,B] ;
+  module S = Split[O.size m,B] ;
+  module A = Split[suc m, \ i -> B (inl i)] ;
+  module L = A.Star[\ j -> R (inr j), \ j -> c (inr j)] ;
+  module F = H.Fills[S.All, S.First, S.TailV, S.parts, G.W R] ;
+  Z : U l+ = O.Ord zero (suc m) ;
+  edge : G.I = inl (T.nil (suc m)) ;
+  Q (a : S.First) (b : S.TailV) : U l+ = R edge a (b (inr tt)) * L.Out b ;
+  module At (f : S.All) {
+    module Dp = SP.Plus-Pi[Z, A.I, G.Rel R f] ;
+    first (t : Z) : U l+ = G.Rel R f (inl t) ;
+    rest : U l+ = L.Out (S.parts.1 f).2 ;
+    part : Equiv (G.W R f) (Q (S.parts.1 f).1 (S.parts.1 f).2) =
+      E.compose (G.W R f) Dp.Pair (Q (S.parts.1 f).1 (S.parts.1 f).2) Dp.equiv
+        (E.product ((t : Z) -> first t) (first (T.nil (suc m))) rest (T.single (suc m) first)) ;
+  } ;
+  theorem : G.Goal R =
+    F.forget (F.unique-from Q (\ f -> At[f].part) (\ a -> L.Chain[R edge a, c edge a].theorem)) ;
+} ;
+star : (i : Bool) (m : Nat) (B : O.Vert (suc m) -> U l+) (R : Graph[i,m,B].Edges) ->
+    Graph[i,m,B].Unique R -> Graph[i,m,B].Goal R = split {
+  false -> \ m B R c -> Split[O.size m,B].Star[R,c].equiv.2 ;
+  true -> \ m B R c -> Second[m,B,R,c].theorem } ;
+
+-- Apply the graph calculation to the actual edge relation. Restriction
+-- has separately computed maps on its two endpoint coordinates.
+module Run (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module Fr = FirstReads[l].Run[lem,supplied] ;
+  module El = Fr.El ;
+  module Vi = Fr.Vi ;
+  here : M.Addr[zero] = M.here zero ;
+  module Edge (b : El.Row zero here) (u : El.Relation zero b) {
+    module Z = Vi.Lists[here,b] ;
+    L : U l+ = El.Elements zero here b ;
+    A : U l+ = Z.at (inr tt) ;
+    B : U l+ = Z.at (inl (inr tt)) ;
+    ends : Equiv L (A * B) = E.compose L Z.values (A * B) Z.initial (UniverseEdges[l].values Z.at) ;
+    module Pr = P.Pair[L, El.First zero b, A, El.read zero b, \ z -> u.1 z, u.2, \ a -> B, ends] ;
+    module Read = Pr.Read[A, (Fr.comparison zero b).1, idEquiv A, (Fr.comparison zero b).2] ;
+  } ;
+  module BaseCase (i : Bool) (m r : Nat) (p : Id Nat r (suc m)) {
+    y : M.Addr[zero] = new M.Addr[zero, i := r, m := suc m, shape := p] ;
+    module At (b : El.Row zero y) {
+      module Y = Vi.Lists[y,b] ;
+      module G = Graph[i,m,\ v -> Y.at v] ;
+      Z : U l+ = El.Elements zero y b ;
+      Bound (k : G.I) : El.Row zero here = El.face zero here y (G.tag k) b ;
+      into (k : G.I) : Z -> El.Elements zero here (Bound k) = El.restrict zero here y (G.tag k) b ;
+      module Cells (u : (k : G.I) -> El.Relation zero (Bound k)) {
+        module One (k : G.I) {
+          module Dp = Edge[Bound k, u k] ;
+          module Src = Vi.Face[here,y,G.tag k,b,inr tt] ;
+          module Tgt = Vi.Face[here,y,G.tag k,b,inl (inr tt)] ;
+          Q (a : G.X k) (t : G.Y k) : U l+ = Dp.Pr.Rest (Src.slot.1 a) (Tgt.slot.1 t) ;
+          contr (a : G.X k) : isContr ((t : G.Y k) * Q a t) =
+            C.contr-equiv ((t : G.Y k) * Q a t) (Dp.Read.fibre (Src.slot.1 a))
+              (SP.sigma-base (G.Y k) Dp.B Tgt.slot (Dp.Pr.Rest (Src.slot.1 a))) (Dp.Read.theorem (Src.slot.1 a)) ;
+        } ;
+        R : G.Edges = \ k -> One[k].Q ;
+        slot (z : Z) (k : G.I) : U l+ = (u k).1 (into k z) ;
+        module AtSlot (z : Z) (k : G.I) {
+          module A = One[k] ;
+          e : Equiv (slot z k) (G.Rel R (Y.initial.1 z) k) =
+            A.Dp.Pr.recover (into k z) (A.Src.slot.1 (Y.initial.1 z ((G.tag k).1 (inr tt))))
+              (A.Tgt.slot.1 (Y.initial.1 z ((G.tag k).1 (inl (inr tt)))))
+              (H.pair-path A.Dp.A A.Dp.B _ _ _ _ (A.Src.square z) (A.Tgt.square z)) ;
+        } ;
+        Source : U l+ = (z : Z) * ((k : G.I) -> slot z k) ;
+        TargetV : U l+ = (f : Y.values) * G.W R f ;
+        change : Equiv Source TargetV =
+          SP.sigma-over Z Y.values (\ z -> (k : G.I) -> slot z k) (G.W R) Y.initial
+            (\ z -> SP.pi-over G.I (slot z) (G.Rel R (Y.initial.1 z)) (\ k -> AtSlot[z,k].e)) ;
+        theorem : isEquiv Source (Fr.obj zero y b) (\ w -> Fr.view zero y b w.1) =
+          (E.compose Source TargetV (Fr.obj zero y b) change
+            ((\ z -> z.1 (inr tt)), star i m (\ v -> Y.at v) R (\ k -> One[k].contr))).2 ;
+      } ;
+    } ;
+  } ;
+} ;

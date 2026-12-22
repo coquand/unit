@@ -1,0 +1,334 @@
+-- Lemma61.seg: Lemma 6.1 of negative.tex.  For every finite list
+-- y : Fin n -> X of labels, the inside layer at d is adequate for Mark_y.
+--
+-- Setting: X an arbitrary type, d a labelled set whose labels are
+-- surjective, B = N d, C the component of B, m A = A + B (Layers.Inside),
+-- and the leaves L A = A + N B.  The cocone path L A = L (A + B) leaves A
+-- alone, puts the first block of the tail into the new summand and lowers
+-- the other block indices (slide).  The marked stages are
+--     W = sum_{A : C} Mark_y (L A),   t (A, j) = (A + B, slide o j).
+-- Lemma 6.1 (theorem): for every path type Y the constant map
+--     Y -> Lim_i (W -> Y)
+-- is an equivalence.
+--
+-- Proof, as in the note.
+--  (1) Uncurry the limit over the sum of all the marked stages S = N x W.
+--  (2) Restrict to the proposition P "all marks lie in A" (Tail).  P is
+--      preserved by the shift, and every orbit reaches it: a mark in A
+--      waits 0 steps, a mark in block k waits k+1 steps (reach), and the
+--      sum of the finitely many waiting times bounds them all (allQ).
+--  (3) Curry back, and uncurry the sum over P: the stages sum_{w : W} P w.
+--  (4) Factor the marks through the first summand (incl): these stages are
+--      sum_{A : C} Mark_y A with the transition adjoining B away from the
+--      marks (Marks.Component.tP).  By change of base along
+--      (Fin n -> |A|) ~ (marks of A + N B lying in A).
+--  (5) Deletion (Marks.Component.delC) is an equivalence onto C which
+--      commutes with the transitions; descent for the unmarked inside layer
+--      (Layers.Inside.descent) finishes the proof.
+-- Every map of limits preserves constants: (1)-(3) by definition, (4)-(5)
+-- by SystemMaps.Pre.map-const.  Two out of three proves the theorem.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Labelled[l] ; open Complement[l] ;
+module Ho = Hotel[l] ;
+module Ap1 = Approximation[l+] ;
+module P1 = Paths[l+] ;
+module Pr1 = Prelude[l+] ;
+module Tr1 = Truncation[l+] ;
+module Tr = Truncation[l] ;
+module D1 = Descent[l+] ;
+module SM = SystemMaps[l+] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module FL1 = Axioms[l+].FunExtLemmas[fe @l+] ;
+module E = Equivalences[l] ;
+module E1 = Equivalences[l+] ;
+module C1 = Contr[l+] ;
+
+------------------------------------------------------------------------
+-- the slide A + N B -> (A + B) + N B, and the waiting times
+
+slide-at (S T : U l) (b : T) : Nat -> Plus (Plus S T) (Nat * T) = split {
+  zero -> inl (inr b) ; suc k -> inr (k, b) } ;
+slide (S T : U l) : Plus S (Nat * T) -> Plus (Plus S T) (Nat * T) = split {
+  inl a -> inl (inl a) ; inr v -> slide-at S T v.2 v.1 } ;
+unslide-l (S T : U l) : Plus S T -> Plus S (Nat * T) = split {
+  inl a -> inl a ; inr b -> inr (zero, b) } ;
+unslide (S T : U l) : Plus (Plus S T) (Nat * T) -> Plus S (Nat * T) = split {
+  inl w -> unslide-l S T w ; inr v -> inr (suc v.1, v.2) } ;
+unslide-at (S T : U l) (b : T) : (k : Nat) -> Id (Plus S (Nat * T)) (unslide S T (slide-at S T b k)) (inr (k, b)) = split {
+  zero -> refl (inr (zero, b)) ; suc k -> refl (inr (suc k, b)) } ;
+unslide-slide (S T : U l) : (u : Plus S (Nat * T)) -> Id (Plus S (Nat * T)) (unslide S T (slide S T u)) u = split {
+  inl a -> refl (inl a) ; inr v -> unslide-at S T v.2 v.1 } ;
+slide-left (S T : U l) : (u : Plus S T) ->
+    Id (Plus (Plus S T) (Nat * T)) (slide S T (unslide-l S T u)) (inl u) = split {
+  inl a -> refl (inl (inl a)) ; inr b -> refl (inl (inr b)) } ;
+slide-unslide (S T : U l) : (v : Plus (Plus S T) (Nat * T)) ->
+    Id (Plus (Plus S T) (Nat * T)) (slide S T (unslide S T v)) v = split {
+  inl u -> slide-left S T u ; inr w -> refl (inr w) } ;
+slide-equiv (S T : U l) : Equiv (Plus S (Nat * T)) (Plus (Plus S T) (Nat * T)) =
+  (slide S T, qinv (Plus S (Nat * T)) (Plus (Plus S T) (Nat * T))
+    (slide S T) (unslide S T) (slide-unslide S T) (unslide-slide S T)) ;
+
+is-inl (S T : U l) (u : Plus S T) : U l = Discrete[l].Sum[S, T].is-inl u ;
+inl-prop (S T : U l) : (u : Plus S T) -> isProp (is-inl S T u) = split {
+  inl a -> isTop ; inr v -> isProp-Empty } ;
+stays (S T : U l) : (u : Plus S (Nat * T)) -> is-inl S (Nat * T) u -> is-inl (Plus S T) (Nat * T) (slide S T u) = split {
+  inl a -> \ e -> tt ; inr v -> \ e -> efq e } ;
+
+wait (S T : U l) : Plus S (Nat * T) -> Nat = split { inl a -> zero ; inr v -> suc v.1 } ;
+ready (S T : U l) : (u : Plus S (Nat * T)) -> Id Nat (wait S T u) zero -> is-inl S (Nat * T) u = split {
+  inl a -> \ p -> tt ; inr v -> \ p -> efq (Ho.encode (suc v.1) zero p) } ;
+wait-at (S T : U l) (k : Nat) (b : T) : (k0 : Nat) -> Id Nat (suc k0) (suc k) ->
+    Id Nat (wait (Plus S T) T (slide-at S T b k0)) k = split {
+  zero -> \ p -> Ho.decode zero k (Ho.encode (suc zero) (suc k) p) ;
+  suc k1 -> \ p -> Ho.decode (suc k1) k (Ho.encode (suc (suc k1)) (suc k) p) } ;
+wait-slide (S T : U l) (k : Nat) : (u : Plus S (Nat * T)) -> Id Nat (wait S T u) (suc k) ->
+    Id Nat (wait (Plus S T) T (slide S T u)) k = split {
+  inl a -> \ p -> efq (Ho.encode zero (suc k) p) ;
+  inr v -> wait-at S T k v.2 v.1 } ;
+
+------------------------------------------------------------------------
+-- finitely many bounds: their sum bounds each of them
+
+sumFin : (n : Nat) -> (Fin n -> Nat) -> Nat = split {
+  zero -> \ f -> zero ;
+  suc n | r -> \ f -> Ap1.plus (r (\ i -> f (inl i))) (f (inr tt)) } ;
+module AllQ (n : Nat) (f : Fin (suc n) -> Nat) (Q : Fin (suc n) -> Nat -> U l+)
+    (right : (i : Fin (suc n)) (b e : Nat) -> Q i b -> Q i (Ap1.plus b e))
+    (left : (i : Fin (suc n)) (e b : Nat) -> Q i b -> Q i (Ap1.plus e b))
+    (h : (i : Fin (suc n)) -> Q i (f i))
+    (ih : (i : Fin n) -> Q (inl i) (sumFin n (\ i1 -> f (inl i1)))) {
+  top : (s : Top) -> Q (inr s) (sumFin (suc n) f) = split {
+    tt -> left (inr tt) (sumFin n (\ i1 -> f (inl i1))) (f (inr tt)) (h (inr tt)) } ;
+  all : (i : Fin (suc n)) -> Q i (sumFin (suc n) f) = split {
+    inl i -> right (inl i) (sumFin n (\ i1 -> f (inl i1))) (f (inr tt)) (ih i) ;
+    inr s -> top s } ;
+} ;
+allQ : (n : Nat) (f : Fin n -> Nat) (Q : Fin n -> Nat -> U l+)
+    (right : (i : Fin n) (b e : Nat) -> Q i b -> Q i (Ap1.plus b e))
+    (left : (i : Fin n) (e b : Nat) -> Q i b -> Q i (Ap1.plus e b))
+    (h : (i : Fin n) -> Q i (f i)) -> (i : Fin n) -> Q i (sumFin n f) = split {
+  zero -> \ f Q right left h i -> Pr1.absurd (Q i (sumFin zero f)) i ;
+  suc n | r -> \ f Q right left h ->
+    AllQ[n, f, Q, right, left, h,
+         r (\ i -> f (inl i)) (\ i -> Q (inl i)) (\ i -> right (inl i)) (\ i -> left (inl i)) (\ i -> h (inl i))].all } ;
+
+------------------------------------------------------------------------
+-- the leaves L A = A + N B, and the slide respects their labels.  This
+-- does not depend on the list of labels: stated once, outside Lemma.
+
+module Leaves (X : U l) (B : Labels[X].Lab) {
+  open Labels[X] ;
+  L (A : Lab) : Lab = plus A (copies B) ;
+  slide-respects-at (A : Lab) (b : carrier B) : (k : Nat) ->
+      Id X (label (L (plus A B)) (slide-at (carrier A) (carrier B) b k)) (label B b) = split {
+    zero -> refl (label B b) ; suc k -> refl (label B b) } ;
+  slide-respects (A : Lab) : (u : carrier (L A)) ->
+      Id X (label (L (plus A B)) (slide (carrier A) (carrier B) u)) (label (L A) u) = split {
+    inl a -> refl (label A a) ;
+    inr v -> slide-respects-at A v.2 v.1 } ;
+} ;
+
+------------------------------------------------------------------------
+
+module Lemma (X : U l) (n : Nat) (y : Fin n -> X) (lem : (P : U l) -> isProp P -> Dec P)
+    (d : Labels[X].Lab) (sur : (x : X) -> Tr.Trunc[(a : Labels[X].carrier d) * Id X (Labels[X].label d a) x].carrier) {
+  open Labels[X] ;
+  module M = Marks[l].Marks[X, n, y, lem] ;
+  module K = M.Component[d, sur] ;
+  I : U l = M.I ;
+  B : Lab = K.B ;
+  C : U l+ = K.C ;
+  m (x : C) : C = K.Lay.m x ;
+  open Leaves[X, B] ;
+
+  -- the slide moves marks to marks
+  push (A : Lab) (mk : M.Mark (L A)) : M.Mark (L (plus A B)) =
+    (\ i -> slide (carrier A) (carrier B) (mk.1 i),
+     (\ i i' p -> mk.2.1 i i'
+        (transH (symH (unslide-slide (carrier A) (carrier B) (mk.1 i)))
+           (transH (apH (unslide (carrier A) (carrier B)) p) (unslide-slide (carrier A) (carrier B) (mk.1 i')))),
+      \ i -> transH (slide-respects A (mk.1 i)) (mk.2.2 i))) ;
+
+  -- the marked stages of the inside layer
+  W : U l+ = (x : C) * M.Mark (L x.1) ;
+  t (z : W) : W = (m z.1, push z.1.1 z.2) ;
+  mark (i : I) (z : W) : carrier (L z.1.1) = z.2.1 i ;
+
+  ----------------------------------------------------------------------
+  -- (2) the marks eventually lie in A
+
+  inA (z : W) : U l = (i : I) -> is-inl (carrier z.1.1) (Nat * carrier B) (mark i z) ;
+  inA-prop (z : W) : isProp (inA z) =
+    FL.isProp-Pi I (\ i -> is-inl (carrier z.1.1) (Nat * carrier B) (mark i z))
+      (\ i -> inl-prop (carrier z.1.1) (Nat * carrier B) (mark i z)) ;
+  inA-step (z : W) (p : inA z) : inA (t z) = \ i -> stays (carrier z.1.1) (carrier B) (mark i z) (p i) ;
+  S : U l+ = (i : Nat) * W ;
+  sh (s : S) : S = (suc s.1, t s.2) ;
+  P (s : S) : U l+ = inA s.2 ;
+  step (s : S) (p : P s) : P (sh s) = inA-step s.2 p ;
+  module St = Tail[l+].Stable[S, sh, P, step] ;
+
+  -- one mark reaches A after its waiting time, and stays there
+  module Mk (i : I) {
+    Q (s : S) : U l+ = is-inl (carrier s.2.1.1) (Nat * carrier B) (mark i s.2) ;
+    stepQ (s : S) (q : Q s) : Q (sh s) = stays (carrier s.2.1.1) (carrier B) (mark i s.2) q ;
+    module SQ = Tail[l+].Stable[S, sh, Q, stepQ] ;
+    wt (s : S) : Nat = wait (carrier s.2.1.1) (carrier B) (mark i s.2) ;
+    reach : (k : Nat) (s : S) -> Id Nat (wt s) k -> Q (Limits[l+].iter S sh k s) = split {
+      zero -> \ s p -> ready (carrier s.2.1.1) (carrier B) (mark i s.2) p ;
+      suc k | r -> \ s p -> r (sh s) (wait-slide (carrier s.2.1.1) (carrier B) k (mark i s.2) p) } ;
+    at-wait (s : S) : SQ.At (wt s) s = reach (wt s) s (refl (wt s)) ;
+    ext-r (b : Nat) : (e : Nat) (s : S) -> SQ.At b s -> SQ.At (Ap1.plus b e) s = split {
+      zero -> \ s a -> a ;
+      suc e | r -> \ s a -> SQ.next (Ap1.plus b e) s (r s a) } ;
+  } ;
+  bound (s : S) : Nat = sumFin n (\ i -> Mk[i].wt s) ;
+  eventually : St.Eventually = \ s -> Tr1.Trunc[St.Hit s].inc
+    (bound s, \ i -> allQ n (\ i1 -> Mk[i1].wt s) (\ i1 b -> Mk[i1].SQ.At b s)
+       (\ i1 b e -> Mk[i1].ext-r b e s) (\ i1 e b -> Mk[i1].SQ.later e b s) (\ i1 -> Mk[i1].at-wait s) i) ;
+
+  ----------------------------------------------------------------------
+  -- (4) the restricted stages are the marked sets of the component
+
+  WP : U l+ = (z : W) * inA z ;
+  tPP (w : WP) : WP = (t w.1, inA-step w.1 w.2) ;
+  inj-l (A : Lab) (j : I -> carrier A) (inj : Inj I (carrier A) j) :
+      Inj I (carrier (L A)) (\ i -> inl (j i)) = \ i i' p ->
+    inj i i' (Discrete[l].Sum[carrier A, Nat * carrier B].inl-inj (j i) (j i') p) ;
+  inj-back (A : Lab) (j : I -> carrier A) (inj : Inj I (carrier (L A)) (\ i -> inl (j i))) :
+      Inj I (carrier A) j = \ i i' p -> inj i i' (apH (\ v -> inl v) p) ;
+  incl (z : K.MarkedC) : WP =
+    ((z.1, (\ i -> inl (z.2.1 i), (inj-l z.1.1 z.2.1 z.2.2.1, z.2.2.2))), \ i -> tt) ;
+
+  -- the marks of L A lying in A are the maps into A
+  module Factor (A : Lab) {
+    T0 : U l = carrier A ;
+    N0 : U l = Nat * carrier B ;
+    LT : U l = Plus T0 N0 ;
+    OnL : U l = (u : LT) * is-inl T0 N0 u ;
+    get : (u : LT) -> is-inl T0 N0 u -> T0 = split { inl a -> \ e -> a ; inr v -> \ e -> efq e } ;
+    put-get : (u : LT) (p : is-inl T0 N0 u) -> Id OnL (inl (get u p), tt) (u, p) = split {
+      inl a -> \ p -> apH (\ q -> (inl a, q)) (isTop tt p) ;
+      inr v -> \ e -> efq e } ;
+    point : isEquiv T0 OnL (\ a -> (inl a, tt)) =
+      qinv T0 OnL (\ a -> (inl a, tt)) (\ w -> get w.1 w.2) (\ w -> put-get w.1 w.2) (\ a -> refl a) ;
+    Js : U l = (j : I -> LT) * ((i : I) -> is-inl T0 N0 (j i)) ;
+    lies : Equiv (I -> T0) Js =
+      E.compose (I -> T0) (I -> OnL) Js
+        ((\ g i -> (inl (g i), tt)),
+         PiEquiv[l].pi-equiv I (\ i -> T0) (\ i -> OnL) (\ i a -> (inl a, tt)) (\ i -> point))
+        ((\ g -> (\ i -> (g i).1, \ i -> (g i).2)),
+         qinv (I -> OnL) Js (\ g -> (\ i -> (g i).1, \ i -> (g i).2)) (\ js i -> (js.1 i, js.2 i))
+           (\ js -> refl js) (\ g -> refl g)) ;
+    Fam (js : Js) : U l = Inj I LT js.1 * M.Pinned (\ i -> label (L A) (js.1 i)) ;
+    pins-same (j : I -> T0) : isEquiv (Inj I T0 j * M.Pinned (\ i -> label A (j i))) (Fam (lies.1 j))
+        (\ w -> (inj-l A j w.1, w.2)) =
+      qinv (Inj I T0 j * M.Pinned (\ i -> label A (j i))) (Fam (lies.1 j)) (\ w -> (inj-l A j w.1, w.2))
+        (\ w -> (inj-back A j w.1, w.2))
+        (\ w -> pair-eq (Inj I LT (\ i -> inl (j i))) (M.Pinned (\ i -> label A (j i))) _ w.1 w.2 w.2
+                  (inj-prop I LT M.sI (\ i -> inl (j i)) _ w.1) (refl w.2))
+        (\ w -> pair-eq (Inj I T0 j) (M.Pinned (\ i -> label A (j i))) _ w.1 w.2 w.2
+                  (inj-prop I T0 M.sI j _ w.1) (refl w.2)) ;
+    regroup : Equiv ((js : Js) * Fam js) ((mk : M.Mark (L A)) * ((i : I) -> is-inl T0 N0 (mk.1 i))) =
+      (\ z -> ((z.1.1, z.2), z.1.2),
+       qinv ((js : Js) * Fam js) ((mk : M.Mark (L A)) * ((i : I) -> is-inl T0 N0 (mk.1 i)))
+         (\ z -> ((z.1.1, z.2), z.1.2)) (\ w -> ((w.1.1, w.2), w.1.2)) (\ w -> refl w) (\ z -> refl z)) ;
+    total : Equiv (M.Mark A) ((mk : M.Mark (L A)) * ((i : I) -> is-inl T0 N0 (mk.1 i))) =
+      E.compose (M.Mark A) ((js : Js) * Fam js) ((mk : M.Mark (L A)) * ((i : I) -> is-inl T0 N0 (mk.1 i)))
+        (E.compose (M.Mark A) ((j : I -> T0) * Fam (lies.1 j)) ((js : Js) * Fam js)
+           ((\ mk -> (mk.1, (inj-l A mk.1 mk.2.1, mk.2.2))),
+            Toolkit[l].sigma-map (I -> T0) (\ j -> Inj I T0 j * M.Pinned (\ i -> label A (j i))) (\ j -> Fam (lies.1 j))
+              (\ j w -> (inj-l A j w.1, w.2)) pins-same)
+           ((\ z -> (lies.1 z.1, z.2)), Pins[l].change (I -> T0) Js lies Fam))
+        regroup ;
+  } ;
+  incl-equiv : Pr1.isEquiv K.MarkedC WP incl =
+    (E1.compose K.MarkedC ((x : C) * ((mk : M.Mark (L x.1)) * inA (x, mk))) WP
+       ((\ z -> (z.1, Factor[z.1.1].total.1 z.2)),
+        Toolkit[l+].sigma-map C (\ x -> M.Mark x.1) (\ x -> (mk : M.Mark (L x.1)) * inA (x, mk))
+          (\ x mk -> Factor[x.1].total.1 mk)
+          (\ x -> Marks[l].lift-equiv (M.Mark x.1) ((mk : M.Mark (L x.1)) * inA (x, mk))
+                    Factor[x.1].total.1 Factor[x.1].total.2))
+       ((\ w -> ((w.1, w.2.1), w.2.2)),
+        Pr1.qinv ((x : C) * ((mk : M.Mark (L x.1)) * inA (x, mk))) WP (\ w -> ((w.1, w.2.1), w.2.2))
+          (\ w -> (w.1.1, (w.1.2, w.2))) (\ w -> refl w) (\ w -> refl w))).2 ;
+
+  -- the slide on marks in A is adjoining B away from the marks
+  incl-sq (z : K.MarkedC) : Id WP (tPP (incl z)) (incl (K.tP z)) =
+    Pr1.ap (Inj I (carrier (L (plus z.1.1 B))) (\ i -> inl (inl (z.2.1 i))) *
+              M.Pinned (\ i -> label z.1.1 (z.2.1 i))) WP
+      (\ v -> ((m z.1, (\ i -> inl (inl (z.2.1 i)), v)), \ i -> tt))
+      (push z.1.1 (incl z).1.2).2 (inj-l (plus z.1.1 B) (\ i -> inl (z.2.1 i)) (K.tP z).2.2.1, z.2.2.2)
+      (pair-eq (Inj I (carrier (L (plus z.1.1 B))) (\ i -> inl (inl (z.2.1 i)))) (M.Pinned (\ i -> label z.1.1 (z.2.1 i)))
+         _ _ _ _
+         (inj-prop I (carrier (L (plus z.1.1 B))) M.sI (\ i -> inl (inl (z.2.1 i))) _ _)
+         (FL.funext I (\ i -> Id X (label z.1.1 (z.2.1 i)) (y i)) _ _
+            (\ i -> trans-refl-l X (label z.1.1 (z.2.1 i)) (y i) (z.2.2.2 i)))) ;
+
+  ----------------------------------------------------------------------
+  -- the chain of equivalences of limits
+
+  module Path (Zt : U l+) (z z' : Zt) {
+    Y : U l+ = Id Zt z z' ;
+    LW : U l+ = D1.LimX (\ i -> W) (\ i -> t) Y ;
+    constW (v : Y) : LW = D1.constL (\ i -> W) (\ i -> t) Y v ;
+    -- (1) uncurry over S
+    module CW = D1.Curry[\ i -> W, \ i -> t, \ i x -> Y, \ i x v -> v] ;
+    e1 : Pr1.Equiv LW CW.LS = C1.inverse CW.LS CW.LT (CW.cur, CW.cur-equiv) ;
+    -- (2) restrict to P
+    module R = St.Restriction[\ s -> inA-prop s.2, Y] ;
+    e2 : Pr1.Equiv CW.LS R.Part = (R.F.map, R.theorem eventually) ;
+    -- (3) curry, and uncurry the sum over P
+    module CP = D1.Curry[\ i -> W, \ i -> t, \ i x -> inA x -> Y, \ i x g -> \ p -> g (inA-step x p)] ;
+    e3 : Pr1.Equiv R.Part CP.LT = (CP.cur, CP.cur-equiv) ;
+    phiS (i : Nat) (a : (x : W) -> inA x -> Y) (w : WP) : Y = a w.1 w.2 ;
+    phiS-equiv (i : Nat) : Pr1.isEquiv ((x : W) -> inA x -> Y) (WP -> Y) (phiS i) =
+      Pr1.qinv ((x : W) -> inA x -> Y) (WP -> Y) (phiS i) (\ g x p -> g (x, p)) (\ g -> refl g) (\ a -> refl a) ;
+    module LS = SM.Levelwise[Nat, \ i -> suc i, \ i -> (x : W) -> inA x -> Y, \ i -> WP -> Y,
+       \ i a x -> \ p -> a (t x) (inA-step x p), \ i g w -> g (tPP w), phiS,
+       \ i a -> refl (phiS i (\ x p -> a (t x) (inA-step x p))), phiS-equiv] ;
+    e4 : Pr1.Equiv CP.LT (D1.LimX (\ i -> WP) (\ i -> tPP) Y) = (LS.F.map, LS.equiv) ;
+    -- (4) the marks lie in A
+    module PF = SM.Pre[\ i -> WP, \ i -> K.MarkedC, \ i -> tPP, \ i -> K.tP, \ i -> incl, \ i -> incl-sq, Y] ;
+    e5 : Pr1.Equiv (D1.LimX (\ i -> WP) (\ i -> tPP) Y) (D1.LimX (\ i -> K.MarkedC) (\ i -> K.tP) Y) = (PF.map, PF.equiv (\ i -> incl-equiv)) ;
+    -- (5) deletion, and unmarked descent
+    module PD = SM.Pre[\ i -> C, \ i -> K.MarkedC, \ i -> m, \ i -> K.tP, \ i -> K.delC, \ i -> K.square-del, Y] ;
+    Tgt : U l+ = D1.LimX (\ i -> K.MarkedC) (\ i -> K.tP) Y ;
+    unmarked : Pr1.Equiv Y PD.Source = (D1.constL (\ i -> C) (\ i -> m) Y, K.Lay.descent Zt z z') ;
+    h : Pr1.Equiv Y Tgt = E1.compose Y PD.Source Tgt unmarked (PD.map, PD.equiv (\ i -> K.delC-equiv)) ;
+    g : Pr1.Equiv LW Tgt =
+      E1.compose LW (D1.LimX (\ i -> WP) (\ i -> tPP) Y) Tgt
+        (E1.compose LW CP.LT (D1.LimX (\ i -> WP) (\ i -> tPP) Y)
+           (E1.compose LW R.Part CP.LT (E1.compose LW CW.LS R.Part e1 e2) e3) e4) e5 ;
+
+    -- constants: (1), (2) and the uncurrying in (3) by definition, the
+    -- currying in (3) up to funext of refl, (4) and (5) by Pre.map-const
+    uncurried (v : Y) : Id CW.LS (e1.1 (constW v)) (R.full v) = refl (R.full v) ;
+    const3 (v : Y) : CP.LT = (\ i x p -> v, \ i -> refl (\ x p -> v)) ;
+    cur-const (v : Y) : Id CP.LT (CP.cur (R.part v)) (const3 v) =
+      Pr1.ap ((i : Nat) -> Id ((x : W) -> inA x -> Y) (\ x p -> v) (\ x p -> v)) CP.LT (\ q -> ((\ i x p -> v), q))
+        (\ i -> FL1.funext W (\ x -> inA x -> Y) (\ x p -> v) (\ x p -> v) (\ x -> refl (\ p -> v)))
+        (\ i -> refl (\ x p -> v))
+        (FL1.funext Nat (\ i -> Id ((x : W) -> inA x -> Y) (\ x p -> v) (\ x p -> v))
+           (\ i -> FL1.funext W (\ x -> inA x -> Y) (\ x p -> v) (\ x p -> v) (\ x -> refl (\ p -> v)))
+           (\ i -> refl (\ x p -> v))
+           (\ i -> FL1.funext-happly W (\ x -> inA x -> Y) (\ x p -> v) (\ x p -> v) (refl (\ x p -> v)))) ;
+    uncurried-P (v : Y) : Id (D1.LimX (\ i -> WP) (\ i -> tPP) Y) (LS.F.map (const3 v)) (PF.const v) = refl (PF.const v) ;
+    -- the first three maps take the constant v to the part of v
+    first (v : Y) : Id R.Part (e2.1 (e1.1 (constW v))) (R.part v) =
+      Pr1.ap CW.LS R.Part e2.1 (e1.1 (constW v)) (R.full v) (uncurried v) ;
+    to-P (v : Y) : Id (D1.LimX (\ i -> WP) (\ i -> tPP) Y) (e4.1 (e3.1 (R.part v))) (PF.const v) =
+      Pr1.ap CP.LT (D1.LimX (\ i -> WP) (\ i -> tPP) Y) e4.1 (CP.cur (R.part v)) (const3 v) (cur-const v) ;
+    -- the composites, by definition
+    g-is (a : LW) : Id Tgt (g.1 a) (e5.1 (e4.1 (e3.1 (e2.1 (e1.1 a))))) = refl (g.1 a) ;
+    h-is (v : Y) : Id Tgt (h.1 v) (PD.map (PD.const v)) = refl (h.1 v) ;
+    reads (v : Y) : Id Tgt (g.1 (constW v)) (h.1 v) =
+      P1.transH (g-is (constW v))
+        (P1.transH (Pr1.ap R.Part Tgt (\ a -> e5.1 (e4.1 (e3.1 a))) (e2.1 (e1.1 (constW v))) (R.part v) (first v))
+          (P1.transH (Pr1.ap (D1.LimX (\ i -> WP) (\ i -> tPP) Y) Tgt e5.1 (e4.1 (e3.1 (R.part v))) (PF.const v) (to-P v))
+             (P1.transH (PF.map-const v) (P1.transH (P1.symH (PD.map-const v)) (P1.symH (h-is v)))))) ;
+
+    -- Lemma 6.1
+    theorem : Pr1.isEquiv Y LW constW = C1.three Y LW Tgt constW g h reads ;
+  } ;
+} ;

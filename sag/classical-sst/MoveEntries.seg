@@ -1,0 +1,100 @@
+-- MoveEntries.seg. At a single leaf, replace a certificate by a
+-- path from the preferred value of its entry. This uses contractibility
+-- of the total space of certified values (Contr.Fund). Next quantify
+-- over labels x and their pins. Evaluation at the reflexive pin is an
+-- equivalence by path induction, even when labels have higher paths.
+-- Reordering these products gives a family indexed by table entries.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open FunExtUA[l] ;
+open SectionProducts[l] ;
+module H1 = Paths[l+] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module UL = Axioms[l].UnivalenceLemmas[univ @l] ;
+
+module Pin (X : U l) (a : X) (D : (x : X) -> Id X a x -> U l) {
+  All : U l = (x : X) (p : Id X a x) -> D x p ;
+  Here : U l = D a (refl a) ;
+  read (g : All) : Here = g a (refl a) ;
+  extend (v : Here) : All = \ x p -> idJ X a D v x p ;
+  agrees (g : All) (x : X) (p : Id X a x) : Id (D x p) (extend (read g) x p) (g x p) =
+    idJ X a (\ y q -> Id (D y q) (extend (read g) y q) (g y q)) (refl (read g)) x p ;
+  path (g : All) : Id All (extend (read g)) g =
+    FL.funext X (\ x -> (p : Id X a x) -> D x p) (extend (read g)) g
+      (\ x -> FL.funext (Id X a x) (D x) (extend (read g) x) (g x) (agrees g x)) ;
+  theorem : Id (U l) Here All =
+    UL.ua Here All (extend,qinv Here All extend read path (\ v -> refl v)) ;
+} ;
+
+-- One parameter b describes a whole system of names and labels.
+-- A placement in this system consists of a name and a pin.
+module Rows (R M : U l) (dom : R -> M) (L : M -> U l) (K : R -> U l)
+    (src tgt : (r : R) -> L (dom r) -> K r)
+    (B : U l+) (A : B -> M -> U l) (label : (b : B) (m : M) -> A b m -> L m) {
+  Input : U l = (r : R) * L (dom r) ;
+  Z (r : R) (x : L (dom r)) : U l = Id (K r) (src r x) (tgt r x) ;
+  Value (i : Input) : U l = Z i.1 i.2 ;
+  Table : U l = (i : Input) -> Value i ;
+  Pl (m : M) (x : L m) (b : B) : U l = (a : A b m) * Id (L m) (label b m a) x ;
+  placements (i : Input) : B -> U l = Pl (dom i.1) i.2 ;
+  name (r : R) (b : B) (a : A b (dom r)) : L (dom r) = label b (dom r) a ;
+  at (r : R) (b : B) (a : A b (dom r)) : Input = (r,name r b a) ;
+  Certificate : U l+ = (r : R) (b : B) (a : A b (dom r)) -> Value (at r b a) -> U l ;
+
+  module With (Cert : Certificate) {
+    Conditions (C : Table) (b : B) : U l =
+      (r : R) (a : A b (dom r)) -> Cert r b a (C (at r b a)) ;
+    Certified (r : R) (b : B) (a : A b (dom r)) : U l =
+      (q : Value (at r b a)) * Cert r b a q ;
+    Local : U l+ = (r : R) (b : B) (a : A b (dom r)) -> isContr (Certified r b a) ;
+
+    module Given (local : Local) {
+      module Entry (r : R) (b : B) (a : A b (dom r)) {
+        X : U l = L (dom r) ;
+        x0 : X = name r b a ;
+        centre : Certified r b a = (local r b a).1 ;
+        preferred : Z r x0 = centre.1 ;
+        module F = Contr[l].Fund[Z r x0,preferred,Cert r b a,centre.2,local r b a] ;
+        replace (q : Z r x0) : Id (U l) (Cert r b a q) (Id (Z r x0) preferred q) =
+          H1.symH (UL.ua (Id (Z r x0) preferred q) (Cert r b a q) (F.to q,F.equiv q)) ;
+        along (x : X) (p : Id X x0 x) : Z r x = subst X (Z r) x0 x p preferred ;
+        Agree (C : Table) (x : X) (p : Id X x0 x) : U l = Id (Z r x) (along x p) (C (r,x)) ;
+        expand (C : Table) : Id (U l) (Cert r b a (C (at r b a))) (Pin[X,x0,Agree C].All) =
+          H1.transH (replace (C (at r b a))) Pin[X,x0,Agree C].theorem ;
+      } ;
+      target (i : Input) (b : B) (p : placements i b) : Value i =
+        Entry[i.1,b,p.1].along i.2 p.2 ;
+      Answers (i : Input) (q : Value i) (b : B) : U l =
+        (p : placements i b) -> Id (Value i) (target i b p) q ;
+      module At (C : Table) (b : B) {
+        Row (r : R) : U l = (a : A b (dom r)) -> Cert r b a (C (at r b a)) ;
+        AllPins (r : R) (a : A b (dom r)) : U l =
+          (x : L (dom r)) (p : Id (L (dom r)) (name r b a) x) -> Entry[r,b,a].Agree C x p ;
+        Expanded (r : R) : U l = (a : A b (dom r)) -> AllPins r a ;
+        each (r : R) : Id (U l) (Row r) (Expanded r) =
+          pi-path (A b (dom r)) (\ a -> Cert r b a (C (at r b a))) (AllPins r)
+            (\ a -> Entry[r,b,a].expand C) ;
+        Mid : U l = (r : R) -> Expanded r ;
+        Result : U l = (i : Input) -> Answers i (C i) b ;
+        collect (f : Mid) : Result = \ i p -> f i.1 p.1 i.2 p.2 ;
+        distribute (g : Result) : Mid = \ r a x p -> g (r,x) (a,p) ;
+        reorder : Equiv Mid Result =
+          (collect,qinv Mid Result collect distribute (\ g -> refl g) (\ f -> refl f)) ;
+        theorem : Id (U l) (Conditions C b) Result =
+          H1.transH (pi-path R Row Expanded each) (UL.ua Mid Result reorder) ;
+      } ;
+    } ;
+  } ;
+
+  -- The composition certificate: prefix . q = whole. It does not depend
+  -- on a presentation, so the conditions it gives are shared by all.
+  module Composed
+      (start : (r : R) (b : B) -> A b (dom r) -> K r)
+      (prefix : (r : R) (b : B) (a : A b (dom r)) ->
+        Id (K r) (start r b a) (src r (name r b a)))
+      (whole : (r : R) (b : B) (a : A b (dom r)) ->
+        Id (K r) (start r b a) (tgt r (name r b a))) {
+    Cert : Certificate = \ r b a q ->
+      Id (Id (K r) (start r b a) (tgt r (name r b a))) (transH (prefix r b a) q) (whole r b a) ;
+    module C = With[Cert] ;
+  } ;
+} ;

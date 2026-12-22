@@ -1,0 +1,180 @@
+-- Flat.seg: sections of one layer as maps out of the marked stages
+-- (sst-negative/extra/Flat.seg).
+--
+-- Compare.  Let read : V ~ (W -> Y) and Edge a b ~ pointwise paths
+-- read a = read b o t.  Then the sections of the layer (values a_i : V
+-- with edges a_i -> a_{i+1}) are equivalent to Lim_i (W -> Y), bonding by
+-- t (flatten): first the edges with fixed values (edge = funext o see),
+-- then the values (pi-equiv), by Pins.change.  On a constant section
+-- whose edge reads as happly r, flatten gives the constant family r
+-- (on-repeat): the edge of a constant section matters for higher Y.
+--
+-- Marked.  For a family M of fibres, a cocone path p : b = c acts on maps
+-- M b -> Y by transport, and by path induction the edge is the pointwise
+-- path along subst M p (observe); on the square of a constant y it reads
+-- as refl (pointed).  Layer.theorem: if the constant map Y -> Lim_i (W ->
+-- Y) is an equivalence for the marked stages W = sum_x M (u x) with the
+-- shift t, the layer is good, by two out of three (Contr.three).
+--
+-- Outside.  The same for the constant family trivial = (Y, id).
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ;
+open PiEquiv[l] ; open Toolkit[l] ; open Descent[l] ;
+module E = Equivalences[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+
+module Compare (Y W : U l) (t : W -> W) (V : U l) (read : V -> W -> Y)
+    (er : isEquiv V (W -> Y) read) (Edge : V -> V -> U l)
+    (see : (a b : V) -> Equiv (Edge a b) ((w : W) -> Id Y (read a w) (read b (t w)))) {
+  Values : U l = Nat -> V ;
+  Bonds (a : Values) : U l = (i : Nat) -> Edge (a i) (a (suc i)) ;
+  Sections : U l = (a : Values) * Bonds a ;
+  ValuesW : U l = Nat -> W -> Y ;
+  BondsW (f : ValuesW) : U l =
+    (i : Nat) -> Id (W -> Y) (f i) (\ w -> f (suc i) (t w)) ;
+  Target : U l = LimX (\ i -> W) (\ i -> t) Y ;
+  vertices (a : Values) : ValuesW = \ i -> read (a i) ;
+  vertices-equiv : isEquiv Values ValuesW vertices =
+    pi-equiv Nat (\ i -> V) (\ i -> W -> Y) (\ i -> read) (\ i -> er) ;
+  Path (a b : V) : U l = Id (W -> Y) (read a) (\ w -> read b (t w)) ;
+  Pointwise (a b : V) : U l = (w : W) -> Id Y (read a w) (read b (t w)) ;
+  edge (a b : V) (q : Edge a b) : Path a b =
+    FL.funext W (\ w -> Y) (read a) (\ w -> read b (t w)) ((see a b).1 q) ;
+  funext-equiv (a b : V) :
+      isEquiv (Pointwise a b) (Path a b) (FL.funext W (\ w -> Y) (read a) (\ w -> read b (t w))) =
+    qinv (Pointwise a b) (Path a b)
+      (FL.funext W (\ w -> Y) (read a) (\ w -> read b (t w)))
+      (happly W (\ w -> Y) (read a) (\ w -> read b (t w)))
+      (FL.funext-happly W (\ w -> Y) (read a) (\ w -> read b (t w)))
+      (FL.happly-funext W (\ w -> Y) (read a) (\ w -> read b (t w))) ;
+  edge-equiv (a b : V) : isEquiv (Edge a b) (Path a b) (edge a b) =
+    (E.compose (Edge a b) (Pointwise a b) (Path a b) (see a b)
+      (FL.funext W (\ w -> Y) (read a) (\ w -> read b (t w)), funext-equiv a b)).2 ;
+  bonds (a : Values) (q : Bonds a) : BondsW (vertices a) = \ i -> edge (a i) (a (suc i)) (q i) ;
+  bonds-equiv (a : Values) : isEquiv (Bonds a) (BondsW (vertices a)) (bonds a) =
+    pi-equiv Nat (\ i -> Edge (a i) (a (suc i))) (\ i -> Path (a i) (a (suc i)))
+      (\ i -> edge (a i) (a (suc i))) (\ i -> edge-equiv (a i) (a (suc i))) ;
+  Mid : U l = (a : Values) * BondsW (vertices a) ;
+  to-mid : Equiv Sections Mid =
+    (\ v -> (v.1,bonds v.1 v.2), sigma-map Values Bonds (\ a -> BondsW (vertices a)) bonds bonds-equiv) ;
+  from-mid : Equiv Mid Target =
+    (\ v -> (vertices v.1,v.2), Pins[l].change Values ValuesW (vertices,vertices-equiv) BondsW) ;
+  flatten : Equiv Sections Target = E.compose Sections Mid Target to-mid from-mid ;
+
+  -- If an edge reads as pointwise reflexivity, its image is reflexivity.
+  flat-refl (a : V) (q : Edge a a)
+      (r : Path a a)
+      (p : Id (Pointwise a a) ((see a a).1 q) (happly W (\ w -> Y) (read a) (\ w -> read a (t w)) r)) :
+      Id (Path a a) (edge a a q) r =
+    transH (apH (FL.funext W (\ w -> Y) (read a) (\ w -> read a (t w))) p)
+      (FL.funext-happly W (\ w -> Y) (read a) (\ w -> read a (t w)) r) ;
+
+  repeat (a : V) (q : Edge a a) : Sections = (\ i -> a,\ i -> q) ;
+  on-repeat (a : V) (q : Edge a a) (r : Path a a)
+      (p : Id (Pointwise a a) ((see a a).1 q) (happly W (\ w -> Y) (read a) (\ w -> read a (t w)) r)) :
+      Id Target (flatten.1 (repeat a q)) (\ i -> read a,\ i -> r) =
+    ap (Nat -> Path a a) Target (\ h -> (\ i -> read a,h)) _ _
+      (FL.funext Nat (\ i -> Path a a) (\ i -> edge a a q) (\ i -> r) (\ i -> flat-refl a q r p)) ;
+} ;
+
+-- One edge. A path b = c in the leaf type acts on M by transport.
+-- By path induction the comparison of section edges with pointwise
+-- paths reduces to happly. The same induction computes the comparison
+-- on the square carried by a constant.
+module Marked (Y B : U l) (M : B -> U l) {
+  open Placement[l].Test[Y] ;
+  module P1 = Paths[l+] ;
+  leaf (b : B) : Under = const (M b) ;
+  maps (b : B) : U l = M b -> Y ;
+  line (b c : B) (p : Id B b c) : Id Under (leaf b) (leaf c) = P1.apH leaf p ;
+  Edge (b c : B) (p : Id B b c) (a : maps b) (d : maps c) : U l =
+    Id (maps c) (P1.substH (\ z -> z.1) (line b c p) a) d ;
+  Read (b c : B) (p : Id B b c) (a : maps b) (d : maps c) : U l =
+    (u : M b) -> Id Y (a u) (d (subst B M b c p u)) ;
+  observe (b c : B) (p : Id B b c) (a : maps b) (d : maps c) : Equiv (Edge b c p a d) (Read b c p a d) =
+    idJ B b (\ c1 p1 -> (v : maps c1) -> Equiv (Edge b c1 p1 a v) (Read b c1 p1 a v))
+      (\ v -> (happly (M b) (\ u -> Y) a v, fe @l (M b) (\ u -> Y) a v)) c p d ;
+  value (y : Y) (b : B) : maps b = \ u -> y ;
+  sq (y : Y) (b c : B) (p : Id B b c) : Edge b c p (value y b) (value y c) =
+    square (leaf b) (leaf c) (line b c p) y ;
+  pointed (y : Y) (b c : B) (p : Id B b c) (u : M b) :
+      Id (Id Y y y) ((observe b c p (value y b) (value y c)).1 (sq y b c p) u) (refl y) =
+    idJ B b (\ c1 p1 -> Id (Id Y y y)
+      ((observe b c1 p1 (value y b) (value y c1)).1 (sq y b c1 p1) u) (refl y)) (refl (refl y)) c p ;
+
+  module Layer (D : U l) (m : D -> D) (u : D -> B) (p : (x : D) -> Id B (u x) (u (m x))) {
+    diagram : Cones[l].layer B = (\ i -> D, \ i -> m, \ i -> u, \ i -> p) ;
+    W : U l = (x : D) * M (u x) ;
+    shift (w : W) : W = (m w.1, subst B M (u w.1) (u (m w.1)) (p w.1) w.2) ;
+    V : U l = (x : D) -> maps (u x) ;
+    read (a : V) (w : W) : Y = a w.1 w.2 ;
+    read-equiv : isEquiv V (W -> Y) read =
+      qinv V (W -> Y) read (\ g x v -> g (x,v)) (\ g -> refl g) (\ a -> refl a) ;
+    Local (a b : V) (x : D) : U l = Edge (u x) (u (m x)) (p x) (a x) (b (m x)) ;
+    Edges (a b : V) : U l = (x : D) -> Local a b x ;
+    Here (a b : V) (x : D) : U l = Read (u x) (u (m x)) (p x) (a x) (b (m x)) ;
+    each (a b : V) (x : D) : Equiv (Local a b x) (Here a b x) =
+      observe (u x) (u (m x)) (p x) (a x) (b (m x)) ;
+    All (a b : V) : U l = (w : W) -> Id Y (read a w) (read b (shift w)) ;
+    unc (a b : V) (q : (x : D) -> Here a b x) (w : W) : Id Y (read a w) (read b (shift w)) = q w.1 w.2 ;
+    see (a b : V) : Equiv (Edges a b) (All a b) =
+      E.compose (Edges a b) ((x : D) -> Here a b x) (All a b)
+        ((\ q x -> (each a b x).1 (q x)),pi-equiv D (Local a b) (Here a b) (\ x -> (each a b x).1) (\ x -> (each a b x).2))
+        (unc a b, qinv ((x : D) -> Here a b x) (All a b) (unc a b) (\ g x v -> g (x,v)) (\ g -> refl g) (\ q -> refl q)) ;
+    module C = Compare[Y,W,shift,V,read,read-equiv,Edges,see] ;
+    base (y : Y) : V = \ x -> value y (u x) ;
+    paths (y : Y) : Edges (base y) (base y) = \ x -> sq y (u x) (u (m x)) (p x) ;
+    reads (y : Y) : Id C.Target (C.flatten.1 (C.repeat (base y) (paths y))) (constL (\ i -> W) (\ i -> shift) Y y) =
+      C.on-repeat (base y) (paths y) (refl (\ w -> y))
+        (FL.funext W (\ w -> Id Y y y) _ (\ w -> refl y)
+          (\ w -> pointed y (u w.1) (u (m w.1)) (p w.1) w.2)) ;
+    Desc (t : W -> W) : U l =
+      isEquiv Y (LimX (\ i -> W) (\ i -> t) Y) (constL (\ i -> W) (\ i -> t) Y) ;
+    apply (h : Desc shift) : good (test (suc zero) B M diagram) =
+      Contr[l].three Y C.Sections C.Target (\ y -> C.repeat (base y) (paths y)) C.flatten
+        (constL (\ i -> W) (\ i -> shift) Y,h) reads ;
+    theorem (t : W -> W) (q : (w : W) -> Id W (shift w) (t w)) (h : Desc t) :
+        good (test (suc zero) B M diagram) =
+      apply (subst (W -> W) Desc t shift (symH (FL.funext W (\ w -> W) shift t q)) h) ;
+  } ;
+} ;
+
+-- The outside layer carries the constant family (Y,id). Its edges
+-- are the action of that constant family on the given cocone paths.
+module Outside (Y B : U l) {
+  open Placement[l].Test[Y] ;
+  module P1 = Paths[l+] ;
+  line (b c : B) (p : Id B b c) : Id Under trivial trivial = P1.apH (\ v -> trivial) p ;
+  Edge (b c : B) (p : Id B b c) (a d : Y) : U l =
+    Id Y (P1.substH (\ z -> z.1) (line b c p) a) d ;
+  observe (b c : B) (p : Id B b c) (a d : Y) : Equiv (Edge b c p a d) (Id Y a d) =
+    idJ B b (\ c1 p1 -> Equiv (Edge b c1 p1 a d) (Id Y a d)) (idEquiv (Id Y a d)) c p ;
+  sq (y : Y) (b c : B) (p : Id B b c) : Edge b c p y y = square trivial trivial (line b c p) y ;
+  pointed (y : Y) (b c : B) (p : Id B b c) :
+      Id (Id Y y y) ((observe b c p y y).1 (sq y b c p)) (refl y) =
+    idJ B b (\ c1 p1 -> Id (Id Y y y)
+      ((observe b c1 p1 y y).1 (sq y b c1 p1)) (refl y)) (refl (refl y)) c p ;
+
+  module Layer (D : U l) (m : D -> D) (u : D -> B) (p : (x : D) -> Id B (u x) (u (m x))) {
+    diagram : Cones[l].layer B = (\ i -> D, \ i -> m, \ i -> u, \ i -> p) ;
+    V : U l = D -> Y ;
+    Local (a b : V) (x : D) : U l = Edge (u x) (u (m x)) (p x) (a x) (b (m x)) ;
+    Edges (a b : V) : U l = (x : D) -> Local a b x ;
+    Here (a b : V) (x : D) : U l = Id Y (a x) (b (m x)) ;
+    each (a b : V) (x : D) : Equiv (Local a b x) (Here a b x) =
+      observe (u x) (u (m x)) (p x) (a x) (b (m x)) ;
+    see (a b : V) : Equiv (Edges a b) ((x : D) -> Here a b x) =
+      ((\ q x -> (each a b x).1 (q x)),pi-equiv D (Local a b) (Here a b) (\ x -> (each a b x).1) (\ x -> (each a b x).2)) ;
+    module C = Compare[Y,D,m,V,\ a -> a,(idEquiv V).2,Edges,see] ;
+    base (y : Y) : V = \ x -> y ;
+    paths (y : Y) : Edges (base y) (base y) = \ x -> sq y (u x) (u (m x)) (p x) ;
+    reads (y : Y) : Id C.Target (C.flatten.1 (C.repeat (base y) (paths y))) (constL (\ i -> D) (\ i -> m) Y y) =
+      C.on-repeat (base y) (paths y) (refl (base y))
+        (FL.funext D (\ x -> Id Y y y) _ (\ x -> refl y)
+          (\ x -> pointed y (u x) (u (m x)) (p x))) ;
+    theorem (h : isEquiv Y C.Target (constL (\ i -> D) (\ i -> m) Y)) :
+        good (Fusion[l].fold Under cone (suc zero) B (\ b -> trivial) diagram) =
+      Contr[l].three Y C.Sections C.Target (\ y -> C.repeat (base y) (paths y)) C.flatten
+        (constL (\ i -> D) (\ i -> m) Y,h) reads ;
+  } ;
+} ;

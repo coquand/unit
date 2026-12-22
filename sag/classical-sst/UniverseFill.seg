@@ -1,0 +1,92 @@
+-- UniverseFill.seg. Fix the retained facets. The possible displayed
+-- values above them project equivalently to the first vertex, as does
+-- the first read of the missing facet. Over each such read the horn
+-- is contractible. The upper fibre is this horn with one value of the
+-- missing relation. FreshPair now contracts both relations together.
+level l ;
+open Base ; open FunExtUA[l+] ; open Prelude[l+] ; open Paths[l+] ; open Complement[l+] ;
+module M = DisplayMasks[l] ;
+module O = OrdinalFaces[l+] ;
+module D = DisplayTags[l+] ;
+module E = Equivalences[l+] ;
+module C = Contr[l+] ;
+module FT = FacetTest[l+] ;
+module FF = FreshFacet[l] ;
+
+module Run (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module Ind = DisplayInduction[l].Run[lem,supplied] ;
+  module Fr = Ind.Fr ;
+  module El = Fr.El ;
+  module Sm = DisplaySmall[l].Run[lem,supplied] ;
+  module Tr = FacetTransfer[l].Run[lem,supplied] ;
+  module Stage (n : Nat) {
+    module S = Tr.Step[n,El.point (suc n)] ;
+    module TopCell = S.Last[El.Relation (suc n)] ;
+    x : M.Addr[n] = M.here n ;
+    next : M.Addr[suc n] = M.here (suc n) ;
+    y : M.Addr[n] = M.older n next ;
+    gap : O.Mask n (suc n) = D.gap true n ;
+    module Row (b : El.Row n y) {
+      module N = FT.Numbered[n,S.V.T,S.e,S.V.slot b] ;
+      module T = Ind.Test[n,n,y,true,D.keep true n n,b] ;
+      bd : El.Row n x = El.face n x y gap b ;
+      module Small = Sm.At[n,bd] ;
+      A : U l+ = Small.A ;
+      V : U l+ = Fr.obj n y b ;
+      L : U l+ = Small.L ;
+      d : L -> A = El.read n bd ;
+      module Mp = FF.FMaps[L,A,d] ;
+      down : T.Z -> L = El.restrict n x y gap b ;
+      vertex : Fr.Keeps n x y gap b = Fr.preserves n x y gap (refl (inr tt)) b ;
+      to-first : Equiv A V =
+        E.compose A (Fr.obj n x bd) V Small.e (C.inverse V (Fr.obj n x bd) vertex.1) ;
+      read (z : T.Z) : Id V (to-first.1 (d (down z))) (Fr.view n y b z) =
+        transH (apH vertex.1.2.sec (transH ((Fr.comparison n bd).2 (down z)) (vertex.2 z)))
+          (sec-ret V (Fr.obj n x bd) vertex.1.1 vertex.1.2 (Fr.view n y b z)) ;
+      module Fixed (u : T.Cells) {
+        r (h : T.Total u) : A = d (down h.1) ;
+        evaluate : Equiv (T.Total u) V =
+          ((\ h -> Fr.view n y b h.1), Ind.checkpoints n n (suc zero) y.shape true b u) ;
+        onto : Equiv (T.Total u) A = (r, C.three (T.Total u) A V r to-first evaluate (\ h -> read h.1)) ;
+        H (a : A) : U l+ = (h : T.Total u) * Id A a (r h) ;
+        contract (a : A) : isContr (H a) = C.equiv-contr (T.Total u) A onto a ;
+        mark (a : A) (v : H a) : Mp.Fib a = (down v.1.1,v.2) ;
+      } ;
+      upper (f : N.A) : El.Row (suc n) next = S.G.Psi (b,f) ;
+      B (f : N.A) : U l+ = El.Elements (suc n) next (upper f) ;
+      source (f : N.A) : U l+ = El.First (suc n) (upper f) ;
+      proj (f : N.A) : B f -> source f = El.read (suc n) (upper f) ;
+      module At (f : N.A) {
+        u : T.Cells = (N.parts.1 f).1 ;
+        R : Mp.Functional = (N.parts.1 f).2 ;
+        module Lc = Ind.Local[n,true,upper f] ;
+        module J = Fixed[u] ;
+        module Ov = FacetFibre[l+].Over[A,source f,V,to-first,(Fr.comparison (suc n) (upper f)).1] ;
+        square (z : B f) : Id V ((Fr.comparison (suc n) (upper f)).1.1 (proj f z))
+            (to-first.1 (J.r (Lc.G.theorem.1 z).1)) =
+          transH ((Fr.comparison (suc n) (upper f)).2 z) (symH (read (El.previous n next (upper f) z))) ;
+        module Cut = Ov.Cut[B f,T.Total u,\ h -> R.1 (down h.1),Lc.G.theorem,proj f,J.r,square] ;
+      } ;
+      -- The split is computed on an actual section. Only now do we
+      -- transport the projected slots along the section equation.
+      module Split (f : N.A) (a : A) {
+        module W = FF.FMaps[B f,source f,proj f] ;
+        Fibre (p : N.Remainder * N.Missing) : U l+ =
+          (v : Fixed[p.1].H a) * p.2.1 (Fixed[p.1].mark a v).1 ;
+        theorem (p : N.Remainder * N.Missing) (eq : Id (N.Remainder * N.Missing) (N.parts.1 f) p) :
+            Equiv (W.Fib (At[f].Ov.change.1 a)) (Fibre p) =
+          subst (N.Remainder * N.Missing) (\ t -> Equiv (W.Fib (At[f].Ov.change.1 a)) (Fibre t)) _ _ eq
+            At[f].Cut.At[a].theorem ;
+      } ;
+      module Fill (u : N.Remainder) {
+        put (R : Mp.Functional) : N.A = N.parts.2.sec (u,R) ;
+        module J = Fixed[u] ;
+        module Pair = FF.FreshPair[L,A,d,\ a -> (Small.fibre a).1,\ a -> (Small.fibre a).2,
+          \ R -> B (put R), \ R -> source (put R), \ R -> proj (put R), \ R -> At[put R].Ov.change,
+          J.H,J.contract,J.mark,\ R a -> Split[put R,a].theorem (u,R) (N.parts.2.sec-eq (u,R))] ;
+      } ;
+      theorem : N.Test (\ f -> TopCell.top (b,f)) = \ u -> Fill[u].Pair.theorem ;
+    } ;
+    theorem : S.V.Holds S.e TopCell.top = \ b -> Row[b].theorem ;
+  } ;
+} ;

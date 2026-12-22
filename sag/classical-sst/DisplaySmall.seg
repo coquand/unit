@@ -1,0 +1,62 @@
+-- DisplaySmall.seg. A displayed fibre is small by induction on the
+-- stage. Each new product is indexed by a finite ordinal of masks.
+-- Reduce products over Fin to binary products so that their codes
+-- live one universe lower, including when a mask lives in U l+.
+level l ;
+open Base ; open Logic[l+] ; open Prelude[l+] ; open Paths[l+] ; open Complement[l+] ;
+module M = DisplayMasks[l] ;
+module E = Equivalences[l+] ;
+module C = Contr[l+] ;
+module SP = SigmaPi[l+] ;
+module FL = Axioms[l+].FunExtLemmas[fe @l+] ;
+module O = OrdinalFaces[l+] ;
+Small (A : U l+) : U l+ = (X : U l) * Equiv A X ;
+pull (A B : U l+) (e : Equiv A B) (s : Small B) : Small A = (s.1, E.compose A B s.1 e s.2) ;
+total (A : U l+) (P : A -> U l+) (s : Small A) (f : (x : A) -> Small (P x)) : Small ((x : A) * P x) =
+  ((u : s.1) * (f (s.2.2.sec u)).1,
+   E.compose ((x : A) * P x) ((x : A) * (f x).1) ((u : s.1) * (f (s.2.2.sec u)).1)
+     (SP.sigma-over A A P (\ x -> (f x).1) (idEquiv A) (\ x -> (f x).2))
+     (C.inverse ((u : s.1) * (f (s.2.2.sec u)).1) ((x : A) * (f x).1)
+       (SP.sigma-base s.1 A (C.inverse A s.1 s.2) (\ x -> (f x).1)))) ;
+empty (P : Fin zero -> U l) : Equiv ((i : Fin zero) -> P i) Top =
+  ((\ f -> tt), qinv ((i : Fin zero) -> P i) Top (\ f -> tt) (\ t i -> efq i) (isTop tt)
+    (\ f -> FL.funext (Fin zero) (\ i -> P i) _ f (\ i -> efq i))) ;
+extend (A B : U l+) (s : Small A) (t : Small B) : Small (A * B) =
+  (s.1 * t.1, SP.pair-equiv A B s.1 t.1 s.2 t.2) ;
+product : (n : Nat) (P : Fin n -> U l) -> Small ((i : Fin n) -> P i) = split {
+  zero -> \ P -> (Top, empty P) ;
+  suc n | r -> \ P ->
+    pull ((i : Fin (suc n)) -> P i) (((i : Fin n) -> P (inl i)) * ((t : Top) -> P (inr t)))
+      SP.Plus-Pi[Fin n, Top, \ i -> P i].equiv
+      (extend ((i : Fin n) -> P (inl i)) ((t : Top) -> P (inr t)) (r (\ i -> P (inl i)))
+        (P (inr tt), SP.Top-Pi[\ t -> P (inr t)].equiv)) } ;
+finite (A : U l+) (e : FiniteMaps[l+].Finite A) (P : A -> U l) : Small ((a : A) -> P a) =
+  pull ((a : A) -> P a) ((i : Fin e.1) -> P (e.2.1 i))
+    (SP.pre-equiv (Fin e.1) A e.2 (\ a -> P a)) (product e.1 (\ i -> P (e.2.1 i))) ;
+module Run (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module Fr = FirstReads[l].Run[lem,supplied] ;
+  module El = Fr.El ;
+  module Vi = Fr.Vi ;
+  module N = O.Enumeration[lem] ;
+  small : (q : Nat) (x : M.Addr[q]) (b : El.Row q x) -> Small (El.Elements q x b) = split {
+    zero -> \ x b -> pull (El.Elements zero x b) Vi.Lists[x,b].values Vi.Lists[x,b].initial
+      (product (O.size x.m) Vi.Lists[x,b].at) ;
+    suc q | ih -> \ x b -> pull (El.Elements (suc q) x b)
+      ((z : El.Elements q (M.older q x) (El.old q x b)) * ((t : O.Mask q x.m) -> El.Slot q x b z t))
+      (El.coordinates q x b)
+      (total (El.Elements q (M.older q x) (El.old q x b)) (\ z -> (t : O.Mask q x.m) -> El.Slot q x b z t)
+         (ih (M.older q x) (El.old q x b))
+         (\ z -> finite (O.Mask q x.m) (N.finite q x.m)
+           (\ t -> (El.cell q x b t).1 (El.restrict q (M.here q) (M.older q x) t (El.old q x b) z)))) } ;
+  module At (q : Nat) (b : El.Row q (M.here q)) {
+    L : U l+ = El.Elements q (M.here q) b ;
+    A : U l+ = El.First q b ;
+    e : Equiv A (Fr.obj q (M.here q) b) = (Fr.comparison q b).1 ;
+    module Mp = FreshFacet[l].FMaps[L, A, El.read q b] ;
+    eq (u v : A) : Small (Id A u v) =
+      (Id (Fr.obj q (M.here q) b) (e.1 u) (e.1 v), ap A (Fr.obj q (M.here q) b) e.1 u v,
+        EquivProps[l+].ap-equiv A (Fr.obj q (M.here q) b) e u v) ;
+    fibre (a : A) : Small (Mp.Fib a) =
+      total L (\ z -> Id A a (El.read q b z)) (small q (M.here q) b) (\ z -> eq a (El.read q b z)) ;
+  } ;
+} ;

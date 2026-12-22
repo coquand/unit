@@ -1,0 +1,207 @@
+-- Labelled.seg: labelled sets (Section 2 of negative.tex) and the
+-- operations of Section 6.
+--
+-- Lab X = sum_{A : U} isSet A x (A -> X), for an arbitrary type X of
+-- labels.  A labelled bijection e : |A| ~ |B| with lambda_B o e ~ lambda_A
+-- gives a path A = B (path): by induction on the equivalence (eqind) it
+-- suffices to treat the identity, where the set proofs agree (a
+-- proposition) and the labels agree by function extensionality.
+--
+-- Operations: A + B (disjoint sum) and N A = Nat x A (countably many
+-- copies), with the labels read off the summand and the copy.  The
+-- bijections used in Section 6, all with label homotopies by refl:
+--   comm    A + B = B + A          assoc   (A + B) + C = A + (B + C)
+--   absorb  N A + N A = N A        (N + N ~ N, Hotel.halves)
+--   shift   N A = A + N A          (copy 0 and the copies n+1)
+--   square  N (N A) = N A          (N x N ~ N, Hotel.pairing)
+-- The component of B is Comp B = sum_A ||A = B||; its paths are the paths
+-- of labelled sets (in-comp), and any two of its points are merely equal.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Hotel[l] ;
+module P1 = Paths[l+] ;
+module Pr1 = Prelude[l+] ;
+module Tr1 = Truncation[l+] ;
+module TC1 = TruncationCombinators[l+] ;
+module UAL = Axioms[l].UnivalenceLemmas[univ @l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+
+------------------------------------------------------------------------
+-- sets
+
+isSet-prop (A : U l) : isProp (isSet A) =
+  FL.isProp-Pi A (\ x -> (y : A) -> isProp (Id A x y)) (\ x ->
+    FL.isProp-Pi A (\ y -> isProp (Id A x y)) (\ y -> FL.isProp-isProp (Id A x y))) ;
+
+-- a sum of sets is a set: the code of paths, and local Hedberg
+module SumSet (A B : U l) (sA : isSet A) (sB : isSet B) {
+  code : Plus A B -> Plus A B -> U l = split {
+    inl a -> split { inl a1 -> Id A a a1 ; inr b1 -> Empty } ;
+    inr b -> split { inl a1 -> Empty ; inr b1 -> Id B b b1 } } ;
+  code-prop : (u v : Plus A B) -> isProp (code u v) = split {
+    inl a -> split { inl a1 -> sA a a1 ; inr b1 -> isProp-Empty } ;
+    inr b -> split { inl a1 -> isProp-Empty ; inr b1 -> sB b b1 } } ;
+  code-refl : (u : Plus A B) -> code u u = split {
+    inl a -> refl a ; inr b -> refl b } ;
+  decode : (u v : Plus A B) -> code u v -> Id (Plus A B) u v = split {
+    inl a -> split { inl a1 -> \ p -> apH (\ t -> inl t) p ; inr b1 -> \ e -> efq e } ;
+    inr b -> split { inl a1 -> \ e -> efq e ; inr b1 -> \ p -> apH (\ t -> inr t) p } } ;
+  set : isSet (Plus A B) = \ u ->
+    Hedberg[Plus A B, u, code u, code-prop u, code-refl u, decode u].hedberg ;
+} ;
+
+HSet : U l+ = (A : U l) * isSet A ;
+plus-set (A B : HSet) : HSet = (Plus A.1 B.1, SumSet[A.1, B.1, A.2, B.2].set) ;
+copies-set (A : HSet) : HSet =
+  (Nat * A.1, isSet-Sigma Nat (\ n -> A.1) nat-set (\ n -> A.2)) ;
+
+module Labels (X : U l) {
+  Lab : U l+ = (A : HSet) * (A.1 -> X) ;
+  carrier (A : Lab) : U l = A.1.1 ;
+  label (A : Lab) : carrier A -> X = A.2 ;
+
+  ----------------------------------------------------------------------
+  -- labelled bijections are paths
+
+  Respects (A B : Lab) (f : carrier A -> carrier B) : U l =
+    (a : carrier A) -> Id X (label B (f a)) (label A a) ;
+  LabIso (A B : Lab) : U l = (e : Equiv (carrier A) (carrier B)) * Respects A B e.1 ;
+
+  -- the identity case: same carrier, two set proofs, homotopic labels
+  same (T : U l) (s s' : isSet T) (lam lam' : T -> X)
+    (h : (a : T) -> Id X (lam' a) (lam a)) : Id Lab ((T, s), lam) ((T, s'), lam') =
+    Pr1.trans Lab ((T, s), lam) ((T, s'), lam) ((T, s'), lam')
+      (Pr1.ap (isSet T) Lab (\ t -> ((T, t), lam)) s s' (isSet-prop T s s'))
+      (Pr1.ap (T -> X) Lab (\ f -> ((T, s'), f)) lam lam' (FL.funext T (\ a -> X) lam lam' (\ a -> symH (h a)))) ;
+
+  lpath (A B : Lab) (e : LabIso A B) : Id Lab A B =
+    UAL.eqind (carrier A)
+      (\ T e1 -> (s : isSet T) (lam : T -> X) ->
+         ((a : carrier A) -> Id X (lam (e1.1 a)) (label A a)) -> Id Lab A ((T, s), lam))
+      (\ s lam h -> same (carrier A) A.1.2 s (label A) lam h)
+      (carrier B) e.1 B.1.2 (label B) e.2 ;
+
+  -- a labelled bijection given by a map with a two-sided inverse
+  iso (A B : Lab) (f : carrier A -> carrier B) (g : carrier B -> carrier A)
+    (fg : (b : carrier B) -> Id (carrier B) (f (g b)) b)
+    (gf : (a : carrier A) -> Id (carrier A) (g (f a)) a)
+    (h : Respects A B f) : Id Lab A B =
+    lpath A B ((f, qinv (carrier A) (carrier B) f g fg gf), h) ;
+
+  ----------------------------------------------------------------------
+  -- sums and copies
+
+  cases (A B : Lab) : Plus (carrier A) (carrier B) -> X = split {
+    inl a -> label A a ; inr b -> label B b } ;
+  plus (A B : Lab) : Lab = (plus-set A.1 B.1, cases A B) ;
+  copies (A : Lab) : Lab = (copies-set A.1, \ u -> label A u.2) ;
+
+  -- comm
+  swap (S T : U l) : Plus S T -> Plus T S = split { inl a -> inr a ; inr b -> inl b } ;
+  swap-swap (S T : U l) : (u : Plus S T) -> Id (Plus S T) (swap T S (swap S T u)) u = split {
+    inl a -> refl (inl a) ; inr b -> refl (inr b) } ;
+  swap-respects (A B : Lab) : Respects (plus A B) (plus B A) (swap (carrier A) (carrier B)) = split {
+    inl a -> refl (label A a) ; inr b -> refl (label B b) } ;
+  comm (A B : Lab) : Id Lab (plus A B) (plus B A) =
+    iso (plus A B) (plus B A) (swap (carrier A) (carrier B)) (swap (carrier B) (carrier A))
+      (swap-swap (carrier B) (carrier A)) (swap-swap (carrier A) (carrier B)) (swap-respects A B) ;
+
+  -- assoc
+  module Assoc (A B C : Lab) {
+    S : U l = carrier A ; T : U l = carrier B ; R : U l = carrier C ;
+    toL : Plus S T -> Plus S (Plus T R) = split { inl a -> inl a ; inr b -> inr (inl b) } ;
+    to : Plus (Plus S T) R -> Plus S (Plus T R) = split { inl u -> toL u ; inr c -> inr (inr c) } ;
+    fromR : Plus T R -> Plus (Plus S T) R = split { inl b -> inl (inr b) ; inr c -> inr c } ;
+    from : Plus S (Plus T R) -> Plus (Plus S T) R = split { inl a -> inl (inl a) ; inr v -> fromR v } ;
+    to-fromR : (w : Plus T R) -> Id (Plus S (Plus T R)) (to (fromR w)) (inr w) = split {
+      inl b -> refl (inr (inl b)) ; inr c -> refl (inr (inr c)) } ;
+    to-from : (v : Plus S (Plus T R)) -> Id (Plus S (Plus T R)) (to (from v)) v = split {
+      inl a -> refl (inl a) ; inr v -> to-fromR v } ;
+    from-toL : (w : Plus S T) -> Id (Plus (Plus S T) R) (from (toL w)) (inl w) = split {
+      inl a -> refl (inl (inl a)) ; inr b -> refl (inl (inr b)) } ;
+    from-to : (u : Plus (Plus S T) R) -> Id (Plus (Plus S T) R) (from (to u)) u = split {
+      inl u -> from-toL u ; inr c -> refl (inr c) } ;
+    respectsL : (w : Plus S T) -> Id X (cases A (plus B C) (toL w)) (cases A B w) = split {
+      inl a -> refl (label A a) ; inr b -> refl (label B b) } ;
+    respects : Respects (plus (plus A B) C) (plus A (plus B C)) to = split {
+      inl u -> respectsL u ; inr c -> refl (label C c) } ;
+    eq : Id Lab (plus (plus A B) C) (plus A (plus B C)) =
+      iso (plus (plus A B) C) (plus A (plus B C)) to from to-from from-to respects ;
+  } ;
+  assoc (A B C : Lab) : Id Lab (plus (plus A B) C) (plus A (plus B C)) = Assoc[A, B, C].eq ;
+
+  -- absorb: N A + N A = N A
+  module Absorb (A : Lab) {
+    S : U l = carrier A ;
+    to : Plus (Nat * S) (Nat * S) -> Nat * S = split {
+      inl u -> (merge (inl u.1), u.2) ; inr u -> (merge (inr u.1), u.2) } ;
+    side (a : S) : Plus Nat Nat -> Plus (Nat * S) (Nat * S) = split {
+      inl n -> inl (n, a) ; inr n -> inr (n, a) } ;
+    from (v : Nat * S) : Plus (Nat * S) (Nat * S) = side v.2 (parity v.1) ;
+    to-side (a : S) : (w : Plus Nat Nat) -> Id (Nat * S) (to (side a w)) (merge w, a) = split {
+      inl n -> refl (merge (inl n), a) ; inr n -> refl (merge (inr n), a) } ;
+    to-from (v : Nat * S) : Id (Nat * S) (to (from v)) v =
+      transH (to-side v.2 (parity v.1)) (apH (\ k -> (k, v.2)) (merge-parity v.1)) ;
+    from-to : (u : Plus (Nat * S) (Nat * S)) -> Id (Plus (Nat * S) (Nat * S)) (from (to u)) u = split {
+      inl u -> apH (side u.2) (parity-merge (inl u.1)) ;
+      inr u -> apH (side u.2) (parity-merge (inr u.1)) } ;
+    respects : Respects (plus (copies A) (copies A)) (copies A) to = split {
+      inl u -> refl (label A u.2) ; inr u -> refl (label A u.2) } ;
+    eq : Id Lab (plus (copies A) (copies A)) (copies A) =
+      iso (plus (copies A) (copies A)) (copies A) to from to-from from-to respects ;
+  } ;
+  absorb (A : Lab) : Id Lab (plus (copies A) (copies A)) (copies A) = Absorb[A].eq ;
+
+  -- shift: N A = A + N A
+  module Shift (A : Lab) {
+    S : U l = carrier A ;
+    at (a : S) : Nat -> Plus S (Nat * S) = split { zero -> inl a ; suc n -> inr (n, a) } ;
+    to (u : Nat * S) : Plus S (Nat * S) = at u.2 u.1 ;
+    from : Plus S (Nat * S) -> Nat * S = split { inl a -> (zero, a) ; inr u -> (suc u.1, u.2) } ;
+    to-from : (v : Plus S (Nat * S)) -> Id (Plus S (Nat * S)) (to (from v)) v = split {
+      inl a -> refl (inl a) ; inr u -> refl (inr u) } ;
+    from-at (a : S) : (n : Nat) -> Id (Nat * S) (from (at a n)) (n, a) = split {
+      zero -> refl (zero, a) ; suc n -> refl (suc n, a) } ;
+    respects-at (a : S) : (n : Nat) -> Id X (cases A (copies A) (at a n)) (label A a) = split {
+      zero -> refl (label A a) ; suc n -> refl (label A a) } ;
+    eq : Id Lab (copies A) (plus A (copies A)) =
+      iso (copies A) (plus A (copies A)) to from to-from (\ u -> from-at u.2 u.1)
+        (\ u -> respects-at u.2 u.1) ;
+  } ;
+  shift (A : Lab) : Id Lab (copies A) (plus A (copies A)) = Shift[A].eq ;
+
+  -- square: N (N A) = N A
+  module Square (A : Lab) {
+    S : U l = carrier A ;
+    to (u : Nat * (Nat * S)) : Nat * S = (pair (u.1, u.2.1), u.2.2) ;
+    from (v : Nat * S) : Nat * (Nat * S) = ((unpair v.1).1, ((unpair v.1).2, v.2)) ;
+    to-from (v : Nat * S) : Id (Nat * S) (to (from v)) v = apH (\ k -> (k, v.2)) (pair-unpair v.1) ;
+    from-to (u : Nat * (Nat * S)) : Id (Nat * (Nat * S)) (from (to u)) u =
+      apH (\ x -> (x.1, (x.2, u.2.2))) (unpair-pair (u.1, u.2.1)) ;
+    eq : Id Lab (copies (copies A)) (copies A) =
+      iso (copies (copies A)) (copies A) to from to-from from-to (\ u -> refl (label A u.2.2)) ;
+  } ;
+  square (A : Lab) : Id Lab (copies (copies A)) (copies A) = Square[A].eq ;
+
+  ----------------------------------------------------------------------
+  -- components
+
+  Merely (A B : Lab) : U l+ = Tr1.Trunc[Id Lab A B].carrier ;
+  Comp (B : Lab) : U l+ = (A : Lab) * Merely A B ;
+  in-comp (B : Lab) (x y : Comp B) (p : Id Lab x.1 y.1) : Id (Comp B) x y =
+    Pr1.Sigma-eq Lab (\ A -> Merely A B) x.1 y.1 x.2 y.2 p Tr1.Trunc[Id Lab y.1 B].proposition ;
+  comp-conn (B : Lab) (x y : Comp B) : Tr1.Trunc[Id (Comp B) x y].carrier =
+    TC1.map2 (Id Lab x.1 B) (Id Lab y.1 B) (Id (Comp B) x y)
+      (\ p q -> in-comp B x y (P1.transH p (P1.symH q))) x.2 y.2 ;
+  -- a map of labelled sets which merely fixes B preserves its component
+  merely-ap (B : Lab) (f : Lab -> Lab) (fB : Merely (f B) B) (A : Lab) (t : Merely A B) : Merely (f A) B =
+    TC1.map2 (Id Lab A B) (Id Lab (f B) B) (Id Lab (f A) B)
+      (\ p q -> P1.transH (P1.apH f p) q) t fB ;
+  on-comp (B : Lab) (f : Lab -> Lab) (fB : Merely (f B) B) (x : Comp B) : Comp B =
+    (f x.1, merely-ap B f fB x.1 x.2) ;
+  merely-ap2 (B : Lab) (f : Lab -> Lab -> Lab) (fB : Merely (f B B) B) (A A' : Lab)
+    (t : Merely A B) (t' : Merely A' B) : Merely (f A A') B =
+    TC1.bind2 (Id Lab A B) (Id Lab A' B) (Id Lab (f A A') B)
+      (\ p q -> merely-ap B (f A) (merely-ap B (\ C -> f C B) fB A t) A' (Tr1.Trunc[Id Lab A' B].inc q)) t t' ;
+  on-comp2 (B : Lab) (f : Lab -> Lab -> Lab) (fB : Merely (f B B) B) (x y : Comp B) : Comp B =
+    (f x.1 y.1, merely-ap2 B f fB x.1 y.1 x.2 y.2) ;
+} ;

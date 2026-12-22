@@ -1,0 +1,144 @@
+-- LayerLink.seg. Build refinements under common or additional layers.
+--
+-- For a common layer pull the right section back onto the shared diagram
+-- and apply the comparison at each leg. Renew the diagram with the pairs
+-- of legs and their certificates. LayerPull identifies its projections
+-- with the two renewed layers, including the edge paths.
+--
+-- For an extra layer on the left the right presentation is fixed.
+-- Every leg uses the same right section, and the same induction applies.
+level l ;
+open Base ; open Cones[l] ; open Refine[l] ;
+module L = LayerPull[l] ;
+module F = Fusion[l] ;
+
+module High = Paths[l++] ;
+
+-- A common diagram with two maps from its legs.
+record Shared (S : Relation) (m n : Nat) (B : U l+) (u : layer (T m B)) (v : layer (T n B)) {
+  X : U l+ ;
+  a : X -> T m B ;
+  b : X -> T n B ;
+  w : layer X ;
+  legs (x : X) : S m n B (a x) (b x) ;
+  left : Id (layer (T m B)) (F.push X (T m B) a w) u ;
+  right : Id (layer (T n B)) (F.push X (T n B) b w) v ;
+} ;
+shared (S : Relation) : Relation = split {
+  zero -> \ n B u v -> Empty ;
+  suc m -> split {
+    zero -> \ B u v -> Empty ;
+    suc n -> \ B u v -> Shared[S,m,n,B,u,v] } } ;
+
+module Both (S : Relation)
+    (m n : Nat) (B X : U l+) (a : X -> T m B) (b : X -> T n B) (w : layer X)
+    (h : (x : X) -> Step S m n B (a x) (b x))
+    (Q : B -> U l) (s : Sec (suc n) B Q (F.push X (T n B) b w)) {
+  module Right = L.Back[X,T n B,b,Sec n B Q] ;
+  module R = Right.At[w,s] ;
+  module D = L.Family[X,Right.Q] ;
+  give (x : X) (q : Right.Q x) : Sec m B Q (a x) = (h x Q q).1 ;
+  module Left = D.Forward[T m B,a,Sec m B Q,give] ;
+  t : Sec (suc m) B Q (F.push X (T m B) a w) = Left.send w R.pull ;
+  module After (k : Nat) (Y : U l+) (f : (z : B) -> Q z -> T k Y) {
+    module A = Left.Apply[T (add m k) Y,renew m k B Y Q f] ;
+    module C = Right.D.Apply[T (add n k) Y,renew n k B Y Q f] ;
+    each (p : D.Pair) : S (add m k) (add n k) Y (A.read p) (C.read p) =
+      (h p.1 Q p.2).2 k Y f ;
+    theorem : shared S (suc (add m k)) (suc (add n k)) Y
+        (renew (suc m) k B Y Q f (F.push X (T m B) a w) t)
+        (renew (suc n) k B Y Q f (F.push X (T n B) b w) s) =
+      new Shared[S,add m k,add n k,Y,_,_,X := D.Pair,a := A.read,b := C.read,
+        w := D.decorate w R.pull,legs := each,
+        left := A.theorem w R.pull,right := R.theorem (T (add n k) Y) (renew n k B Y Q f)] ;
+  } ;
+} ;
+
+module SameDiagram (S : Relation) (cl : Closed S) (m n : Nat) (B : U l+)
+    (u : layer (T m B)) (v : layer (T n B)) (z : Shared[S,m,n,B,u,v]) {
+  h (x : z.X) : Step S m n B (z.a x) (z.b x) = cl m n B (z.a x) (z.b x) (z.legs x) ;
+  left : layer (T m B) = F.push z.X (T m B) z.a z.w ;
+  right : layer (T n B) = F.push z.X (T n B) z.b z.w ;
+  step : Step (shared S) (suc m) (suc n) B left right = \ Q s ->
+    (Both[S,m,n,B,z.X,z.a,z.b,z.w,h,Q,s].t,\ k Y f ->
+      Both[S,m,n,B,z.X,z.a,z.b,z.w,h,Q,s].After[k,Y,f].theorem) ;
+  theorem : Step (shared S) (suc m) (suc n) B u v =
+    High.substH (\ y -> Step (shared S) (suc m) (suc n) B u y) z.right
+      (High.substH (\ x -> Step (shared S) (suc m) (suc n) B x right) z.left step) ;
+} ;
+
+shared-closed (S : Relation) (cl : Closed S) : Closed (shared S) = split {
+  zero -> \ n B u v -> split { } ;
+  suc m -> split {
+    zero -> \ B u v -> split { } ;
+    suc n -> \ B u v z -> SameDiagram[S,cl,m,n,B,u,v,z].theorem } } ;
+
+module Common (m n : Nat) (B X : U l+) (a : X -> T m B) (b : X -> T n B) (w : layer X)
+    (d : (x : X) -> Link[m,n,B,a x,b x]) {
+  module U0 = Union[X,m,n,B,a,b,d] ;
+  left : layer (T m B) = F.push X (T m B) a w ;
+  right : layer (T n B) = F.push X (T n B) b w ;
+  witness : Shared[U0.rel,m,n,B,left,right] = new Shared[U0.rel,m,n,B,left,right,
+    X := X,a := a,b := b,w := w,legs := U0.here,left := refl left,right := refl right] ;
+  theorem : Link[suc m,suc n,B,left,right] = new Link[suc m,suc n,B,left,right,
+    rel := shared U0.rel,closed := shared-closed U0.rel U0.closed,here := witness] ;
+} ;
+
+-- A new layer on the left over a fixed right endpoint.
+record Added (S : Relation) (m n : Nat) (B : U l+) (u : layer (T m B)) (v : T n B) {
+  X : U l+ ;
+  a : X -> T m B ;
+  w : layer X ;
+  legs (x : X) : S m n B (a x) v ;
+  left : Id (layer (T m B)) (F.push X (T m B) a w) u ;
+} ;
+added (S : Relation) : Relation = split {
+  zero -> \ n B u v -> Empty ;
+  suc m -> \ n B u v -> Added[S,m,n,B,u,v] } ;
+
+module More (S : Relation)
+    (m n : Nat) (B X : U l+) (a : X -> T m B) (v : T n B) (w : layer X)
+    (h : (x : X) -> Step S m n B (a x) v)
+    (Q : B -> U l) (s : Sec n B Q v) {
+  unit (x : X) : U l = Top ;
+  module D = L.Family[X,unit] ;
+  give (x : X) (q : Top) : Sec m B Q (a x) = (h x Q s).1 ;
+  module Left = D.Forward[T m B,a,Sec m B Q,give] ;
+  trivial : sections X unit w = SectionPaths[l].lift X unit (\ x -> tt) w ;
+  t : Sec (suc m) B Q (F.push X (T m B) a w) = Left.send w trivial ;
+  module After (k : Nat) (Y : U l+) (f : (z : B) -> Q z -> T k Y) {
+    module A = Left.Apply[T (add m k) Y,renew m k B Y Q f] ;
+    target : T (add n k) Y = renew n k B Y Q f v s ;
+    each (p : D.Pair) : S (add m k) (add n k) Y (A.read p) target =
+      (h p.1 Q s).2 k Y f ;
+    theorem : added S (suc (add m k)) (add n k) Y
+        (renew (suc m) k B Y Q f (F.push X (T m B) a w) t) target =
+      new Added[S,add m k,add n k,Y,_,target,X := D.Pair,a := A.read,w := D.decorate w trivial,
+        legs := each,left := A.theorem w trivial] ;
+  } ;
+} ;
+
+module ExtraDiagram (S : Relation) (cl : Closed S) (m n : Nat) (B : U l+)
+    (u : layer (T m B)) (v : T n B) (z : Added[S,m,n,B,u,v]) {
+  h (x : z.X) : Step S m n B (z.a x) v = cl m n B (z.a x) v (z.legs x) ;
+  left : layer (T m B) = F.push z.X (T m B) z.a z.w ;
+  step : Step (added S) (suc m) n B left v = \ Q s ->
+    (More[S,m,n,B,z.X,z.a,v,z.w,h,Q,s].t,\ k Y f ->
+      More[S,m,n,B,z.X,z.a,v,z.w,h,Q,s].After[k,Y,f].theorem) ;
+  theorem : Step (added S) (suc m) n B u v =
+    High.substH (\ x -> Step (added S) (suc m) n B x v) z.left step ;
+} ;
+
+added-closed (S : Relation) (cl : Closed S) : Closed (added S) = split {
+  zero -> \ n B u v -> split { } ;
+  suc m -> \ n B u v z -> ExtraDiagram[S,cl,m,n,B,u,v,z].theorem } ;
+
+module Extra (m n : Nat) (B X : U l+) (a : X -> T m B) (v : T n B) (w : layer X)
+    (d : (x : X) -> Link[m,n,B,a x,v]) {
+  module U0 = Union[X,m,n,B,a,\ x -> v,d] ;
+  left : layer (T m B) = F.push X (T m B) a w ;
+  witness : Added[U0.rel,m,n,B,left,v] = new Added[U0.rel,m,n,B,left,v,
+    X := X,a := a,w := w,legs := U0.here,left := refl left] ;
+  theorem : Link[suc m,n,B,left,v] = new Link[suc m,n,B,left,v,
+    rel := added U0.rel,closed := added-closed U0.rel U0.closed,here := witness] ;
+} ;

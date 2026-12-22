@@ -1,0 +1,125 @@
+-- Hotel.seg: the bijections of the natural numbers used for the labelled
+-- sets of Section 6 of negative.tex.
+--
+--  * Nat is a set with decidable equality (code eqN, Hedberg).
+--  * N + N ~ N: merge sends inl n to 2n and inr n to 2n+1.  Its inverse
+--    parity is defined by recursion, parity (n+1) = flip (parity n), where
+--    flip (inl n) = inr n and flip (inr n) = inl (n+1); merge o flip = suc.
+--  * N x N ~ N (Cantor): pair (a, b) = tri (a + b) + b.  Its inverse
+--    unpair n = next^n (0, 0) walks the diagonals, next (0, b) = (b+1, 0)
+--    and next (a+1, b) = (a, b+1); pair o next = suc.  For unpair o pair
+--    one goes down a diagonal: (a, b) is reached from (a+b, 0), and
+--    (k+1, 0) from (0, k).
+--  * N \ {k} ~ N: punch k closes the gap at k, unpunch k opens it.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ;
+open Approximation[l] ;
+
+------------------------------------------------------------------------
+-- equality of naturals
+
+EqN (n k : Nat) : U l = bool-code (eqN n k) ;
+code-prop : (b : Bool) -> isProp (bool-code b) = split {
+  true -> isTop ; false -> isProp-Empty } ;
+eqn-refl : (n : Nat) -> EqN n n = split { zero -> tt ; suc n | r -> r } ;
+decode : (n k : Nat) -> EqN n k -> Id Nat n k = split {
+  zero -> split { zero -> \ e -> refl zero ; suc k -> \ e -> efq e } ;
+  suc n | r -> split { zero -> \ e -> efq e ; suc k -> \ e -> apH (\ t -> suc t) (r k e) } } ;
+encode (n k : Nat) (p : Id Nat n k) : EqN n k = substH (EqN n) p (eqn-refl n) ;
+nat-set : isSet Nat = \ n ->
+  Hedberg[Nat, n, EqN n, \ k -> code-prop (eqN n k), eqn-refl n, decode n].hedberg ;
+nat-dec-suc (n k : Nat) : Dec (Id Nat n k) -> Dec (Id Nat (suc n) (suc k)) = split {
+  inl p -> inl (apH (\ t -> suc t) p) ;
+  inr np -> inr (\ q -> np (decode n k (encode (suc n) (suc k) q))) } ;
+nat-dec : (n k : Nat) -> Dec (Id Nat n k) = split {
+  zero -> split { zero -> inl (refl zero) ; suc k -> inr (encode zero (suc k)) } ;
+  suc n | r -> split {
+    zero -> inr (encode (suc n) zero) ;
+    suc k -> nat-dec-suc n k (r k) } } ;
+
+------------------------------------------------------------------------
+-- N + N ~ N
+
+double : Nat -> Nat = split { zero -> zero ; suc n | r -> suc (suc r) } ;
+merge : Plus Nat Nat -> Nat = split { inl n -> double n ; inr n -> suc (double n) } ;
+flip : Plus Nat Nat -> Plus Nat Nat = split { inl n -> inr n ; inr n -> inl (suc n) } ;
+parity : Nat -> Plus Nat Nat = split { zero -> inl zero ; suc n | r -> flip r } ;
+
+merge-flip : (u : Plus Nat Nat) -> Id Nat (merge (flip u)) (suc (merge u)) = split {
+  inl n -> refl (suc (double n)) ; inr n -> refl (suc (suc (double n))) } ;
+merge-parity : (n : Nat) -> Id Nat (merge (parity n)) n = split {
+  zero -> refl zero ;
+  suc n | r -> transH (merge-flip (parity n)) (apH (\ t -> suc t) r) } ;
+parity-double : (n : Nat) -> Id (Plus Nat Nat) (parity (double n)) (inl n) = split {
+  zero -> refl (inl zero) ;
+  suc n | r -> apH (\ u -> flip (flip u)) r } ;
+parity-merge : (u : Plus Nat Nat) -> Id (Plus Nat Nat) (parity (merge u)) u = split {
+  inl n -> parity-double n ;
+  inr n -> apH flip (parity-double n) } ;
+halves : Equiv (Plus Nat Nat) Nat =
+  (merge, qinv (Plus Nat Nat) Nat merge parity merge-parity parity-merge) ;
+
+------------------------------------------------------------------------
+-- N x N ~ N
+
+nextAt (b : Nat) : Nat -> Nat * Nat = split { zero -> (suc b, zero) ; suc a -> (a, suc b) } ;
+next (x : Nat * Nat) : Nat * Nat = nextAt x.2 x.1 ;
+unpair : Nat -> Nat * Nat = split { zero -> (zero, zero) ; suc n | r -> next r } ;
+tri : Nat -> Nat = split { zero -> zero ; suc k | r -> suc (plus r k) } ;
+pair (x : Nat * Nat) : Nat = plus (tri (plus x.1 x.2)) x.2 ;
+
+plus-suc-l (a : Nat) : (b : Nat) -> Id Nat (plus (suc a) b) (suc (plus a b)) = split {
+  zero -> refl (suc a) ; suc b | r -> apH (\ t -> suc t) r } ;
+plus-zero-l : (b : Nat) -> Id Nat (plus zero b) b = split {
+  zero -> refl zero ; suc b | r -> apH (\ t -> suc t) r } ;
+
+-- pair o next = suc
+pair-next-at (b : Nat) : (a : Nat) -> Id Nat (pair (nextAt b a)) (suc (pair (a, b))) = split {
+  zero -> apH (\ t -> suc (plus (tri t) b)) (symH (plus-zero-l b)) ;
+  suc a -> apH (\ t -> suc (plus (tri t) b)) (symH (plus-suc-l a b)) } ;
+pair-unpair : (n : Nat) -> Id Nat (pair (unpair n)) n = split {
+  zero -> refl zero ;
+  suc n | r -> transH (pair-next-at (unpair n).2 (unpair n).1) (apH (\ t -> suc t) r) } ;
+
+-- unpair o pair = id, down the diagonals
+Q (x : Nat * Nat) : U l = Id (Nat * Nat) (unpair (pair x)) x ;
+step-b (a b : Nat) (q : Q (suc a, b)) : Q (a, suc b) =
+  transH (apH unpair (pair-next-at b (suc a))) (apH next q) ;
+step-a (a : Nat) (q : Q (zero, a)) : Q (suc a, zero) =
+  transH (apH unpair (pair-next-at a zero)) (apH next q) ;
+down : (b a : Nat) -> Q (plus a b, zero) -> Q (a, b) = split {
+  zero -> \ a q -> q ;
+  suc b | r -> \ a q -> step-b a b (r (suc a) (substH (\ t -> Q (t, zero)) (symH (plus-suc-l a b)) q)) } ;
+column : (k : Nat) -> Q (k, zero) = split {
+  zero -> refl (zero, zero) ;
+  suc k | r -> step-a k (down k zero (substH (\ t -> Q (t, zero)) (symH (plus-zero-l k)) r)) } ;
+unpair-pair (x : Nat * Nat) : Q x = down x.2 x.1 (column (plus x.1 x.2)) ;
+pairing : Equiv (Nat * Nat) Nat =
+  (pair, qinv (Nat * Nat) Nat pair unpair pair-unpair unpair-pair) ;
+
+------------------------------------------------------------------------
+-- N \ {k} ~ N: punch k k' closes the gap at k, unpunch k opens it
+
+punch : (k k' : Nat) -> Not (Id Nat k k') -> Nat = split {
+  zero -> split { zero -> \ ne -> efq (ne (refl zero)) ; suc k' -> \ ne -> k' } ;
+  suc k | r -> split {
+    zero -> \ ne -> zero ;
+    suc k' -> \ ne -> suc (r k' (\ q -> ne (apH (\ t -> suc t) q))) } } ;
+unpunch : (k k'' : Nat) -> Nat = split {
+  zero -> \ k'' -> suc k'' ;
+  suc k | r -> split { zero -> zero ; suc k'' -> suc (r k'') } } ;
+unpunch-ne : (k k'' : Nat) -> Not (Id Nat k (unpunch k k'')) = split {
+  zero -> \ k'' -> encode zero (suc k'') ;
+  suc k | r -> split {
+    zero -> encode (suc k) zero ;
+    suc k'' -> \ q -> r k'' (decode k (unpunch k k'') (encode (suc k) (suc (unpunch k k'')) q)) } } ;
+punch-unpunch : (k k'' : Nat) (ne : Not (Id Nat k (unpunch k k''))) -> Id Nat (punch k (unpunch k k'') ne) k'' = split {
+  zero -> \ k'' ne -> refl k'' ;
+  suc k | r -> split {
+    zero -> \ ne -> refl zero ;
+    suc k'' -> \ ne -> apH (\ t -> suc t) (r k'' (\ q -> ne (apH (\ t -> suc t) q))) } } ;
+unpunch-punch : (k k' : Nat) (ne : Not (Id Nat k k')) -> Id Nat (unpunch k (punch k k' ne)) k' = split {
+  zero -> split { zero -> \ ne -> efq (ne (refl zero)) ; suc k' -> \ ne -> refl (suc k') } ;
+  suc k | r -> split {
+    zero -> \ ne -> refl zero ;
+    suc k' -> \ ne -> apH (\ t -> suc t) (r k' (\ q -> ne (apH (\ t -> suc t) q))) } } ;

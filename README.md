@@ -10,6 +10,22 @@ records and recursion.
 
 ## Featured developments
 
+### The universe as a complete semi-Segal category
+
+[Mathematical account (PDF)](doc/sst-universe.pdf) · [LaTeX source](doc/sst-universe.tex) · [Main theorem](sag/classical-sst/Main.seg) · [Proof guide](sag/classical-sst/README.txt)
+
+The vertices are small types, the edges are functions, and a triangle
+with edges `f`, `h`, `g` is a path `g ∘ f = h`. The
+[horn-filling argument](sag/classical-sst/UniverseFill.seg) gives the
+[Segal condition in every dimension](sag/classical-sst/ColumnsUniverse.seg).
+Univalence gives completeness. The construction also exhibits a hom type
+that is not a set.
+
+The proof assumes univalence, replacement, choice for sets and set covers.
+It constructs semi-simplicial types with type-valued fillers using inverse
+limits of sections, without sequential colimits or other higher inductive
+types. Run `./segc sag/classical-sst all` to check the 135 modules.
+
 ### Normalisation and telescope embeddings
 
 [Mathematical account (PDF)](doc/cocan1-embeddings.pdf)

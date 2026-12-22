@@ -1,0 +1,149 @@
+-- FiniteMaps.seg. Enumerate the maps between two finite sets that
+-- satisfy a decidable propositional condition.
+--
+-- Concatenate two enumerations by identifying Fin (n+m) with
+-- Fin n + Fin m. A dependent sum over Fin n is then enumerated by
+-- successively appending the last fibre. A map out of Fin (n+1)
+-- consists of a map on Fin n and a last value. Finally enumerate
+-- the subtype by giving each map a fibre of size zero or one.
+-- The resulting enumeration is actual data, with no truncation.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Complement[l] ;
+module E = Equivalences[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module L = Labelled[l].Labels[Top] ;
+module N = Approximation[l] ;
+
+Finite (A : U l) : U l = (n : Nat) * Equiv (Fin n) A ;
+count (A : U l) (a : Finite A) : Nat = a.1 ;
+enum (A : U l) (a : Finite A) : Equiv (Fin (count A a)) A = a.2 ;
+value (A : U l) (a : Finite A) : Fin (count A a) -> A = (enum A a).1 ;
+standard (n : Nat) : Finite (Fin n) = (n,idEquiv (Fin n)) ;
+transfer (A B : U l) (e : Equiv A B) (a : Finite A) : Finite B =
+  (a.1,E.compose (Fin a.1) A B a.2 e) ;
+
+-- Empty and singleton fibres.
+none (A : U l) (no : A -> Empty) : Finite A =
+  (zero,absurd A,qinv Empty A (absurd A) no (\ a -> efq (no a)) (\ u -> efq u)) ;
+one-index : Fin (suc zero) = inr tt ;
+unique-index : (i : Fin (suc zero)) -> Id (Fin (suc zero)) one-index i = split {
+  inl e -> efq e ; inr t -> apH (\ z -> inr z) (isTop tt t) } ;
+one (A : U l) (a : A) (p : isProp A) : Finite A =
+  (suc zero,(\ i -> a),qinv (Fin (suc zero)) A (\ i -> a) (\ u -> one-index) (p a) unique-index) ;
+decided (P : U l) (prop : isProp P) : Dec P -> Finite P = split {
+  inl u -> one P u prop ; inr no -> none P no } ;
+
+-- A pair of equivalences gives one on disjoint sums.
+map-plus (A B C D : U l) (f : A -> C) (g : B -> D) : Plus A B -> Plus C D = split {
+  inl a -> inl (f a) ; inr b -> inr (g b) } ;
+plus-law (A B C D : U l) (f : A -> C) (g : B -> D) (r : C -> A) (s : D -> B)
+    (u : (a : A) -> Id A (r (f a)) a) (v : (b : B) -> Id B (s (g b)) b) :
+    (x : Plus A B) -> Id (Plus A B) (map-plus C D A B r s (map-plus A B C D f g x)) x = split {
+  inl a -> apH (\ t -> inl t) (u a) ; inr b -> apH (\ t -> inr t) (v b) } ;
+plus-equiv (A B C D : U l) (f : Equiv A C) (g : Equiv B D) : Equiv (Plus A B) (Plus C D) =
+  (map-plus A B C D f.1 g.1,
+   qinv (Plus A B) (Plus C D) (map-plus A B C D f.1 g.1) (map-plus C D A B f.2.sec g.2.sec)
+     (plus-law C D A B f.2.sec g.2.sec f.1 g.1 f.2.sec-eq g.2.sec-eq)
+     (plus-law A B C D f.1 g.1 f.2.sec g.2.sec (sec-ret A C f.1 f.2) (sec-ret B D g.1 g.2))) ;
+
+-- Fin (n+m) is the concatenation of the two standard enumerations.
+-- Reuse the carrier associator of Labelled, with labels in Top.
+finite-set (n : Nat) : L.Lab = ((Fin n,fin-set n),\ i -> tt) ;
+unit-set : L.Lab = ((Top,prop-to-set Top isTop),\ i -> tt) ;
+module Append (n : Nat) {
+  back : Plus (Fin n) Empty -> Fin n = split {
+    inl i -> i ; inr e -> efq e } ;
+  back-law : (x : Plus (Fin n) Empty) -> Id (Plus (Fin n) Empty) (inl (back x)) x = split {
+    inl i -> refl (inl i) ; inr e -> efq e } ;
+  empty : Equiv (Fin n) (Plus (Fin n) Empty) =
+    ((\ i -> inl i),qinv (Fin n) (Plus (Fin n) Empty) (\ i -> inl i) back back-law (\ i -> refl i)) ;
+  module Step (m : Nat) {
+    module A = L.Assoc[finite-set n,finite-set m,unit-set] ;
+    assoc : Equiv (Plus (Plus (Fin n) (Fin m)) Top) (Plus (Fin n) (Fin (suc m))) =
+      (A.to,qinv (Plus (Plus (Fin n) (Fin m)) Top) (Plus (Fin n) (Fin (suc m)))
+        A.to A.from A.to-from A.from-to) ;
+    extend (e : Equiv (Fin (N.plus n m)) (Plus (Fin n) (Fin m))) :
+        Equiv (Fin (N.plus n (suc m))) (Plus (Fin n) (Fin (suc m))) =
+      E.compose (Fin (N.plus n (suc m))) (Plus (Plus (Fin n) (Fin m)) Top) (Plus (Fin n) (Fin (suc m)))
+        (plus-equiv (Fin (N.plus n m)) Top (Plus (Fin n) (Fin m)) Top e (idEquiv Top)) assoc ;
+  } ;
+  equiv : (m : Nat) -> Equiv (Fin (N.plus n m)) (Plus (Fin n) (Fin m)) = split {
+    zero -> empty ; suc m | r -> Step[m].extend r } ;
+} ;
+
+append (A B : U l) (a : Finite A) (b : Finite B) : Finite (Plus A B) =
+  (N.plus a.1 b.1, E.compose (Fin (N.plus a.1 b.1)) (Plus (Fin a.1) (Fin b.1)) (Plus A B)
+    (Append[a.1].equiv b.1) (plus-equiv (Fin a.1) (Fin b.1) A B a.2 b.2)) ;
+
+-- Separate the last fibre of a dependent sum.
+module Last (n : Nat) (P : Fin (suc n) -> U l) {
+  Before (i : Fin n) : U l = P (inl i) ;
+  LastFibre : U l = P (inr tt) ;
+  First : U l = (i : Fin n) * Before i ;
+  Total : U l = (i : Fin (suc n)) * P i ;
+  join : Plus First LastFibre -> Total = split {
+    inl v -> (inl v.1,v.2) ; inr a -> (inr tt,a) } ;
+  last : (t : Top) -> P (inr t) -> LastFibre = split { tt -> \ a -> a } ;
+  separate : (i : Fin (suc n)) -> P i -> Plus First LastFibre = split {
+    inl j -> \ a -> inl (j,a) ; inr t -> \ a -> inr (last t a) } ;
+  cut (v : Total) : Plus First LastFibre = separate v.1 v.2 ;
+  last-law : (t : Top) (a : P (inr t)) -> Id Total (join (inr (last t a))) (inr t,a) = split {
+    tt -> \ a -> refl (inr tt,a) } ;
+  join-separate : (i : Fin (suc n)) (a : P i) -> Id Total (join (separate i a)) (i,a) = split {
+    inl j -> \ a -> refl (inl j,a) ; inr t -> last-law t } ;
+  cut-join : (v : Plus First LastFibre) -> Id (Plus First LastFibre) (cut (join v)) v = split {
+    inl x -> refl (inl x) ; inr a -> refl (inr a) } ;
+  equiv : Equiv (Plus First LastFibre) Total =
+    (join,qinv (Plus First LastFibre) Total join cut (\ x -> join-separate x.1 x.2) cut-join) ;
+  step (prefix : Finite First) (end : Finite LastFibre) : Finite Total =
+    transfer (Plus First LastFibre) Total equiv (append First LastFibre prefix end) ;
+} ;
+
+over-fin : (n : Nat) (P : Fin n -> U l) -> ((i : Fin n) -> Finite (P i)) ->
+    Finite ((i : Fin n) * P i) = split {
+  zero -> \ P f -> none ((i : Fin zero) * P i) (\ v -> v.1) ;
+  suc n | r -> \ P f -> Last[n,P].step (r (Last[n,P].Before) (\ j -> f (inl j))) (f (inr tt)) } ;
+
+-- Enumerate an arbitrary finite dependent sum by change of base.
+sum (A : U l) (P : A -> U l) (a : Finite A) (f : (x : A) -> Finite (P x)) :
+    Finite ((x : A) * P x) =
+  transfer ((i : Fin a.1) * P (value A a i)) ((x : A) * P x)
+    ((\ w -> (value A a w.1,w.2)), Pins[l].change (Fin a.1) A a.2 P)
+    (over-fin a.1 (\ i -> P (value A a i)) (\ i -> f (value A a i))) ;
+
+-- Separate the last value of a function. Its domain splits even
+-- when the target is empty. The zero case has exactly one function.
+empty-prop (A : U l) : isProp (Empty -> A) = \ f g ->
+  FL.funext Empty (\ i -> A) f g (\ i -> efq i) ;
+
+module Snoc (n : Nat) (A : U l) {
+  Before : U l = Fin n -> A ;
+  Pair : U l = Before * A ;
+  All : U l = Fin (suc n) -> A ;
+  extend (v : Pair) : All =
+    Pins[l].Split[Fin n,Top,A].join A v.1 (\ t -> v.2) ;
+  restrict (f : All) : Pair = ((\ i -> f (inl i)),f (inr tt)) ;
+  law (f : All) : (i : Fin (suc n)) -> Id A (extend (restrict f) i) (f i) = split {
+    inl j -> refl (f (inl j)) ; inr t -> apH (\ z -> f (inr z)) (isTop tt t) } ;
+  equiv : Equiv Pair All =
+    (extend,qinv Pair All extend restrict
+      (\ f -> FL.funext (Fin (suc n)) (\ i -> A) (extend (restrict f)) f (law f)) (\ v -> refl v)) ;
+  step (prefix : Finite Before) (end : Finite A) : Finite All =
+    transfer Pair All equiv (sum Before (\ f -> A) prefix (\ f -> end)) ;
+} ;
+
+maps (A : U l) (a : Finite A) : (n : Nat) -> Finite (Fin n -> A) = split {
+  zero -> one (Empty -> A) (absurd A) (empty-prop A) ;
+  suc n | r -> Snoc[n,A].step r a } ;
+
+-- The condition only enters through its pointwise decisions.
+filter (A : U l) (a : Finite A) (Q : A -> U l)
+    (prop : (x : A) -> isProp (Q x)) (dec : (x : A) -> Dec (Q x)) :
+    Finite ((x : A) * Q x) =
+  sum A Q a (\ x -> decided (Q x) (prop x) (dec x)) ;
+
+theorem (n m : Nat) (Q : (Fin n -> Fin m) -> U l)
+    (prop : (f : Fin n -> Fin m) -> isProp (Q f))
+    (lem : (P : U l) -> isProp P -> Dec P) :
+    (c : Nat) * Equiv (Fin c) ((f : Fin n -> Fin m) * Q f) =
+  filter (Fin n -> Fin m) (maps (Fin m) (standard m) n) Q prop (\ f -> lem (Q f) (prop f)) ;

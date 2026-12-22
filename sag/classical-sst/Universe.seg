@@ -1,0 +1,154 @@
+-- Universe.seg. The universe of small types with its family of elements,
+-- as a point of the displayed classifier one level up (AnTT sst.Cat.Universe).
+--
+-- Stage n of the displayed run has row 0 of degree n + 1: a base row
+-- ([k], 0) when n is odd, a display row ([k], 1) when n is even. The
+-- point is built stage by stage. The vertices are the small types U l,
+-- and the display over a vertex A is A itself. At a base row the next
+-- family 𝒰 over a boundary c consists of a family Rr on the elements of c
+-- (lists of the display row above c that restrict to c) whose total is
+-- equivalent, by reading the display at vertex 0, to the elements of the
+-- first vertex of c. At a display row the next family El reads off the
+-- value at (x, refl) of the family given by the last 𝒰.
+level l ;
+open Base ; open Prelude[l+] ; open Complement[l+] ;
+module Dg = Displayed[l+] ;
+module O = OrdinalFaces[l+] ;
+module I = Iteration[l+] ;
+module H1 = Paths[l+] ;
+
+-- a row is a base row when its order is false
+BaseRow (a : Nat) : U l = Id Bool (Dg.par a) false ;
+-- the next row of a base row is a display row, of the same size
+size-same (a : Nat) (w : BaseRow a) : Id Nat (Dg.size a) (Dg.size (suc a)) =
+  ap Bool Nat (\ b -> suc (Dg.half-step b (Dg.half (suc a)))) false (Dg.par a) (sym Bool (Dg.par a) false w) ;
+display (a : Nat) (w : BaseRow a) : Id Bool (Dg.par (suc a)) true =
+  ap Bool Bool not (Dg.par a) false w ;
+-- two rows up a base row is a base row
+base-two (a : Nat) (w : BaseRow a) : BaseRow (suc (suc a)) =
+  trans Bool (Dg.par (suc (suc a))) (Dg.par a) false (Dg.not-not (Dg.par a)) w ;
+base-up : (n a : Nat) -> BaseRow (I.index n a) -> BaseRow (I.index n (suc (suc a))) = split {
+  zero -> \ a w -> base-two a w ;
+  suc n | r -> \ a w -> r (suc a) w } ;
+-- the mask ([k], 0) -> ([k], 1) from a base row
+base-mask (a : Nat) (w : BaseRow a) : Dg.Mask a (suc a) =
+  (subst Nat (\ b -> O.Ord (Dg.size a) b) (Dg.size a) (Dg.size (suc a)) (size-same a w) (O.ord-id (Dg.size a)),
+   subst Bool (\ b -> Dg.Le b (Dg.par (suc a))) false (Dg.par a) (sym Bool (Dg.par a) false w) tt) ;
+-- the first vertex
+fin-one : (i j : Fin (suc zero)) -> Id (Fin (suc zero)) i j = split {
+  inl e -> \ j -> absurd (Id (Fin (suc zero)) (inl e) j) e ;
+  inr t -> split { inl e -> absurd (Id (Fin (suc zero)) (inr t) (inl e)) e ; inr u -> ap Top (Fin (suc zero)) (\ x -> inr x) t u (isTop t u) } } ;
+first (b : Nat) : O.Ord (suc zero) (suc b) =
+  (\ i -> inr tt, \ i j p -> fin-one i j, \ i j p -> tt) ;
+
+module Run (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module DD = Dg.Displayed[lem, supplied] ;
+  module DR = DD.D ;
+  F (n : Nat) : U l++ = DR.F n ;
+  L (n : Nat) (X : F n) (m : Nat) : U l+ = DR.rows n X m ;
+  R (n : Nat) (X : F n) (d m : Nat) (s : Dg.G.Face n d m) (x : L n X m) : L n X d = DR.restriction n X d m s x ;
+  M (n : Nat) (X : F n) : U l+ = DR.M n X ;
+
+  -- the 1-skeleton: forget the families down to stage 1
+  D1 : (k : Nat) -> F (suc k) -> F (suc zero) = split {
+    zero -> \ X -> X ;
+    suc k | r -> \ X -> r X.1 } ;
+  lift1 : (k d m : Nat) -> Dg.G.Face (suc k) d m -> Dg.G.Face (suc zero) (I.index k d) (I.index k m) = split {
+    zero -> \ d m s -> s ;
+    suc k | r -> \ d m s -> r (suc d) (suc m) s } ;
+  skel : (k : Nat) (X : F (suc k)) (m : Nat) -> L (suc k) X m -> L (suc zero) (D1 k X) (I.index k m) = split {
+    zero -> \ X m x -> x ;
+    suc k | r -> \ X m u -> r X.1 (suc m) u.1 } ;
+  -- transport along the face rule of skel, the identity at every numeral
+  along-skel : (k : Nat) (X : F (suc k)) (d m : Nat)
+      (P : L (suc zero) (D1 k X) (I.index k d) -> U l+) (s : Dg.G.Face (suc k) d m) (x : L (suc k) X m) ->
+      P (R (suc zero) (D1 k X) (I.index k d) (I.index k m) (lift1 k d m s) (skel k X m x)) ->
+      P (skel k X d (R (suc k) X d m s x)) = split {
+    zero -> \ X d m P s x p -> p ;
+    suc k | r -> \ X d m P s u p -> r X.1 (suc d) (suc m) P s u.1 p } ;
+
+  -- the mask ([k], 0) -> ([k], 1) from row a of stage n
+  mask : (n a : Nat) -> BaseRow (I.index n a) -> Dg.G.Face n a (suc a) = split {
+    zero -> \ a w -> base-mask a w ;
+    suc n | r -> \ a w -> r (suc a) w } ;
+
+  -- the elements of a boundary c of stage n (row 0 a base row): the
+  -- lists of row 1 that restrict to c
+  Lb (n : Nat) (w : BaseRow (I.index n zero)) (X : F n) (c : M n X) : U l+ =
+    (x : L n X (suc zero)) * Id (M n X) (R n X zero (suc zero) (mask n zero w) x) c ;
+
+  module At (n : Nat) (w : BaseRow (I.index (suc n) zero)) (X : F (suc n)) {
+    t0 : Dg.G.Face (suc n) zero (suc zero) = mask (suc n) zero w ;
+    -- the elements of the first vertex of a boundary
+    Cc (c : M (suc n) X) : U l+ = (D1 n X).2 (\ v -> (skel n X zero c).1 (inr tt)) ;
+    -- the mask ([0], 1) -> ([k], 1) at the first vertex
+    l0 : Dg.Mask zero (suc (I.index n (suc zero))) =
+      (O.ord-comp (suc zero) (Dg.size (suc (I.index n zero))) (Dg.size (suc (I.index n (suc zero))))
+         (lift1 n zero (suc zero) t0).1 (first (Dg.half (suc (suc (I.index n zero))))),
+       subst Bool (\ b -> Dg.Le true b) true (Dg.par (suc (I.index n (suc zero))))
+         (sym Bool (Dg.par (suc (I.index n (suc zero)))) true (display (I.index n (suc zero)) w)) tt) ;
+    -- reading the display of a row-one list at its first vertex
+    read0 (x : L (suc n) X (suc zero)) : Cc (R (suc n) X zero (suc zero) t0 x) =
+      along-skel n X zero (suc zero) (\ y -> (D1 n X).2 (\ v -> y.1 (inr tt))) t0 x
+        ((skel n X (suc zero) x).2 l0) ;
+    -- the family over a boundary: functional from the first vertex
+    Ufam (c : M (suc n) X) : U l+ =
+      (Rr : Lb (suc n) w X c -> U l) *
+      isEquiv ((l : Lb (suc n) w X c) * Rr l) (Cc c)
+        (\ z -> subst (M (suc n) X) Cc (R (suc n) X zero (suc zero) t0 z.1.1) c z.1.2 (read0 z.1.1)) ;
+  } ;
+  -- El at a display row: the value at (x, refl) of the family on the
+  -- elements given by the last 𝒰
+  Elfam (n : Nat) (w : BaseRow (I.index n zero)) (X : F n) (E : M n X -> U l+)
+      (rho : (c : M n X) -> E c -> Lb n w X c -> U l) (z : M (suc n) (X, E)) : U l+ =
+    rho (R n X zero (suc zero) (mask n zero w) z.1) (z.2 (mask n zero w))
+      (z.1, refl (R n X zero (suc zero) (mask n zero w) z.1)) ;
+  -- El on vertices: a vertex A has the elements of A
+  El0 (b : M zero (U l)) : U l+ = b (inr tt) ;
+
+  -- what the next step needs: at a base row its order, at a display row
+  -- the order below and the families given by the values of the last family
+  phase (n : Nat) (X : F (suc n)) : Bool -> U l++ = split {
+    false -> BaseRow (I.index (suc n) zero) ;
+    true -> (w : BaseRow (I.index n zero)) * ((c : M n X.1) -> X.2 c -> Lb n w X.1 c -> U l) } ;
+  -- the next family: 𝒰 at a base row, El at a display row
+  fam (n : Nat) (X : F (suc n)) : (b : Bool) -> phase n X b -> M (suc n) X -> U l+ = split {
+    false -> \ p -> At[n, p, X].Ufam ;
+    true -> \ p -> Elfam n p.1 X.1 X.2 p.2 } ;
+  next-phase (n : Nat) (X : F (suc n)) : (b : Bool) (p : phase n X b) ->
+      (b' : Bool) * phase (suc n) (X, fam n X b p) b' = split {
+    false -> \ p -> (true, p, \ c e -> e.1) ;
+    true -> \ p -> (false, base-up n zero p.1) } ;
+  Q (n : Nat) : U l++ = (X : F (suc n)) * (b : Bool) * phase n X b ;
+  -- one step: the point part is (X, fam), whatever the phase
+  step (n : Nat) (q : Q n) : Q (suc n) =
+    ((q.1, fam n q.1 q.2.1 q.2.2), (next-phase n q.1 q.2.1 q.2.2).1, (next-phase n q.1 q.2.1 q.2.2).2) ;
+  qs : (n : Nat) -> Q n = split {
+    zero -> ((U l, El0), false, refl false) ;
+    suc n | r -> step n r } ;
+  -- 𝒰 with El: a point of every displayed classifier
+  universe : (n : Nat) -> F n = split {
+    zero -> U l ;
+    suc n -> (qs n).1 } ;
+  universe-drop : (n : Nat) -> Id (F n) (DR.drop n (universe (suc n))) (universe n) = split {
+    zero -> refl (U l) ;
+    suc n -> refl (qs n).1 } ;
+  universe-sst : DR.SST = (universe, universe-drop) ;
+
+  -- low heights, by conversion
+  vertices : Id (U l++) (universe zero) (U l) = refl (U l) ;
+  El-vertex (A : U l) : Id (U l+) ((universe (suc zero)).2 (\ v -> A)) A = refl A ;
+  edges (c : M (suc zero) (universe (suc zero))) :
+      Id (U l+) ((universe (suc (suc zero))).2 c) (At[zero, refl false, universe (suc zero)].Ufam c) =
+    refl (At[zero, refl false, universe (suc zero)].Ufam c) ;
+  -- at edges the elements of the first vertex are those of the source
+  Cc-edge (c : M (suc zero) (universe (suc zero))) :
+      Id (U l+) (At[zero, refl false, universe (suc zero)].Cc c) (c.1 (inr tt)) = refl (c.1 (inr tt)) ;
+
+  -- the ordinary universe: forget the displays (ForgetDisplays)
+  module Fg = ForgetDisplays[l+].Forget[lem, supplied] ;
+  columns-universe : Fg.CR.SST = Fg.forget universe-sst ;
+  point (n : Nat) : Fg.CR.F n = columns-universe.1 n ;
+  point-drop (n : Nat) : Id (Fg.CR.F n) (Fg.CR.drop n (point (suc n))) (point n) = refl (point n) ;
+  columns-vertices : Id (U l++) (point zero) (U l) = refl (U l) ;
+} ;

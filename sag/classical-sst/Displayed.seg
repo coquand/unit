@@ -1,0 +1,122 @@
+-- Displayed.seg. The displayed grades (AnTT sst.Cat.Displayed).
+--
+-- Presheaves on Delta_+ x [1] are pairs of a base SST and a displayed
+-- SST over it. The object ([n], i) has degree 2n + i; a map ([n], i) ->
+-- ([n'], i') is a face map [n] -> [n'] with i <= i'. Row g of the grades
+-- is the object of degree g + 1 (as in the Columns grades, the run starts
+-- at the boundary of row 0). So row g has half (g+1) + 1 vertices and
+-- parity of g + 1: row 0 is ([0], 1), row 1 is ([1], 0), row 2 is ([1], 1).
+-- A mask is an ordinal map of the vertices with the order condition;
+-- the vertices of a row are those of its base simplex. The generic run of
+-- Iteration takes these grades unchanged.
+level l ;
+open Base ; open Prelude[l] ; open Logic[l] ; open Complement[l] ;
+module O = OrdinalFaces[l] ;
+module I = Iteration[l] ;
+module MapsFin = FiniteMaps[l] ;
+
+-- degree 2n + i |-> i (false for 0, true for 1) and n
+parity : Nat -> Bool = split { zero -> false ; suc g | r -> not r } ;
+half-step : Bool -> Nat -> Nat = split { true -> \ h -> suc h ; false -> \ h -> h } ;
+half : Nat -> Nat = split { zero -> zero ; suc g | r -> half-step (parity g) r } ;
+
+-- the order of [1] = {false < true}
+implies : Bool -> Bool -> Bool = split { false -> \ b -> true ; true -> \ b -> b } ;
+Le (a b : Bool) : U l = bool-code (implies a b) ;
+le-prop (a b : Bool) : isProp (Le a b) = Hotel[l].code-prop (implies a b) ;
+le-trans : (a b c : Bool) -> Le a b -> Le b c -> Le a c = split {
+  false -> \ b c h k -> tt ;
+  true -> split {
+    false -> \ c h k -> efq h ;
+    true -> \ c h k -> k } } ;
+le-dec : (a b : Bool) -> Dec (Le a b) = split {
+  false -> \ b -> inl tt ;
+  true -> split { false -> inr (\ e -> e) ; true -> inl tt } } ;
+
+-- row g is the object of degree g + 1
+size (g : Nat) : Nat = suc (half (suc g)) ;
+par (g : Nat) : Bool = parity (suc g) ;
+
+Vert (m : Nat) : U l = Fin (size m) ;
+vert-set (m : Nat) : isSet (Vert m) = fin-set (size m) ;
+Mask (d m : Nat) : U l = (s : O.Ord (size d) (size m)) * Le (par d) (par m) ;
+-- the two parts of a mask
+face (d m : Nat) (s : Mask d m) : O.Ord (size d) (size m) = s.1 ;
+order (d m : Nat) (s : Mask d m) : Le (par d) (par m) = s.2 ;
+
+act (d m : Nat) (s : Mask d m) : Vert d -> Vert m = (face d m s).1 ;
+mono (d m : Nat) (s : Mask d m) : Inj (Vert d) (Vert m) (act d m s) = (face d m s).2.1 ;
+comp (k d m : Nat) (s : Mask d m) (p : Mask k d) : Mask k m =
+  (O.ord-comp (size k) (size d) (size m) (face d m s) (face k d p),
+   le-trans (par k) (par d) (par m) (order k d p) (order d m s)) ;
+mask-set (d m : Nat) : isSet (Mask d m) =
+  isSet-Sigma (O.Ord (size d) (size m)) (\ s -> Le (par d) (par m)) (O.ord-set (size d) (size m))
+    (\ s -> prop-to-set (Le (par d) (par m)) (le-prop (par d) (par m))) ;
+-- a mask is its face: the order condition is a proposition
+by-face (d m : Nat) (s r : Mask d m) (p : Id (O.Ord (size d) (size m)) (face d m s) (face d m r)) :
+    Id (Mask d m) s r =
+  Sigma-eq (O.Ord (size d) (size m)) (\ t -> Le (par d) (par m)) s.1 r.1 s.2 r.2 p
+    (le-prop (par d) (par m)) ;
+by-vertices (d m : Nat) (s r : Mask d m)
+    (h : (t : Vert d) -> Id (Vert m) (act d m s t) (act d m r t)) : Id (Mask d m) s r =
+  by-face d m s r (O.by-values (size d) (size m) (face d m s) (face d m r) h) ;
+
+-- composition of faces is associative by definition, of orders by prop
+assoc (j k d m : Nat) (s : Mask d m) (p : Mask k d) (t : Mask j k) :
+    Id (Mask j m) (comp j k m (comp k d m s p) t) (comp j d m s (comp j k d p t)) =
+  by-face j m (comp j k m (comp k d m s p) t) (comp j d m s (comp j k d p t))
+    (refl (O.ord-comp (size j) (size d) (size m) (face d m s)
+      (O.ord-comp (size j) (size k) (size d) (face k d p) (face j k t)))) ;
+act-assoc (k d m : Nat) (s : Mask d m) (p : Mask k d) (t : Vert k) :
+    Id (Vert m) (act k m (comp k d m s p) t) (act d m s (act k d p t)) =
+  refl (act d m s (act k d p t)) ;
+
+module G = I.Grades[Mask,Vert,comp,act,assoc,act-assoc] ;
+
+-- At the odd stages 2 n + 1 the row d has the parity of d: the rows
+-- 2 m are base rows, the rows 2 m + 1 display rows. No mask goes from
+-- the display row 1 to a base row.
+double : Nat -> Nat = Hotel[l].double ;
+not-not : (b : Bool) -> Id Bool (not (not b)) b = split { true -> refl true ; false -> refl false } ;
+parity-double : (m : Nat) -> Id Bool (parity (double m)) false = split {
+  zero -> refl false ;
+  suc m | r -> Paths[l].transH (not-not (parity (double m))) r } ;
+parity-index : (n j : Nat) -> Id Bool (parity (I.index (double n) j)) (parity j) = split {
+  zero -> \ j -> refl (parity j) ;
+  suc n | r -> \ j -> Paths[l].transH (r (suc (suc j))) (not-not (parity j)) } ;
+row-parity (n d : Nat) : Id Bool (par (I.index (suc (double n)) d)) (parity d) =
+  Paths[l].transH (Paths[l].apH not (parity-index n (suc d))) (not-not (parity d)) ;
+no-mask (n m : Nat) (s : G.Face (suc (double n)) (suc zero) (suc (suc (double m)))) : Empty =
+  subst Bool (\ b -> Le true b) (par (I.index (suc (double n)) (suc (suc (double m))))) false
+    (Paths[l].transH (row-parity n (suc (suc (double m)))) (Paths[l].transH (not-not (parity (double m))) (parity-double m)))
+    (subst Bool (\ a -> Le a (par (I.index (suc (double n)) (suc (suc (double m)))))) (par (I.index (suc (double n)) (suc zero))) true
+      (row-parity n (suc zero)) s.2) ;
+module Enumeration (lem : (P : U l) -> isProp P -> Logic[l].Dec P) {
+  ords (a b : Nat) : MapsFin.Finite (O.Ord a b) = MapsFin.theorem a b (O.Good a b) (O.good-prop a b) lem ;
+  finite (d m : Nat) : MapsFin.Finite (Mask d m) =
+    MapsFin.filter (O.Ord (size d) (size m)) (ords (size d) (size m))
+      (\ s -> Le (par d) (par m)) (\ s -> le-prop (par d) (par m)) (\ s -> le-dec (par d) (par m)) ;
+  required (n m : Nat) : MapsFin.Finite (G.Face n zero (suc m)) =
+    finite (I.index n zero) (I.index n (suc m)) ;
+  count (n m : Nat) : Nat = (required n m).1 ;
+  enum (n m : Nat) : Equiv (Fin (count n m)) (G.Face n zero (suc m)) = (required n m).2 ;
+} ;
+
+-- Proposition 2.1 on the displayed grades, with an arbitrary adequate
+-- two-layer supply.
+module Displayed (lem : (P : U l) -> isProp P -> Logic[l].Dec P) (supplied : Renewal[l].Operation lem) {
+  module N = Enumeration[lem] ;
+  module D = G.Run[mask-set,by-vertices,vert-set,mono,size,\ m -> idEquiv (Vert m),
+    N.count,N.enum,lem,supplied] ;
+  theorem : I.Program = D.program ;
+  -- M 0: the boundary of ([0], 1) is one base vertex
+  matching-zero (X : U l) : Id (U l) (D.M zero X) (Fin (suc zero) -> X) =
+    refl (Fin (suc zero) -> X) ;
+  -- M 1: the boundary of ([1], 0) is a pair of base vertices; the
+  -- display part ranges over masks ([0], 1) -> ([1], 0), and there are none
+  matching-one (X : U l) (E : (Fin (suc zero) -> X) -> U l) :
+      Id (U l) (D.M (suc zero) (X,E))
+        ((x : Fin (suc (suc zero)) -> X)
+          * ((t : (s : O.Ord (suc zero) (suc (suc zero))) * Empty) -> E (\ v -> x (t.1.1 v)))) =
+    refl (D.M (suc zero) (X,E)) ;
+} ;

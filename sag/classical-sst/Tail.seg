@@ -1,0 +1,84 @@
+-- Tail.seg. Restrict a compatible family to a stable proposition P.
+-- Assume that each orbit merely reaches P, with no uniform bound. For
+-- every Y, restriction to P is an equivalence on limits and takes the
+-- constant section at y to the constant section at y.
+--
+-- Fix a section of the target. Where P holds, evaluation inverts the
+-- local constant map Y -> (P x -> Y), so its fibre is contractible.
+-- On an orbit reaching P after b steps, every block of length b+e in
+-- the fibre tower has contractible domain. Apply Blocks.Lemma31 with
+-- constant bound b. Only this contractibility proof eliminates the
+-- mere bound. Orbits and Fibres give the result on limits.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open FunExtUA[l] ;
+open Contr[l] ; open Limits[l] ;
+module B = Blocks[l] ;
+module A = Approximation[l] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+
+module Stable (S : U l) (s : S -> S) (P : S -> U l)
+    (step : (x : S) -> P x -> P (s x)) {
+  At (n : Nat) (x : S) : U l = P (iter S s n x) ;
+  Hit (x : S) : U l = (n : Nat) * At n x ;
+  Eventually : U l = (x : S) -> Truncation[l].Trunc[Hit x].carrier ;
+
+  -- Add a step on the right, or k steps on the left.
+  next : (n : Nat) (x : S) -> At n x -> At (suc n) x = split {
+    zero -> step ;
+    suc n | h -> \ x -> h (s x) } ;
+  forward : (k : Nat) (x : S) -> P x -> At k x = split {
+    zero -> \ x p -> p ;
+    suc k | h -> \ x p -> h (s x) (step x p) } ;
+  later (k : Nat) : (b : Nat) (x : S) -> At b x -> At (A.plus k b) x = split {
+    zero -> forward k ;
+    suc b | h -> \ x -> h (s x) } ;
+  end (x : S) (b : Nat) (p : At b x) (k : Nat) :
+      (e : Nat) -> At (A.plus k (A.plus b e)) x = split {
+    zero -> later k b x p ;
+    suc e | h -> next (A.plus k (A.plus b e)) x h } ;
+
+  module System (V : S -> U l) (d : (x : S) -> V (s x) -> V x)
+      (local : (x : S) -> P x -> isContr (V x)) {
+    module O = Orbits[S,s,V,d] ;
+    module From (x : S) (b : Nat) (p : At b x) {
+      module D = B.Blocks[O.OV x,\ k -> O.ob k x] ;
+      length (e : Nat) : Nat = A.plus b e ;
+      domain (k e : Nat) : isContr (O.OV x (A.plus k (length e))) =
+        local (iter S s (A.plus k (length e)) x) (end x b p k e) ;
+      block (k e : Nat) : (z : O.OV x k) *
+          ((a : O.OV x (A.plus k (length e))) -> Id (O.OV x k) (D.D (length e) k a) z) =
+        (D.D (length e) k (domain k e).1, \ a -> apH (D.D (length e) k) (symH ((domain k e).2 a))) ;
+      orbit : isContr (O.O x) =
+        B.Lemma31[O.OV x,\ k -> O.ob k x,\ k -> b,\ k -> (suc zero,refl (suc b)),block].contr ;
+    } ;
+    contract (hit : Eventually) (x : S) : isContr (O.O x) =
+      Truncation[l].Trunc[Hit x].induction @l (\ t -> isContr (O.O x))
+        (\ t -> isContr-prop (O.O x)) (\ h -> From[x,h.1,h.2].orbit) (hit x) ;
+    theorem (hit : Eventually) : isContr (Lim S s V d) = O.Contractible[contract hit].lim ;
+  } ;
+
+  module Restriction (prop : (x : S) -> isProp (P x)) (Y : U l) {
+    OnPart (x : S) : U l = P x -> Y ;
+    pre (x : S) (f : OnPart (s x)) : OnPart x = \ p -> f (step x p) ;
+    constant (x : S) (y : Y) : OnPart x = \ p -> y ;
+    module F = Fibres[S,s,\ x -> Y,OnPart,\ x y -> y,pre,constant,\ x y -> refl (constant x y)] ;
+    Full : U l = Lim S s (\ x -> Y) (\ x y -> y) ;
+    Part : U l = Lim S s OnPart pre ;
+    at-point (x : S) (p : P x) : isEquiv Y (OnPart x) (constant x) =
+      qinv Y (OnPart x) (constant x) (\ f -> f p)
+        (\ f -> FL.funext (P x) (\ q -> Y) (constant x (f p)) f (\ q -> apH f (prop x p q)))
+        (\ y -> refl y) ;
+    module Over (w : Part) {
+      module W = F.At[w] ;
+      local (x : S) (p : P x) : isContr (W.F x) =
+        equiv-contr Y (OnPart x) (constant x,at-point x p) (w.1 x) ;
+      fibre (hit : Eventually) : isContr W.Fib =
+        W.contr (System[W.F,W.dF,local].theorem hit) ;
+    } ;
+    theorem (hit : Eventually) : isEquiv Full Part F.map =
+      fib-equiv-l Full Part F.map (\ w -> Over[w].fibre hit) ;
+    full (y : Y) : Full = (\ x -> y,\ x -> refl y) ;
+    part (y : Y) : Part = (\ x -> constant x y,\ x -> refl (constant x y)) ;
+    preserves (y : Y) : Id Part (F.map (full y)) (part y) = refl (part y) ;
+  } ;
+} ;

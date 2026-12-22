@@ -1,0 +1,197 @@
+-- Iteration.seg. Proposition 2.1, iteration of the start and renewal.
+--
+-- Keep the original grades as parameters. At height n read row m as
+-- row m+n of those grades. The recursion on n shifts the argument m
+-- under the previous function, so the change of grades in Renewal holds
+-- by conversion. Likewise depth zero is two and the successor adds two.
+-- A state stores the bank, its presentation and the proof of adequacy.
+-- A stage consists of a classifier and one state per point of it.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Complement[l] ; open Labelled[l] ;
+module C = Cones[l+] ;
+module S = Supply[l+] ;
+
+index : Nat -> Nat -> Nat = split {
+  zero -> \ m -> m ;
+  suc n | r -> \ m -> r (suc m) } ;
+depth : Nat -> Nat = split {
+  zero -> S.two ;
+  suc n | r -> C.add r S.two } ;
+shift (n m : Nat) : Id Nat (index (suc n) m) (index n (suc m)) = refl (index n (suc m)) ;
+deeper (n : Nat) : Id Nat (depth (suc n)) (C.add (depth n) S.two) = refl (depth (suc n)) ;
+
+-- The shifted row m at stage n is row n+m.
+add-suc : (n m : Nat) -> Id Nat (C.add n (suc m)) (suc (C.add n m)) = split {
+  zero -> \ m -> refl (suc m) ;
+  suc n | r -> \ m -> apH (\ k -> suc k) (r m) } ;
+index-rule : (n m : Nat) -> Id Nat (index n m) (C.add n m) = split {
+  zero -> \ m -> refl m ;
+  suc n | r -> \ m -> transH (r (suc m)) (add-suc n m) } ;
+
+-- The presentation at stage n has precisely 2(n+1) layers.
+twice : Nat -> Nat = split { zero -> zero ; suc n | r -> suc (suc r) } ;
+add-two : (d : Nat) -> Id Nat (C.add d S.two) (suc (suc d)) = split {
+  zero -> refl S.two ; suc d | r -> apH (\ k -> suc k) r } ;
+depth-rule : (n : Nat) -> Id Nat (depth n) (twice (suc n)) = split {
+  zero -> refl S.two ;
+  suc n | r -> transH (add-two (depth n)) (apH (\ k -> suc (suc k)) r) } ;
+
+record Program {
+  classifiers : Nat -> U l+ ;
+  boundaries (n : Nat) : classifiers n -> U l ;
+  ext (n : Nat) : Prelude[l+].Equiv (classifiers (suc n)) ((X : classifiers n) * (boundaries n X -> U l)) ;
+} ;
+
+module Grades (Mask : Nat -> Nat -> U l) (Vert : Nat -> U l)
+    (comp : (k d m : Nat) -> Mask d m -> Mask k d -> Mask k m)
+    (act : (d m : Nat) -> Mask d m -> Vert d -> Vert m)
+    (assoc : (j k d m : Nat) (s : Mask d m) (p : Mask k d) (t : Mask j k) ->
+      Id (Mask j m) (comp j k m (comp k d m s p) t) (comp j d m s (comp j k d p t)))
+    (act-assoc : (k d m : Nat) (s : Mask d m) (p : Mask k d) (t : Vert k) ->
+      Id (Vert m) (act k m (comp k d m s p) t) (act d m s (act k d p t))) {
+  Face (n d m : Nat) : U l = Mask (index n d) (index n m) ;
+  Vertex (n m : Nat) : U l = Vert (index n m) ;
+  module At (n : Nat) {
+    compose (k d m : Nat) : Face n d m -> Face n k d -> Face n k m =
+      comp (index n k) (index n d) (index n m) ;
+    action (d m : Nat) : Face n d m -> Vertex n d -> Vertex n m =
+      act (index n d) (index n m) ;
+    module G = Bank[l].Grades[Face n, Vertex n, compose, action,
+      \ j k d m -> assoc (index n j) (index n k) (index n d) (index n m),
+      \ k d m -> act-assoc (index n k) (index n d) (index n m)] ;
+  } ;
+
+  record State (n : Nat) {
+    row : Nat -> U l ;
+    restrict (d m : Nat) : Face n d m -> row m -> row d ;
+    presentation : C.T (depth n) At[n].G.Bank[row,restrict].System ;
+    adequate : At[n].G.Bank[row,restrict].State[depth n,presentation].Rw.Adequacy ;
+  } ;
+  record Stage (n : Nat) {
+    classifier : U l+ ;
+    state : classifier -> State[n] ;
+  } ;
+  matching (n : Nat) (q : Stage[n]) (X : q.classifier) : U l = (q.state X).row zero ;
+
+  module Run
+      (mask-set : (d m : Nat) -> isSet (Mask d m))
+      (by-vertices : (d m : Nat) (s r : Mask d m) ->
+        ((t : Vert d) -> Id (Vert m) (act d m s t) (act d m r t)) -> Id (Mask d m) s r)
+      (vert-set : (m : Nat) -> isSet (Vert m))
+      (mono : (d m : Nat) (s : Mask d m) -> Inj (Vert d) (Vert m) (act d m s))
+      (countV : Nat -> Nat) (enumV : (m : Nat) -> Equiv (Fin (countV m)) (Vert m))
+      (count : Nat -> Nat -> Nat)
+      (enum : (n m : Nat) -> Equiv (Fin (count n m)) (Face n zero (suc m)))
+      (lem : (P : U l) -> isProp P -> Logic[l].Dec P)
+      (supplied : Renewal[l].Operation lem) {
+    module Begin (X : U l) {
+      module V = Start[l].Start[Mask,Vert,comp,act,assoc,act-assoc,vert-set,mono,countV,enumV,lem,X] ;
+      module D = V.From[supplied] ;
+      initial : State[zero] = new State[zero,
+        row := V.Pl.L, restrict := V.Pl.F, presentation := D.Fr.tree, adequate := D.adequate] ;
+    } ;
+    base : Stage[zero] =
+      new Stage[zero, classifier := U l, state := \ X -> Begin[X].initial] ;
+
+    module Advance (n : Nat) (a : State[n]) (E : a.row zero -> U l) {
+      module R = Renewal[l].Renewal[Face n,Vertex n,At[n].compose,At[n].action,
+        \ j k d m -> assoc (index n j) (index n k) (index n d) (index n m),
+        \ k d m -> act-assoc (index n k) (index n d) (index n m),
+        a.row,a.restrict,depth n,a.presentation,E,
+        \ d m -> mask-set (index n d) (index n m),
+        \ d m -> by-vertices (index n d) (index n m),count n,enum n,lem] ;
+      module Next = R.Tb.ByTable[R.St.Co.table a.adequate] ;
+      module D = R.Move[a.adequate].Extend[supplied] ;
+      advance : State[suc n] = new State[suc n,
+        row := Next.Lnew, restrict := Next.Fnew, presentation := D.Step.next, adequate := D.adequate] ;
+    } ;
+    Extension (n : Nat) (q : Stage[n]) : U l+ =
+      (X : q.classifier) * (matching n q X -> U l) ;
+    extend (n : Nat) (q : Stage[n]) : Stage[suc n] =
+      new Stage[suc n, classifier := Extension n q, state := \ v -> Advance[n,q.state v.1,v.2].advance] ;
+
+    run : (n : Nat) -> Stage[n] = split {
+      zero -> base ;
+      suc n | q -> extend n q } ;
+    F (n : Nat) : U l+ = (run n).classifier ;
+    M (n : Nat) (X : F n) : U l = matching n (run n) X ;
+    start : Id (U l+) (F zero) (U l) = refl (U l) ;
+    extension (n : Nat) : Id (U l+) (F (suc n)) ((X : F n) * (M n X -> U l)) =
+      refl (F (suc n)) ;
+    drop (n : Nat) (v : F (suc n)) : F n = v.1 ;
+    fill (n : Nat) (v : F (suc n)) : M n (drop n v) -> U l = v.2 ;
+    program : Program = new Program[classifiers := F, boundaries := M,
+      ext := \ n -> Prelude[l+].idEquiv (F (suc n))] ;
+
+    -- The row and restriction rules hold with a variable stage.
+    rows (n : Nat) (X : F n) : Nat -> U l = ((run n).state X).row ;
+    restriction (n : Nat) (X : F n) (d m : Nat) : Face n d m -> rows n X m -> rows n X d =
+      ((run n).state X).restrict d m ;
+    rows-zero (m : Nat) (X : U l) : Id (U l) (rows zero X m) (Vert m -> X) =
+      refl (Vert m -> X) ;
+    row-rule (n m : Nat) (X : F n) (E : M n X -> U l) :
+        Id (U l) (rows (suc n) (X,E) m)
+          ((x : rows n X (suc m)) * ((t : Face n zero (suc m)) -> E (restriction n X zero (suc m) t x))) =
+      refl (rows (suc n) (X,E) m) ;
+    restrict-fst (n d m : Nat) (X : F n) (E : M n X -> U l)
+        (s : Face (suc n) d m) (u : rows (suc n) (X,E) m) :
+        Id (rows n X (suc d)) (restriction (suc n) (X,E) d m s u).1
+          (restriction n X (suc d) (suc m) s u.1) =
+      refl (restriction n X (suc d) (suc m) s u.1) ;
+
+    -- A compatible sequence of finite stages. A rule for extending
+    -- every stage gives a sequence with reflexive compatibility paths.
+    SST : U l+ = (X : (n : Nat) -> F n) * ((n : Nat) -> Id (F n) (drop n (X (suc n))) (X n)) ;
+    Simplices : (n : Nat) -> F n -> U l = split {
+      zero -> \ X -> X ;
+      suc n | r -> \ X -> (b : M n (drop n X)) * fill n X b } ;
+    simplices (Y : SST) (n : Nat) : U l = Simplices n (Y.1 n) ;
+
+    -- Read the vertices by forgetting the last family one step at a time.
+    Vertices : (n : Nat) -> F n -> U l = split {
+      zero -> \ X -> X ;
+      suc n | r -> \ X -> r (drop n X) } ;
+    list : (n : Nat) (X : F n) (m : Nat) -> rows n X m -> Vertex n m -> Vertices n X = split {
+      zero -> \ X m x -> x ;
+      suc n | r -> \ X m x -> r (drop n X) (suc m) x.1 } ;
+    list-face : (n : Nat) (X : F n) (d m : Nat) (s : Face n d m) (x : rows n X m) ->
+        Id (Vertex n d -> Vertices n X) (list n X d (restriction n X d m s x))
+          (\ v -> list n X m x (At[n].action d m s v)) = split {
+      zero -> \ X d m s x -> refl (\ v -> x (act d m s v)) ;
+      suc n | r -> \ X d m s x -> r (drop n X) (suc d) (suc m) s x.1 } ;
+
+    -- Codimension-one faces from dimension n+2 down to n+1.
+    lower (n : Nat) (X : F (suc n)) (a : Simplices (suc n) X) : M n (drop n X) = a.1 ;
+    face (n : Nat) (X : F (suc (suc n))) (t : Face n zero (suc zero))
+        (a : Simplices (suc (suc n)) X) : Simplices (suc n) (drop (suc n) X) =
+      (restriction n (drop n (drop (suc n) X)) zero (suc zero) t (lower (suc n) X a).1,
+       (lower (suc n) X a).2 t) ;
+    vertices (n : Nat) (X : F (suc n)) (a : Simplices (suc n) X) :
+        Vertex n zero -> Vertices n (drop n X) =
+      list n (drop n X) zero (lower n X a) ;
+    vertices-face (n : Nat) (X : F (suc (suc n))) (t : Face n zero (suc zero))
+        (a : Simplices (suc (suc n)) X) :
+        Id (Vertex n zero -> Vertices (suc n) (drop (suc n) X))
+          (vertices n (drop (suc n) X) (face n X t a))
+          (\ v -> vertices (suc n) X a (At[n].action zero (suc zero) t v)) =
+      list-face n (drop n (drop (suc n) X)) zero (suc zero) t (lower (suc n) X a).1 ;
+
+    -- On a compatible sequence transport along its link. For a sequence
+    -- built by tower this transport is the identity by conversion.
+    link (Y : SST) (n : Nat) : Id (F n) (drop n (Y.1 (suc n))) (Y.1 n) = Y.2 n ;
+    descend (Y : SST) (n : Nat) : Simplices n (drop n (Y.1 (suc n))) -> simplices Y n =
+      Prelude[l+].subst (F n) (\ X -> Simplices n X) _ _ (link Y n) ;
+    endpoint (Y : SST) (v : Vertex zero zero) (a : simplices Y (suc zero)) : simplices Y zero =
+      descend Y zero (lower zero (Y.1 (suc zero)) a v) ;
+    boundary (Y : SST) (n : Nat) (t : Face n zero (suc zero))
+        (a : simplices Y (suc (suc n))) : simplices Y (suc n) =
+      descend Y (suc n) (face n (Y.1 (suc (suc n))) t a) ;
+
+    Rule : U l+ = (n : Nat) (X : F n) -> M n X -> U l ;
+    tower (X : U l) (E : Rule) : (n : Nat) -> F n = split {
+      zero -> X ; suc n | r -> (r,E n r) } ;
+    build (X : U l) (E : Rule) : SST = (tower X E,\ n -> refl (tower X E n)) ;
+    descend-build (X : U l) (E : Rule) (n : Nat) (a : Simplices n (tower X E n)) :
+        Id (Simplices n (tower X E n)) (descend (build X E) n a) a = refl a ;
+  } ;
+} ;

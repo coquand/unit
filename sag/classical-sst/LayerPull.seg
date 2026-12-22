@@ -1,0 +1,99 @@
+-- LayerPull.seg. Change the index of a section along a map g on
+-- cocone legs. Keep the whole decorated leg (x,q) until both projections
+-- have been taken. Each comparison between the two resulting edge paths
+-- follows by induction on the base path and the path over it.
+level l ;
+open Base ; open Paths[l+] ; open Cones[l] ;
+module F = Fusion[l] ;
+module Fun = Axioms[l+].FunExtLemmas[fe @l+] ;
+
+module Diagram (X : U l+) (w : layer X) {
+  D : Nat -> U l = stage X w ;
+  m : (i : Nat) -> D i -> D (suc i) = bond X w ;
+  module Legs (Y : U l+) (v : (i : Nat) -> D i -> Y) {
+    Edge (i : Nat) (x : D i) : U l+ = Id Y (v i x) (v (suc i) (m i x)) ;
+    Edges : U l+ = (i : Nat) (x : D i) -> Edge i x ;
+    cone (p : Edges) : layer Y = (D,m,v,p) ;
+    same (p q : Edges) (h : (i : Nat) (x : D i) -> Id (Edge i x) (p i x) (q i x)) :
+        Id (layer Y) (cone p) (cone q) =
+      apH cone (Fun.funext Nat (\ i -> (x : D i) -> Edge i x) p q
+        (\ i -> Fun.funext (D i) (Edge i) (p i) (q i) (h i))) ;
+  } ;
+} ;
+
+module Family (X : U l+) (Q : X -> U l) {
+  Pair : U l+ = (x : X) * Q x ;
+  pack (x : X) (q : Q x) : Pair = (x,q) ;
+  decorate (w : layer X) (s : sections X Q w) : layer Pair = extend1 X Pair Q pack w s ;
+  module Forward (Z : U l+) (g : X -> Z) (P : Z -> U l) (h : (x : X) -> Q x -> P (g x)) {
+    edge (x y : X) (p : Id X x y) (a : Q x) (b : Q y) (e : Id (Q y) (substH (\ t -> Q t) p a) b) :
+        Id (P (g y)) (substH (\ z -> P z) (apH g p) (h x a)) (h y b) =
+      idJ X x (\ z t -> (c : Q z) -> Id (Q z) (substH (\ u -> Q u) t a) c ->
+        Id (P (g z)) (substH (\ u -> P u) (apH g t) (h x a)) (h z c))
+        (\ c r -> apH (h x) r) y p b e ;
+    send (w : layer X) (s : sections X Q w) : sections Z P (F.push X Z g w) =
+      (\ i t -> h (leg X w i t) (point X Q w s i t),
+       \ i t -> edge (leg X w i t) (leg X w (suc i) (bond X w i t)) (glue X w i t)
+         (point X Q w s i t) (point X Q w s (suc i) (bond X w i t)) (coherence X Q w s i t)) ;
+    module Apply (Y : U l+) (f : (z : Z) -> P z -> Y) {
+      read (u : Pair) : Y = f (g u.1) (h u.1 u.2) ;
+      square (x : X) (a : Q x) (y : X) (p : Id X x y) (b : Q y)
+          (e : Id (Q y) (substH (\ t -> Q t) p a) b) : U l+ =
+        Id (Id Y (read (x,a)) (read (y,b)))
+          (apH read (over X Pair Q pack x y p a b e))
+          (over Z Y P f (g x) (g y) (apH g p) (h x a) (h y b) (edge x y p a b e)) ;
+      commutes (x : X) (a : Q x) (y : X) (p : Id X x y) (b : Q y)
+          (e : Id (Q y) (substH (\ t -> Q t) p a) b) : square x a y p b e =
+        idJ X x (\ z t -> (c : Q z) (r : Id (Q z) (substH (\ u -> Q u) t a) c) -> square x a z t c r)
+          (\ c r -> idJ (Q x) a (\ d q -> square x a x (refl x) d q) (refl (refl (read (x,a)))) c r)
+          y p b e ;
+      theorem (w : layer X) (s : sections X Q w) :
+          Id (layer Y) (F.push Pair Y read (decorate w s))
+            (extend1 Z Y P f (F.push X Z g w) (send w s)) =
+        Diagram[X,w].Legs[Y,\ i t -> read (leg Pair (decorate w s) i t)].same
+          (glue Y (F.push Pair Y read (decorate w s))) (glue Y (extend1 Z Y P f (F.push X Z g w) (send w s)))
+          (\ i t -> commutes (leg X w i t) (point X Q w s i t)
+            (leg X w (suc i) (bond X w i t)) (glue X w i t)
+            (point X Q w s (suc i) (bond X w i t)) (coherence X Q w s i t)) ;
+    } ;
+  } ;
+} ;
+
+-- Undo the change of index when the fibre map is the identity.
+module Back (X Z : U l+) (g : X -> Z) (P : Z -> U l) {
+  Q (x : X) : U l = P (g x) ;
+  module A = Family[X,Q] ;
+  module D = A.Forward[Z,g,P,\ x a -> a] ;
+  Path (x y : X) (p : Id X x y) (a : Q x) (b : Q y) : U l =
+    Id (Q y) (substH (\ z -> P z) (apH g p) a) b ;
+  edge (x y : X) (p : Id X x y) (a : Q x) (b : Q y) (q : Path x y p a b) :
+      Id (Q y) (substH (\ z -> Q z) p a) b =
+    idJ X x (\ z t -> (c : Q z) -> Path x z t a c -> Id (Q z) (substH (\ u -> Q u) t a) c)
+      (\ c r -> r) y p b q ;
+  cancel (x y : X) (p : Id X x y) (a : Q x) (b : Q y) (q : Path x y p a b) :
+      Id (Path x y p a b) (D.edge x y p a b (edge x y p a b q)) q =
+    idJ X x (\ z t -> (c : Q z) (r : Path x z t a c) ->
+      Id (Path x z t a c) (D.edge x z t a c (edge x z t a c r)) r)
+      (\ c r -> idJ (Q x) a (\ d e -> Id (Id (Q x) a d) (apH (\ u -> u) e) e)
+        (refl (refl a)) c r) y p b q ;
+  module At (w : layer X) (s : sections Z P (F.push X Z g w)) {
+    v : layer Z = F.push X Z g w ;
+    pt (i : Nat) (t : stage X w i) : Q (leg X w i t) = point Z P v s i t ;
+    pull : sections X Q w =
+      (pt,\ i t -> edge (leg X w i t) (leg X w (suc i) (bond X w i t)) (glue X w i t)
+         (pt i t) (pt (suc i) (bond X w i t)) (coherence Z P v s i t)) ;
+    Edge (i : Nat) (t : stage X w i) : U l =
+      Path (leg X w i t) (leg X w (suc i) (bond X w i t)) (glue X w i t)
+        (pt i t) (pt (suc i) (bond X w i t)) ;
+    module Small = Axioms[l].FunExtLemmas[fe @l] ;
+    law : Id (sections Z P v) (D.send w pull) s =
+      apH (\ q -> (pt,q))
+        (Small.funext Nat (\ i -> (t : stage X w i) -> Edge i t) (D.send w pull).2 s.2
+          (\ i -> Small.funext (stage X w i) (Edge i) ((D.send w pull).2 i) (s.2 i)
+            (\ t -> cancel (leg X w i t) (leg X w (suc i) (bond X w i t)) (glue X w i t)
+              (pt i t) (pt (suc i) (bond X w i t)) (coherence Z P v s i t)))) ;
+    theorem (Y : U l+) (f : (z : Z) -> P z -> Y) :
+        Id (layer Y) (F.push A.Pair Y D.Apply[Y,f].read (A.decorate w pull)) (extend1 Z Y P f v s) =
+      transH (D.Apply[Y,f].theorem w pull) (apH (extend1 Z Y P f v) law) ;
+  } ;
+} ;

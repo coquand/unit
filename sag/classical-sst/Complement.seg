@@ -1,0 +1,189 @@
+-- Complement.seg: the complement of a family of names (Section 6 of
+-- negative.tex, proof of Lemma 6.1).
+--
+-- For j : I -> A put Hit a = sum_i (j i = a) and Rest = sum_a not (Hit a),
+-- with the inherited labels (restLab).  This file proves:
+--
+--  * Split: if j is injective and every Hit a is decided (in Section 6 by
+--    excluded middle: Hit a is a proposition), the case map
+--    [r, j] : Rest + I -> A is an equivalence, with r the first projection.
+--  * invariance: a labelled bijection e : A ~ A' gives
+--    restLab A j = restLab A' (e o j), by induction on e.
+--  * Iterate: for I + 1, deleting all names is deleting the last name and
+--    then the others: restLab (I + 1) A j = restLab I A1 j1, where A1
+--    deletes j (last) and j1 is j on I, which misses j (last).
+--  * Single: deleting the name (k, a) from N d is the shift punch k in
+--    the column a; the other columns are unchanged.  Columns are compared
+--    by a decision of a = b.
+--  * Columns.claim: deleting the names of an injective j : Fin n -> N d
+--    gives N d again: by induction on n, from Iterate, Single and
+--    invariance.
+level l ;
+open Base ; open Prelude[l] ; open Paths[l] ; open Logic[l] ; open Hotel[l] ; open Labelled[l] ;
+module P1 = Paths[l+] ;
+module Pr1 = Prelude[l+] ;
+module FL = Axioms[l].FunExtLemmas[fe @l] ;
+module UAL = Axioms[l].UnivalenceLemmas[univ @l] ;
+module E = Equivalences[l] ;
+
+------------------------------------------------------------------------
+-- finite sets and injections
+
+Fin : Nat -> U l = split { zero -> Empty ; suc n | r -> Plus r Top } ;
+fin-set : (n : Nat) -> isSet (Fin n) = split {
+  zero -> prop-to-set Empty isProp-Empty ;
+  suc n | r -> SumSet[Fin n, Top, r, prop-to-set Top isTop].set } ;
+
+Inj (I A : U l) (j : I -> A) : U l = (i i' : I) -> Id A (j i) (j i') -> Id I i i' ;
+inj-prop (I A : U l) (sI : isSet I) (j : I -> A) : isProp (Inj I A j) =
+  FL.isProp-Pi I (\ i -> (i' : I) -> Id A (j i) (j i') -> Id I i i') (\ i ->
+    FL.isProp-Pi I (\ i' -> Id A (j i) (j i') -> Id I i i') (\ i' ->
+      FL.isProp-Pi (Id A (j i) (j i')) (\ p -> Id I i i') (\ p -> sI i i'))) ;
+
+------------------------------------------------------------------------
+-- the complement of the names
+
+Hit (I A : U l) (j : I -> A) (a : A) : U l = (i : I) * Id A (j i) a ;
+Rest (I A : U l) (j : I -> A) : U l = (a : A) * Not (Hit I A j a) ;
+hit-prop (I A : U l) (sA : isSet A) (j : I -> A) (inj : Inj I A j) (a : A) : isProp (Hit I A j a) =
+  \ h h' -> Sigma-eq I (\ i -> Id A (j i) a) h.1 h'.1 h.2 h'.2
+    (inj h.1 h'.1 (transH h.2 (symH h'.2))) (sA (j h'.1) a) ;
+rest-eq (I A : U l) (j : I -> A) (u v : Rest I A j) (p : Id A u.1 v.1) : Id (Rest I A j) u v =
+  Sigma-eq A (\ a -> Not (Hit I A j a)) u.1 v.1 u.2 v.2 p (not-prop (Hit I A j v.1)) ;
+rest-set (I A : U l) (sA : isSet A) (j : I -> A) : isSet (Rest I A j) =
+  isSet-Sigma A (\ a -> Not (Hit I A j a)) sA (\ a -> prop-to-set (Not (Hit I A j a)) (not-prop (Hit I A j a))) ;
+
+module Split (I A : U l) (j : I -> A) (inj : Inj I A j) (dec : (a : A) -> Dec (Hit I A j a)) {
+  D : U l = Rest I A j ;
+  r (u : D) : A = u.1 ;
+  join (u : Plus D I) : A = Pins[l].Split[D, I, A].join A r j u ;
+  back (a : A) : Dec (Hit I A j a) -> Plus D I = split { inl h -> inr h.1 ; inr nh -> inl (a, nh) } ;
+  sec (a : A) : Plus D I = back a (dec a) ;
+  join-back (a : A) : (c : Dec (Hit I A j a)) -> Id A (join (back a c)) a = split {
+    inl h -> h.2 ; inr nh -> refl a } ;
+  back-rest (u : D) : (c : Dec (Hit I A j u.1)) -> Id (Plus D I) (back u.1 c) (inl u) = split {
+    inl h -> efq (u.2 h) ;
+    inr nh -> apH (\ v -> inl v) (rest-eq I A j (u.1, nh) u (refl u.1)) } ;
+  back-mark (i : I) : (c : Dec (Hit I A j (j i))) -> Id (Plus D I) (back (j i) c) (inr i) = split {
+    inl h -> apH (\ k -> inr k) (inj h.1 i h.2) ;
+    inr nh -> efq (nh (i, refl (j i))) } ;
+  back-join : (u : Plus D I) -> Id (Plus D I) (sec (join u)) u = split {
+    inl u -> back-rest u (dec u.1) ; inr i -> back-mark i (dec (j i)) } ;
+  equiv : isEquiv (Plus D I) A join =
+    qinv (Plus D I) A join sec (\ a -> join-back a (dec a)) back-join ;
+} ;
+
+module In (X : U l) {
+  open Labels[X] ;
+  restLab (I : U l) (A : Lab) (j : I -> carrier A) : Lab =
+    ((Rest I (carrier A) j, rest-set I (carrier A) A.1.2 j), \ u -> label A u.1) ;
+
+  -- invariance under a labelled bijection
+  invariance (I : U l) (A B : Lab) (e : LabIso A B) (j : I -> carrier A) :
+      Id Lab (restLab I A j) (restLab I B (\ i -> e.1.1 (j i))) =
+    UAL.eqind (carrier A)
+      (\ T e1 -> (s : isSet T) (lam : T -> X) ->
+         ((a : carrier A) -> Id X (lam (e1.1 a)) (label A a)) ->
+         Id Lab (restLab I A j) (restLab I ((T, s), lam) (\ i -> e1.1 (j i))))
+      (\ s lam h -> same (Rest I (carrier A) j) (rest-set I (carrier A) A.1.2 j) (rest-set I (carrier A) s j)
+         (\ u -> label A u.1) (\ u -> lam u.1) (\ u -> h u.1))
+      (carrier B) e.1 B.1.2 (label B) e.2 ;
+
+  -- with no names, nothing is deleted
+  module Nothing (A : Lab) (j : Empty -> carrier A) {
+    to (u : Rest Empty (carrier A) j) : carrier A = u.1 ;
+    from (a : carrier A) : Rest Empty (carrier A) j = (a, \ h -> h.1) ;
+    eq : Id Lab (restLab Empty A j) A =
+      iso (restLab Empty A j) A to from (\ a -> refl a)
+        (\ u -> rest-eq Empty (carrier A) j (from u.1) u (refl u.1)) (\ u -> refl (label A u.1)) ;
+  } ;
+
+  -- deleting the names of I + 1: first the last one, then the others
+  module Iterate (I : U l) (A : Lab) (j : Plus I Top -> carrier A) (inj : Inj (Plus I Top) (carrier A) j) {
+    T : U l = carrier A ;
+    a0 : T = j (inr tt) ;
+    one (t : Top) : T = a0 ;
+    A1 : Lab = restLab Top A one ;
+    T1 : U l = carrier A1 ;
+    miss (i : I) : Not (Hit Top T one (j (inl i))) =
+      \ h -> Discrete[l].Sum[I, Top].inl-inr i tt (symH (inj (inr tt) (inl i) h.2)) ;
+    j1 (i : I) : T1 = (j (inl i), miss i) ;
+    to (u : Rest (Plus I Top) T j) : Rest I T1 j1 =
+      ((u.1, \ h -> u.2 (inr tt, h.2)), \ h -> u.2 (inl h.1, ap T1 T (\ v -> v.1) (j1 h.1) (u.1, \ h1 -> u.2 (inr tt, h1.2)) h.2)) ;
+    last (v : Rest I T1 j1) : (t : Top) -> Id T (j (inr t)) v.1.1 -> Empty = split {
+      tt -> \ p -> v.1.2 (tt, p) } ;
+    hits (v : Rest I T1 j1) : (k : Plus I Top) -> Id T (j k) v.1.1 -> Empty = split {
+      inl i -> \ p -> v.2 (i, rest-eq Top T one (j1 i) v.1 p) ;
+      inr t -> last v t } ;
+    from (v : Rest I T1 j1) : Rest (Plus I Top) T j = (v.1.1, \ h -> hits v h.1 h.2) ;
+    to-from (v : Rest I T1 j1) : Id (Rest I T1 j1) (to (from v)) v =
+      rest-eq I T1 j1 (to (from v)) v (rest-eq Top T one (to (from v)).1 v.1 (refl v.1.1)) ;
+    from-to (u : Rest (Plus I Top) T j) : Id (Rest (Plus I Top) T j) (from (to u)) u =
+      rest-eq (Plus I Top) T j (from (to u)) u (refl u.1) ;
+    eq : Id Lab (restLab (Plus I Top) A j) (restLab I A1 j1) =
+      iso (restLab (Plus I Top) A j) (restLab I A1 j1) to from to-from from-to (\ u -> refl (label A u.1)) ;
+    inj1 : Inj I T1 j1 = \ i i' p ->
+      Discrete[l].Sum[I, Top].inl-inj i i' (inj (inl i) (inl i') (ap T1 T (\ v -> v.1) (j1 i) (j1 i') p)) ;
+  } ;
+
+  -- deleting the name (k, a) of N d shifts the column a
+  module Single (d : Lab) (decd : (a b : carrier d) -> Dec (Id (carrier d) a b)) (k : Nat) (a : carrier d) {
+    S : U l = carrier d ;
+    T : U l = Nat * S ;
+    one (t : Top) : T = (k, a) ;
+    A1 : Lab = restLab Top (copies d) one ;
+    F (b : S) : U l = (n : Nat) * Not (Id T (k, a) (n, b)) ;
+    -- the column a, where the gap is closed
+    gap : Equiv (F a) Nat =
+      (\ v -> punch k v.1 (\ q -> v.2 (pair-eq Nat S k v.1 a a q (refl a))),
+       qinv (F a) Nat (\ v -> punch k v.1 (\ q -> v.2 (pair-eq Nat S k v.1 a a q (refl a))))
+         (\ n -> (unpunch k n, \ r -> unpunch-ne k n (ap T Nat (\ z -> z.1) (k, a) (unpunch k n, a) r)))
+         (\ n -> punch-unpunch k n _)
+         (\ v -> Sigma-eq Nat (\ n -> Not (Id T (k, a) (n, a))) _ v.1 _ v.2
+            (unpunch-punch k v.1 _) (not-prop (Id T (k, a) (v.1, a))))) ;
+    -- another column, untouched
+    other (b : S) (np : Not (Id S a b)) : Equiv (F b) Nat =
+      (\ v -> v.1,
+       qinv (F b) Nat (\ v -> v.1) (\ n -> (n, \ r -> np (ap T S (\ z -> z.2) (k, a) (n, b) r)))
+         (\ n -> refl n)
+         (\ v -> Sigma-eq Nat (\ n -> Not (Id T (k, a) (n, b))) v.1 v.1 _ v.2 (refl v.1) (not-prop (Id T (k, a) (v.1, b))))) ;
+    same-col (b : S) (p : Id S a b) : Equiv (F b) Nat =
+      idJ S a (\ b1 p1 -> Equiv (F b1) Nat) gap b p ;
+    column (b : S) : Dec (Id S a b) -> Equiv (F b) Nat = split {
+      inl p -> same-col b p ; inr np -> other b np } ;
+    -- Rest = sum_b F b = sum_b Nat = N d
+    regroup : Equiv (carrier A1) ((b : S) * F b) =
+      (\ u -> (u.1.2, (u.1.1, \ q -> u.2 (tt, q))),
+       qinv (carrier A1) ((b : S) * F b) (\ u -> (u.1.2, (u.1.1, \ q -> u.2 (tt, q))))
+         (\ w -> ((w.2.1, w.1), \ h -> w.2.2 h.2)) (\ w -> refl w)
+         (\ u -> rest-eq Top T one ((u.1.1, u.1.2), \ h -> u.2 (tt, h.2)) u (refl u.1))) ;
+    columns : Equiv ((b : S) * F b) ((b : S) * Nat) =
+      (\ w -> (w.1, (column w.1 (decd a w.1)).1 w.2),
+       Toolkit[l].sigma-map S F (\ b -> Nat) (\ b -> (column b (decd a b)).1) (\ b -> (column b (decd a b)).2)) ;
+    flipped : Equiv ((b : S) * Nat) T =
+      (\ w -> (w.2, w.1), qinv ((b : S) * Nat) T (\ w -> (w.2, w.1)) (\ v -> (v.2, v.1)) (\ v -> refl v) (\ w -> refl w)) ;
+    shift : LabIso A1 (copies d) =
+      (E.compose (carrier A1) ((b : S) * Nat) T (E.compose (carrier A1) ((b : S) * F b) ((b : S) * Nat) regroup columns) flipped,
+       \ u -> refl (label d u.1.2)) ;
+  } ;
+
+  -- deleting finitely many names of N d gives N d
+  module Columns (d : Lab) (decd : (a b : carrier d) -> Dec (Id (carrier d) a b)) {
+    N : Lab = copies d ;
+    T : U l = carrier N ;
+    Claim (n : Nat) : U l+ = (j : Fin n -> T) -> Inj (Fin n) T j -> Id Lab (restLab (Fin n) N j) N ;
+    -- delete the last name, shift its column back, and delete the others
+    module Step (n : Nat) (j : Fin (suc n) -> T) (inj : Inj (Fin (suc n)) T j) (ih : Claim n) {
+      module It = Iterate[Fin n, N, j, inj] ;
+      module Sg = Single[d, decd, (j (inr tt)).1, (j (inr tt)).2] ;
+      j2 (i : Fin n) : T = Sg.shift.1.1 (It.j1 i) ;
+      inj2 : Inj (Fin n) T j2 = \ i i' p ->
+        It.inj1 i i' (E.injective It.T1 T Sg.shift.1.1 Sg.shift.1.2 (It.j1 i) (It.j1 i') p) ;
+      eq : Id Lab (restLab (Fin (suc n)) N j) N =
+        P1.transH It.eq (P1.transH (invariance (Fin n) It.A1 N Sg.shift It.j1) (ih j2 inj2)) ;
+    } ;
+    claim : (n : Nat) -> Claim n = split {
+      zero -> \ j inj -> Nothing[N, j].eq ;
+      suc n | r -> \ j inj -> Step[n, j, inj, r].eq } ;
+  } ;
+} ;

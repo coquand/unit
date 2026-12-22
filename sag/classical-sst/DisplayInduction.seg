@@ -1,0 +1,169 @@
+-- DisplayInduction.seg. After displaying dimension d, retain also
+-- the (d+1)-faces through the chosen vertex. Evaluation at the first
+-- vertex is an equivalence. In the step, split off the lower faces
+-- missing that vertex. Each meets precisely one upper face. Its other
+-- boundary data are already retained. The induction hypothesis on the
+-- upper face and functionality contract each such pair.
+level l ;
+open Base ; open Prelude[l+] ; open Paths[l+] ; open Complement[l+] ; open FunExtUA[l+] ;
+module M = DisplayMasks[l] ;
+module O = OrdinalFaces[l+] ;
+module D = DisplayTags[l+] ;
+module E = Equivalences[l+] ;
+module SP = SigmaPi[l+] ;
+module DP = DisplayPairs[l+] ;
+module H = HornMasks[l+] ;
+module FL = Axioms[l+].FunExtLemmas[fe @l+] ;
+
+-- Reassociate the product of the retained and omitted factors.
+module Group (X Z : U l+) (A B : X -> U l+) (f : Equiv Z ((x : X) * (A x * B x))) {
+  K : U l+ = (x : X) * A x ;
+  Source : U l+ = (x : X) * (A x * B x) ;
+  Output : U l+ = (u : K) * B u.1 ;
+  pack (x : X) (a : A x) (b : B x) : Output = ((x,a),b) ;
+  theorem : Equiv Z Output =
+    E.compose Z Source Output f
+      ((\ u -> pack u.1 u.2.1 u.2.2), qinv Source Output (\ u -> pack u.1 u.2.1 u.2.2)
+         (\ u -> (u.1.1,u.1.2,u.2)) (\ u -> refl u) (\ u -> refl u)) ;
+  path (x y : X) (p : Id X x y) (a : A x) (a' : A y) (b : B x) (b' : B y) :
+      Id (A y) (subst X A x y p a) a' -> Id (B y) (subst X B x y p b) b' ->
+      Id Output (pack x a b) (pack y a' b') =
+    idJ X x (\ z h -> (u : A z) (v : B z) ->
+      Id (A z) (subst X A x z h a) u -> Id (B z) (subst X B x z h b) v ->
+      Id Output (pack x a b) (pack z u v))
+      (\ u v r s -> transH (apH (\ j -> pack x j b) r) (apH (pack x u) s)) y p a' b' ;
+} ;
+
+module Run (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module Ed = DisplayEdges[l].Run[lem,supplied] ;
+  module Fr = Ed.Fr ;
+  module El = Fr.El ;
+  addr (d m r : Nat) (p : Id Nat (M.I.index d r) (suc m)) : M.Addr[d] =
+    new M.Addr[d, i := r, m := suc m, shape := p] ;
+  module Test (d m : Nat) (y : M.Addr[d]) (i : Bool)
+      (tag : D.Keep i d m -> O.Mask d y.m) (b : El.Row d y) {
+    I : U l+ = D.Keep i d m ;
+    Z : U l+ = El.Elements d y b ;
+    bd (k : I) : El.Row d (M.here d) = El.face d (M.here d) y (tag k) b ;
+    into (k : I) : Z -> El.Elements d (M.here d) (bd k) = El.restrict d (M.here d) y (tag k) b ;
+    Cells : U l+ = (k : I) -> El.Relation d (bd k) ;
+    Entry (u : Cells) (z : Z) (k : I) : U l+ = (u k).1 (into k z) ;
+    Total (u : Cells) : U l+ = (z : Z) * ((k : I) -> Entry u z k) ;
+    Goal : U l+ = (u : Cells) -> isEquiv (Total u) (Fr.obj d y b) (\ w -> Fr.view d y b w.1) ;
+  } ;
+  Checkpoint (d : Nat) : U l+ =
+    (m r : Nat) (p : Id Nat (M.I.index d r) (suc m)) (i : Bool) (b : El.Row d (addr d m r p)) ->
+      Test[d,m,addr d m r p,i,D.keep i d m,b].Goal ;
+  -- On an upper face split its displays into a horn and one missing
+  -- coordinate. Its first read agrees with evaluation on the horn.
+  module Local (d : Nat) (i : Bool) (b : El.Row (suc d) (M.here (suc d))) {
+    x : M.Addr[suc d] = M.here (suc d) ;
+    y : M.Addr[d] = M.older d x ;
+    X : U l+ = El.Elements d y (El.old d x b) ;
+    Z : U l+ = El.Elements (suc d) x b ;
+    A (z : X) : U l+ = (k : D.Keep i d d) -> El.Slot d x b z (D.keep i d d k) ;
+    B (z : X) : U l+ = El.Slot d x b z (D.gap i d) ;
+    part : Equiv Z ((z : X) * (A z * B z)) =
+      E.compose Z ((z : X) * ((t : O.Mask d (suc d)) -> El.Slot d x b z t)) ((z : X) * (A z * B z))
+        (El.coordinates d x b)
+        (SP.sigma-over X X (\ z -> (t : O.Mask d (suc d)) -> El.Slot d x b z t) (\ z -> A z * B z)
+          (idEquiv X) (\ z -> (D.Last[i,d,El.Slot d x b z].project, D.facets i d (El.Slot d x b z)))) ;
+    module G = Group[X,Z,A,B,part] ;
+    point (h : G.K) : Fr.obj d y (El.old d x b) = Fr.view d y (El.old d x b) h.1 ;
+    equiv (ih : Checkpoint d) : Equiv G.K (Fr.obj d y (El.old d x b)) =
+      (point, ih d (suc zero) y.shape i (El.old d x b) (\ k -> El.cell d x b (D.keep i d d k))) ;
+    module With (u : El.Relation (suc d) b) {
+      module Pr = DP.Pair[Z, El.First (suc d) b, G.K, El.read (suc d) b, \ z -> u.1 z, u.2, \ h -> B h.1, G.theorem] ;
+      local (ih : Checkpoint d) (h : G.K) : isContr ( (a : B h.1) * Pr.Rest h a ) =
+        Pr.Read[Fr.obj d y (El.old d x b), (Fr.comparison (suc d) b).1, equiv ih, (Fr.comparison (suc d) b).2].theorem h ;
+    } ;
+  } ;
+  module Step (d m r : Nat) (p : Id Nat (M.I.index (suc d) r) (suc m)) (i : Bool)
+      (b : El.Row (suc d) (addr (suc d) m r p)) {
+    y : M.Addr[suc d] = addr (suc d) m r p ;
+    x : M.Addr[suc d] = M.here (suc d) ;
+    module T = Test[suc d,m,y,i,D.keep i (suc d) m,b] ;
+    X : U l+ = El.Elements d (M.older d y) (El.old d y b) ;
+    K : U l+ = D.Keep i d m ;
+    P (z : X) (j : K) : U l+ = El.Slot d y b z (D.keep i d m j) ;
+    A (z : X) : U l+ = (j : K) -> P z j ;
+    Q (z : X) (k : T.I) : U l+ = El.Slot d y b z (D.miss i d m k) ;
+    B (z : X) : U l+ = (k : T.I) -> Q z k ;
+    partition : Equiv T.Z ((z : X) * (A z * B z)) =
+      E.compose T.Z ((z : X) * ((t : O.Mask d (suc m)) -> El.Slot d y b z t)) ((z : X) * (A z * B z))
+        (El.coordinates d y b)
+        (SP.sigma-over X X (\ z -> (t : O.Mask d (suc m)) -> El.Slot d y b z t) (\ z -> A z * B z)
+          (idEquiv X) (\ z -> (D.Cut[i,d,m,El.Slot d y b z].cut, D.divide i d m (El.Slot d y b z)))) ;
+    module G = Group[X,T.Z,A,B,partition] ;
+    -- Computations on a retained face. The path lower concerns all
+    -- its slots at once. For each slot we retag just its index.
+    module Face (k : T.I) {
+      pos : Bool = D.which i d m k ;
+      s : O.Mask (suc d) (suc m) = D.keep i (suc d) m k ;
+      module L = Local[d,pos,T.bd k] ;
+      module F = El.Face[d,x,y,s,b] ;
+      I : U l+ = D.Keep pos d d ;
+      g : O.Mask d (suc d) = D.gap pos d ;
+      t (l1 : I) : O.Mask d (suc d) = D.keep pos d d l1 ;
+      part (l1 : I) : (j : K) * Id (O.Mask d (suc m)) (O.comp d (suc d) (suc m) s (t l1)) (D.keep i d m j) =
+        D.inside i d m k l1 ;
+      fixed-slot (w : G.K) (l1 : I) : El.Slot d x F.c (F.below w.1) (t l1) =
+        (F.One[t l1].slot w.1).1 (subst (O.Mask d (suc m)) (El.Slot d y b w.1) _ _
+            (symH (part l1).2) (w.2 (part l1).1)) ;
+      fixed (w : G.K) : L.G.K = (F.below w.1, fixed-slot w) ;
+      partner (w : G.K) : Equiv (Q w.1 k) (L.B (F.below w.1)) =
+        E.compose (Q w.1 k) (F.One[g].P w.1) (L.B (F.below w.1))
+          (SP.subst-equiv (O.Mask d (suc m)) (El.Slot d y b w.1) _ _ (symH (D.hit i d m k)))
+          (F.One[g].slot w.1) ;
+      module At (z : T.Z) {
+        old : X = El.previous d y b z ;
+        sl (j : O.Mask d (suc m)) : El.Slot d y b old j = El.Coordinates[d,y,b].Cr.get z j ;
+        down : L.X = El.previous d x F.c (T.into k z) ;
+        new-slot (j : O.Mask d (suc d)) : El.Slot d x F.c down j = El.Coordinates[d,x,F.c].Cr.get (T.into k z) j ;
+        kept : G.K = (old, \ j -> sl (D.keep i d m j)) ;
+        paired : L.B (F.below old) = (partner kept).1 (sl (D.miss i d m k)) ;
+        -- After changing the index by e, the value is the one read
+        -- directly at the composite face.
+        slot (v : O.Mask d (suc d)) (j : O.Mask d (suc m))
+            (e : Id (O.Mask d (suc m)) (O.comp d (suc d) (suc m) s v) j) :
+            Id (F.One[v].Q (F.below old)) (subst L.X (F.One[v].Q) _ _ (F.lower z) (new-slot v))
+              ((F.One[v].slot old).1 (subst (O.Mask d (suc m)) (El.Slot d y b old) _ _ (symH e) (sl j))) =
+          transH (F.One[v].square z)
+            (apH (F.One[v].slot old).1 (symH (H.apd-subst (O.Mask d (suc m)) (El.Slot d y b old) sl _ _ (symH e)))) ;
+        first : Id (L.A (F.below old)) (subst L.X L.A _ _ (F.lower z) (\ j -> new-slot (t j))) (fixed-slot kept) =
+          transH (Renewal[l+].subst-pi L.X I (\ j -> F.One[t j].Q) _ _ (F.lower z) (\ j -> new-slot (t j)))
+            (FL.funext I (\ j -> F.One[t j].Q (F.below old)) _ _ (\ j -> slot (t j) (D.keep i d m (part j).1) (part j).2)) ;
+        last : Id (L.B (F.below old)) (subst L.X L.B _ _ (F.lower z) (new-slot g)) paired =
+          slot g (D.miss i d m k) (D.hit i d m k) ;
+        forward : Id L.G.Output (L.G.theorem.1 (T.into k z)) (fixed kept, paired) =
+          L.G.path down (F.below old) (F.lower z) (\ j -> new-slot (t j)) (fixed-slot kept) (new-slot g) paired first last ;
+      } ;
+    } ;
+    module Cells (u : T.Cells) {
+      module At (k : T.I) {
+        module F = Face[k] ;
+        module W = F.L.With[u k] ;
+        Y (w : G.K) (b1 : Q w.1 k) : U l+ = W.Pr.Rest (F.fixed w) ((F.partner w).1 b1) ;
+        e (z : T.Z) : Equiv (T.Entry u z k) (Y (G.theorem.1 z).1 ((G.theorem.1 z).2 k)) =
+          W.Pr.recover (T.into k z) (F.fixed F.At[z].kept) F.At[z].paired F.At[z].forward ;
+        contract (ih : Checkpoint d) (w : G.K) : isContr ((b1 : Q w.1 k) * Y w b1) =
+          Contr[l+].contr-equiv ((b1 : Q w.1 k) * Y w b1) ((p1 : F.L.B (F.F.below w.1)) * W.Pr.Rest (F.fixed w) p1)
+            (SP.sigma-base (Q w.1 k) (F.L.B (F.F.below w.1)) (F.partner w) (W.Pr.Rest (F.fixed w)))
+            (W.local ih (F.fixed w)) ;
+      } ;
+      module Remove (ih : Checkpoint d) {
+        module Ex = DP.Extend[T.I, T.Z, G.K, \ w -> Q w.1, G.theorem, T.Entry u,
+          \ w k -> At[k].Y w, \ w k -> At[k].contract ih w, \ z k -> At[k].e z] ;
+        actual (j : K) : El.Relation d (El.face d (M.here d) (M.older d y) (D.keep i d m j) (El.old d y b)) =
+          El.cell d y b (D.keep i d m j) ;
+        next : Equiv G.K (Fr.obj (suc d) y b) =
+          ((\ w -> Fr.view d (M.older d y) (El.old d y b) w.1), ih m (suc r) p i (El.old d y b) actual) ;
+        theorem : isEquiv (T.Total u) (Fr.obj (suc d) y b) (\ w -> Fr.view (suc d) y b w.1) =
+          (E.compose (T.Total u) G.K (Fr.obj (suc d) y b) Ex.theorem next).2 ;
+      } ;
+    } ;
+  } ;
+  checkpoints : (d : Nat) -> Checkpoint d = split {
+    zero -> \ m r p i b u -> Ed.BaseCase[i,m,r,p].At[b].Cells[u].theorem ;
+    suc d | ih -> \ m r p i b u -> Step[d,m,r,p,i,b].Cells[u].Remove[ih].theorem } ;
+} ;

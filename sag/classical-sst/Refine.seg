@@ -1,0 +1,106 @@
+-- Refine.seg. A refinement allows any section on the right to be
+-- pulled back on the left. The very same pull works for every fresh
+-- family and gives a new refinement after renewal. Encode this using
+-- an ordinary relation closed under that rule, carried with its proof.
+-- No type of parameters, coinductive type or resizing is needed.
+level l ;
+open Base ; open Cones[l] ;
+module P = Prelude[l+] ;
+module H = Paths[l+] ;
+
+Relation : U l+++ = (m n : Nat) (B : U l+) -> T m B -> T n B -> U l++ ;
+Step (R : Relation) (m n : Nat) (B : U l+) (u : T m B) (v : T n B) : U l++ =
+  (Q : B -> U l) (s : Sec n B Q v) -> (t : Sec m B Q u) *
+  ((k : Nat) (Y : U l+) (f : (b : B) -> Q b -> T k Y) ->
+    R (add m k) (add n k) Y (renew m k B Y Q f u t) (renew n k B Y Q f v s)) ;
+Closed (R : Relation) : U l++ =
+  (m n : Nat) (B : U l+) (u : T m B) (v : T n B) -> R m n B u v -> Step R m n B u v ;
+record Link (m n : Nat) (B : U l+) (u : T m B) (v : T n B) {
+  rel : Relation ;
+  closed : Closed rel ;
+  here : rel m n B u v ;
+} ;
+
+module Pull (m n : Nat) (B : U l+) (u : T m B) (v : T n B) (d : Link[m,n,B,u,v])
+    (Q : B -> U l) (s : Sec n B Q v) {
+  step : Step d.rel m n B u v = d.closed m n B u v d.here ;
+  section : Sec m B Q u = (step Q s).1 ;
+  renews (k : Nat) (Y : U l+) (f : (b : B) -> Q b -> T k Y) :
+      Link[add m k,add n k,Y,renew m k B Y Q f u section,renew n k B Y Q f v s] =
+    new Link[add m k,add n k,Y,renew m k B Y Q f u section,renew n k B Y Q f v s,
+      rel := d.rel, closed := d.closed, here := (step Q s).2 k Y f] ;
+} ;
+
+-- Union of a family of closed relations, for a diagram whose legs
+-- may have different witnesses.
+module Union (X : U l+) (m n : Nat) (B : U l+) (a : X -> T m B) (b : X -> T n B)
+    (d : (x : X) -> Link[m,n,B,a x,b x]) {
+  rel : Relation = \ i j Y u v -> (x : X) * (d x).rel i j Y u v ;
+  closed : Closed rel = \ i j Y u v h Q s ->
+    (((d h.1).closed i j Y u v h.2 Q s).1,
+      \ k Z f -> (h.1,((d h.1).closed i j Y u v h.2 Q s).2 k Z f)) ;
+  here (x : X) : rel m n B (a x) (b x) = (x,(d x).here) ;
+} ;
+
+module Composite (R S : Relation) {
+  rel : Relation = \ i k B u w -> (j : Nat) * (v : T j B) * R i j B u v * S j k B v w ;
+  module Proof (r : Closed R) (s : Closed S)
+      (i k : Nat) (B : U l+) (u : T i B) (w : T k B) (h : rel i k B u w) {
+    j : Nat = h.1 ;
+    v : T j B = h.2.1 ;
+    second : Step S j k B v w = s j k B v w h.2.2.2 ;
+    first : Step R i j B u v = r i j B u v h.2.2.1 ;
+    theorem : Step rel i k B u w = \ Q t ->
+      ((first Q (second Q t).1).1,\ d Y f -> (add j d,renew j d B Y Q f v (second Q t).1,
+        (first Q (second Q t).1).2 d Y f,(second Q t).2 d Y f)) ;
+  } ;
+  closed (r : Closed R) (s : Closed S) : Closed rel =
+    \ i k B u w h -> Proof[r,s,i,k,B,u,w,h].theorem ;
+} ;
+
+compose (i j k : Nat) (B : U l+) (u : T i B) (v : T j B) (w : T k B)
+    (a : Link[i,j,B,u,v]) (b : Link[j,k,B,v,w]) : Link[i,k,B,u,w] =
+  new Link[i,k,B,u,w,rel := Composite[a.rel,b.rel].rel,
+    closed := Composite[a.rel,b.rel].closed a.closed b.closed,here := (j,v,a.here,b.here)] ;
+
+-- Diagonal is the graph of literal equality at a common depth.
+module Same {
+  rel : Relation = \ m n B u v -> (p : Id Nat m n) *
+    Id (T n B) (P.subst Nat (\ k -> T k B) m n p u) v ;
+  proof (m : Nat) (B : U l+) (u : T m B) (n : Nat) (p : Id Nat m n)
+      (v : T n B) (q : Id (T n B) (P.subst Nat (\ k -> T k B) m n p u) v) : Step rel m n B u v =
+    idJ Nat m (\ j e -> (w : T j B) -> Id (T j B) (P.subst Nat (\ k -> T k B) m j e u) w ->
+      Step rel m j B u w)
+      (\ w e -> idJ (T m B) u (\ z t -> Step rel m m B u z)
+        (\ Q s -> (s,\ k Y f -> (refl (add m k),refl (renew m k B Y Q f u s)))) w e) n p v q ;
+  closed : Closed rel = \ m n B u v h -> proof m B u n h.1 v h.2 ;
+} ;
+diagonal (m : Nat) (B : U l+) (u : T m B) : Link[m,m,B,u,u] =
+  new Link[m,m,B,u,u,rel := Same.rel,closed := Same.closed,here := (refl m,refl u)] ;
+
+-- The renewed system type Y can depend on the composition table.
+-- Compare the pulled move and the actual move in the total space, so
+-- the path of tables used for transport is fixed for all later steps.
+module Moves (m n : Nat) (B : U l+) (u : T m B) (v : T n B) (link : Link[m,n,B,u,v])
+    (Table : U l) (Cert : Table -> B -> U l) {
+  Left : U l = (a : Table) * Sec m B (Cert a) u ;
+  Right : U l = (a : Table) * Sec n B (Cert a) v ;
+  table (z : Left) : Table = z.1 ;
+  module Compare (x : Left) (y : Right) (unique : (x' : Left) -> Id Left x x') {
+    module D = Pull[m,n,B,u,v,link,Cert y.1,y.2] ;
+    pulled : Left = (y.1,D.section) ;
+    path : Id Left pulled x = H.symH (unique pulled) ;
+    tables : Id Table y.1 (table x) = H.apH table path ;
+    module After (k : Nat) (Y : Table -> U l+) (fresh : (a : Table) (b : B) -> Cert a b -> T k (Y a)) {
+      source (z : Left) : T (add m k) (Y (table z)) =
+        renew m k B (Y (table z)) (Cert (table z)) (fresh (table z)) u z.2 ;
+      target : T (add n k) (Y y.1) = renew n k B (Y y.1) (Cert y.1) (fresh y.1) v y.2 ;
+      carry (a : Table) (p : Id Table y.1 a) : T (add n k) (Y a) =
+        P.subst Table (\ t -> T (add n k) (Y t)) y.1 a p target ;
+      theorem : Link[add m k,add n k,Y (table x),source x,carry (table x) tables] =
+        idJ Left pulled (\ z p ->
+          Link[add m k,add n k,Y (table z),source z,carry (table z) (H.apH table p)])
+          (D.renews k (Y y.1) (fresh y.1)) x path ;
+    } ;
+  } ;
+} ;

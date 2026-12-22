@@ -1,0 +1,134 @@
+-- DisplayMasks.seg. At stage 2q+1 an address is a remaining row
+-- counted from q, with its ordinary index m. The two copies of that
+-- row have size m+2. Move ordinal maps along these size equations and
+-- fill in the propositional order component. Vertical maps between
+-- copies of one ordinal are unique. This gives the square and ensures
+-- that dropping two stages reuses the same masks and paths.
+level l ;
+open Base ; open Prelude[l+] ; open Paths[l+] ; open Complement[l+] ;
+module Uv = Universe[l] ;
+module I = Iteration[l+] ;
+module D = Displayed[l+] ;
+module O = OrdinalFaces[l+] ;
+module Cs = ColumnsStart[l+] ;
+module E = Equivalences[l+] ;
+module C = Contr[l+] ;
+module Fg = ForgetDisplays[l+] ;
+module W = FunExtUA[l+].FE[univ @l+] ;
+
+record Addr (q : Nat) {
+  i : Nat ;
+  m : Nat ;
+  shape : Id Nat (I.index q i) m ;
+} ;
+shift : (q i : Nat) -> Id Nat (I.index q (suc i)) (suc (I.index q i)) = split {
+  zero -> \ i -> refl (suc i) ;
+  suc q | r -> \ i -> r (suc i) } ;
+here-shape : (q : Nat) -> Id Nat (I.index q zero) q = split {
+  zero -> refl zero ;
+  suc q | r -> transH (shift q zero) (ap Nat Nat (\ t -> suc t) _ _ r) } ;
+here (q : Nat) : Addr[q] = new Addr[q, i := zero, m := q, shape := here-shape q] ;
+older (q : Nat) (x : Addr[suc q]) : Addr[q] = new Addr[q, i := suc x.i, m := x.m, shape := x.shape] ;
+
+base (q i : Nat) : Nat = I.index (Fg.odd q) (D.double i) ;
+disp (q i : Nat) : Nat = I.index (Fg.odd q) (suc (D.double i)) ;
+witness : (q i : Nat) -> Uv.BaseRow (base q i) = split {
+  zero -> \ i -> transH (D.not-not (D.parity (D.double i))) (D.parity-double i) ;
+  suc q | r -> \ i -> r (suc i) } ;
+high : (q i : Nat) -> Id Bool (D.par (disp q i)) true = split {
+  zero -> \ i -> Uv.display (base zero i) (witness zero i) ;
+  suc q | r -> \ i -> r (suc i) } ;
+same : (q i : Nat) -> Id Nat (D.size (base q i)) (D.size (disp q i)) = split {
+  zero -> \ i -> Uv.size-same (base zero i) (witness zero i) ;
+  suc q | r -> \ i -> r (suc i) } ;
+size0 (i : Nat) : Id Nat (D.size (base zero i)) (O.size i) =
+  ap Nat Nat (\ t -> suc t) _ _ (transH (Cs.half-two (D.parity (D.double i)) (D.half (D.double i)))
+    (ap Nat Nat (\ t -> suc t) _ _ (Cs.half-double i))) ;
+sz : (q : Nat) (x : Addr[q]) -> Id Nat (O.size x.m) (D.size (base q x.i)) = split {
+  zero -> \ x -> symH (transH (size0 x.i) (apH O.size x.shape)) ;
+  suc q | r -> \ x -> r (older q x) } ;
+dz (q : Nat) (x : Addr[q]) : Id Nat (O.size x.m) (D.size (disp q x.i)) =
+  transH (sz q x) (same q x.i) ;
+
+-- Forgetting a true order condition.
+erase (a b : Nat) (e : D.Le (D.par a) (D.par b)) : Equiv (D.Mask a b) (O.Ord (D.size a) (D.size b)) =
+  W.pr1E (O.Ord (D.size a) (D.size b)) (\ t -> D.Le (D.par a) (D.par b))
+    (\ t -> (e, D.le-prop (D.par a) (D.par b) e)) ;
+low (a b : Nat) (p : Uv.BaseRow a) : D.Le (D.par a) (D.par b) =
+  subst Bool (\ t -> D.Le t (D.par b)) false (D.par a) (symH p) tt ;
+terminal : (a : Bool) -> D.Le a true = split { false -> tt ; true -> tt } ;
+up (a b : Nat) (p : Id Bool (D.par b) true) : D.Le (D.par a) (D.par b) =
+  subst Bool (\ t -> D.Le (D.par a) t) true (D.par b) (symH p)
+    (terminal (D.par a)) ;
+decorate (a b : Nat) (e : D.Le (D.par a) (D.par b)) : Equiv (O.Ord (D.size a) (D.size b)) (D.Mask a b) =
+  ((\ t -> (t, e)), qinv (O.Ord (D.size a) (D.size b)) (D.Mask a b) (\ t -> (t, e)) (D.face a b)
+    (\ t -> D.by-face a b _ t (refl t.1)) (\ t -> refl t)) ;
+labels (a b k m : Nat) (p : Id Nat (O.size k) (D.size a)) (r : Id Nat (O.size m) (D.size b))
+    (e : D.Le (D.par a) (D.par b)) : Equiv (O.Mask k m) (D.Mask a b) =
+  E.compose (O.Mask k m) (O.Ord (D.size a) (D.size b)) (D.Mask a b)
+    (Cs.ord-eq (O.size k) (O.size m) (D.size a) p (D.size b) r) (decorate a b e) ;
+B (q : Nat) (x y : Addr[q]) : Equiv (O.Mask x.m y.m) (D.Mask (base q x.i) (base q y.i)) =
+  labels (base q x.i) (base q y.i) x.m y.m (sz q x) (sz q y) (low (base q x.i) (base q y.i) (witness q x.i)) ;
+Dsp (q : Nat) (x y : Addr[q]) : Equiv (O.Mask x.m y.m) (D.Mask (disp q x.i) (disp q y.i)) =
+  labels (disp q x.i) (disp q y.i) x.m y.m (dz q x) (dz q y) (up (disp q x.i) (disp q y.i) (high q y.i)) ;
+-- Transport identity arrows along the same size equations as the
+-- horizontal arrows. The resulting verticals are unique.
+unique (a b : Nat) (p : Id Nat a b) : isProp (O.Ord a b) =
+  idJ Nat a (\ b1 p1 -> isProp (O.Ord a b1))
+    (\ f g -> transH (symH (HornMasks[l+].diag a f)) (HornMasks[l+].diag a g)) b p ;
+post (a b c : Nat) (p : Id Nat b c) : (t : O.Ord b c) ->
+    isEquiv (O.Ord a b) (O.Ord a c) (O.ord-comp a b c t) =
+  idJ Nat b (\ c1 p1 -> (t : O.Ord b c1) -> isEquiv (O.Ord a b) (O.Ord a c1) (O.ord-comp a b c1 t))
+    (\ t -> subst (O.Ord b b) (\ u -> isEquiv (O.Ord a b) (O.Ord a b) (O.ord-comp a b b u))
+       (O.ord-id b) t (HornMasks[l+].diag b t)
+       (E.homotopy (O.Ord a b) (O.Ord a b) (idEquiv (O.Ord a b)) (O.ord-comp a b b (O.ord-id b))
+         (\ g -> O.by-values a b _ _ (\ i -> refl (g.1 i))))) c p ;
+module Ordered (a b c : Nat) (p : Id Nat (D.size b) (D.size c)) (w : Uv.BaseRow a) (v : D.Mask b c) {
+  A : U l+ = D.Mask a b ;
+  Bc : U l+ = D.Mask a c ;
+  T : U l+ = O.Ord (D.size a) (D.size c) ;
+  rhs : Equiv A T =
+    E.compose A (O.Ord (D.size a) (D.size b)) T (erase a b (low a b w))
+      (O.ord-comp (D.size a) (D.size b) (D.size c) v.1, post (D.size a) (D.size b) (D.size c) p v.1) ;
+  bij : isEquiv A Bc (D.comp a b c v) =
+    C.three A Bc T (D.comp a b c v) (erase a c (low a c w)) rhs (\ t -> refl (rhs.1 t)) ;
+} ;
+module Box (a b c d k m : Nat) (pa : Id Nat (O.size k) (D.size a)) (pb : Id Nat (O.size k) (D.size b))
+     (pc : Id Nat (O.size m) (D.size c)) (pd : Id Nat (O.size m) (D.size d))
+     (u : D.Mask a b) (v : D.Mask c d) (l0 : D.Le (D.par a) (D.par c)) (l1 : D.Le (D.par b) (D.par d)) {
+  ac (t : O.Mask k m) : D.Mask a c = (labels a c k m pa pc l0).1 t ;
+  bd (t : O.Mask k m) : D.Mask b d = (labels b d k m pb pd l1).1 t ;
+  ad (t : O.Mask k m) : O.Ord (D.size a) (D.size d) =
+    (Cs.ord-eq (O.size k) (O.size m) (D.size a) pa (D.size d) pd).1 t ;
+  left (t : O.Mask k m) : Id (O.Ord (D.size a) (D.size d)) (ad t) (D.comp a b d (bd t) u).1 =
+    transH (apH ad (symH (O.right-unit k m t)))
+      (transH (Cs.ord-comp-eq (O.size k) (O.size k) (O.size m) t (O.identity k) (D.size a) pa (D.size b) pb (D.size d) pd)
+        (apH (O.ord-comp (D.size a) (D.size b) (D.size d) (bd t).1)
+           (unique (D.size a) (D.size b) (transH (symH pa) pb) ((Cs.ord-eq (O.size k) (O.size k) (D.size a) pa (D.size b) pb).1 (O.identity k)) u.1))) ;
+  right (t : O.Mask k m) : Id (O.Ord (D.size a) (D.size d)) (ad t) (D.comp a c d v (ac t)).1 =
+    transH (apH ad (symH (O.by-values (O.size k) (O.size m) (O.comp k m m (O.identity m) t) t (\ i -> refl (t.1 i)))))
+      (transH (Cs.ord-comp-eq (O.size k) (O.size m) (O.size m) (O.identity m) t (D.size a) pa (D.size c) pc (D.size d) pd)
+        (ap (O.Ord (D.size c) (D.size d)) (O.Ord (D.size a) (D.size d))
+           (\ z -> O.ord-comp (D.size a) (D.size c) (D.size d) z (ac t).1) _ _
+           (unique (D.size c) (D.size d) (transH (symH pc) pd) ((Cs.ord-eq (O.size m) (O.size m) (D.size c) pc (D.size d) pd).1 (O.identity m)) v.1))) ;
+  square (t : O.Mask k m) : Id (D.Mask a d) (D.comp a b d (bd t) u) (D.comp a c d v (ac t)) =
+    D.by-face a d _ _ (transH (symH (left t)) (right t)) ;
+} ;
+
+compose (q : Nat) (x y z : Addr[q]) (s : O.Mask y.m z.m) (t : O.Mask x.m y.m) :
+    Id (D.Mask (disp q x.i) (disp q z.i))
+       (D.comp (disp q x.i) (disp q y.i) (disp q z.i) ((Dsp q y z).1 s) ((Dsp q x y).1 t))
+       ((Dsp q x z).1 (O.comp x.m y.m z.m s t)) =
+  D.by-face (disp q x.i) (disp q z.i) _ _
+    (symH (Cs.ord-comp-eq (O.size x.m) (O.size y.m) (O.size z.m) s t
+      (D.size (disp q x.i)) (dz q x) (D.size (disp q y.i)) (dz q y) (D.size (disp q z.i)) (dz q z))) ;
+
+module Run (lem : (P : U l+) -> isProp P -> Logic[l+].Dec P) (supplied : Renewal[l+].Operation lem) {
+  module Un = Uv.Run[lem, supplied] ;
+  v (q i : Nat) : D.Mask (base q i) (disp q i) = Un.mask (Fg.odd q) (D.double i) (witness q i) ;
+  module Pair (q : Nat) (x y : Addr[q]) {
+    module Sq = Box[base q x.i, disp q x.i, base q y.i, disp q y.i, x.m, y.m, sz q x, dz q x, sz q y, dz q y,
+      v q x.i, v q y.i, low (base q x.i) (base q y.i) (witness q x.i), up (disp q x.i) (disp q y.i) (high q y.i)] ;
+    module Pr = Ordered[base q x.i, base q y.i, disp q y.i, same q y.i, witness q x.i, v q y.i] ;
+  } ;
+} ;
